@@ -123,3 +123,67 @@ fn scalar_to_color() {
     let error = lower_pixel_aot(&words, &launch(), 0, limits).unwrap_err();
     assert!(error.to_string().contains("LGKM completion"));
 }
+#[test]
+fn indexed_material() {
+    let limits = PixelLimits {
+        ranges: 1,
+        slots: 2,
+        ..LIMITS
+    };
+    let mut o = launch();
+    o.user_sgprs = 3;
+    let mut words = [
+        0xf40c_0200,
+        0x0400_0000,
+        0xf408_0400,
+        0x0400_0020,
+        WAIT,
+        0x7e00_02f0,
+        0x7e02_02f0,
+        0xf09c_0f08,
+        0x0082_0400,
+        WAIT,
+        COLOR,
+        0x0706_0504,
+        END,
+    ];
+    let p = lower_pixel_aot(&words, &o, 0, limits).unwrap();
+    assert_eq!(p.sites.len(), 3);
+    assert_eq!(p.uses.len(), 1);
+    assert_eq!((p.uses[0].site, p.uses[0].id), (3, 1));
+    assert_eq!(p.uses[0].sampler_sgpr, Some(16));
+    dump("material", &p);
+    let mut skip = words.to_vec();
+    skip.splice(
+        7..7,
+        [
+            0x7e08_02f2,
+            0x7e0a_02f2,
+            0x7e0c_02f2,
+            0x7e0e_02f2,
+            0xbf07_8002,
+            0xbf85_0003,
+        ],
+    );
+    dump("skip", &lower_pixel_aot(&skip, &o, 0, limits).unwrap());
+    let mut repeated = words.to_vec();
+    repeated.splice(10..10, [0x8086_8106, 0xbf07_8206, 0xbf85_fffa]);
+    repeated.insert(7, 0xbe86_0384);
+    dump(
+        "repeat",
+        &lower_pixel_aot(&repeated, &o, 0, limits).unwrap(),
+    );
+    for (idx, why) in [(4, "LGKM"), (9, "VM completion")] {
+        let mut bad = words;
+        bad[idx] = 0xbf8c_0171;
+        let e = lower_pixel_aot(&bad, &o, 0, limits).unwrap_err();
+        assert!(e.to_string().contains(why), "{e}");
+    }
+    words[7] = 0xf080_0f08;
+    assert!(
+        lower_pixel_aot(&words, &o, 0, limits)
+            .unwrap_err()
+            .to_string()
+            .contains("derivative")
+    );
+}

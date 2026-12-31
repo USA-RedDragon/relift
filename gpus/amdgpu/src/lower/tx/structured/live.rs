@@ -9,6 +9,7 @@ use super::{
 use crate::Inst;
 use crate::cfg::WaveSize;
 pub(super) mod exits;
+mod images;
 mod loops;
 mod reads;
 use crate::lower::{Register, RegisterAccess};
@@ -62,23 +63,56 @@ pub struct PixelAot {
 pub(super) struct Memory {
     pub(super) rows: Vec<Option<RegisterAccess>>,
     sites: Vec<PixelSite>,
+    uses: Vec<PixelImageUse>,
+    ids: Vec<Option<u32>>,
+    images: Vec<Inst>,
 }
 
 impl Memory {
     fn collect(graph: &Graph, wide: bool, limits: PixelLimits) -> Res<Self> {
         let mut rows = vec![None; graph.nodes.len()];
         let mut sites = Vec::new();
+        let mut uses = Vec::new();
+        let mut ids = vec![None; graph.nodes.len()];
+        let mut images = Vec::new();
         for (n, node) in graph.nodes.iter().enumerate() {
             let i = &node.inst;
-            if !reads::handles(i) {
+            let (mut row, kind) = if reads::handles(i) {
+                let kind = match i.encoding().name {
+                    "ENC_SMEM" => 1,
+                    "ENC_MUBUF" | "ENC_MTBUF" => 2,
+                    "ENC_FLAT_GLBL" => 3,
+                    _ => return Err(stop("PIX1 read class")),
+                };
+                (reads::access(i)?, kind)
+            } else if i.encoding().name.contains("MIMG") {
+                let (sgprs, vgprs, dst) = images::access(i)?;
+                let mut row = RegisterAccess::default();
+                for s in sgprs {
+                    row.record(Register::Scalar(s), false);
+                }
+                for v in vgprs {
+                    row.record(Register::Vector(v), false);
+                }
+                for d in dst {
+                    row.record(Register::Vector(d), true);
+                }
+                let id = uses.len() as u32 + 1;
+                let opcode = u32::from(i.op().opcode);
+                let desc = i.raw[1];
+                uses.push(PixelImageUse {
+                    id,
+                    site: sites.len() as u32 + 1,
+                    opcode,
+                    dmask: i.raw[0] >> 8 & 15,
+                    image_sgpr: (desc >> 16 & 31) * 4,
+                    sampler_sgpr: (opcode != 0).then_some((desc >> 21 & 31) * 4),
+                });
+                ids[n] = Some(id);
+                images.push(*i);
+                (row, 4)
+            } else {
                 continue;
-            }
-            let mut row = reads::access(i)?;
-            let kind = match i.encoding().name {
-                "ENC_SMEM" => 1,
-                "ENC_MUBUF" | "ENC_MTBUF" => 2,
-                "ENC_FLAT_GLBL" => 3,
-                _ => return Err(stop("PIX1 read class")),
             };
             if kind != 1 {
                 row.record(Register::Scalar(126), false);
@@ -94,15 +128,25 @@ impl Memory {
             });
             rows[n] = Some(row);
         }
-        if sites.is_empty() != (limits.ranges == 0) {
+        if (sites.len() == uses.len()) != (limits.ranges == 0) {
             return Err(stop("PIX1 range capacity"));
         }
-        Ok(Self { rows, sites })
+        if images.is_empty() != (limits.slots == 0) {
+            return Err(stop("PIX1 image capacity"));
+        }
+        Ok(Self {
+            rows,
+            sites,
+            uses,
+            ids,
+            images,
+        })
     }
 }
 
 pub(super) struct Invocation<'a> {
     exits: Exits<'a>,
+    table: Option<images::Table<'a>>,
     memory: &'a Memory,
     issue: u32,
     pub(super) fault: u32,
@@ -126,7 +170,8 @@ impl<'a> Invocation<'a> {
         let helper = t.helper_invocation();
         let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
         let real = t.not_b(inactive);
-        let this = Self {
+        let mut this = Self {
+            table: None,
             memory,
             exits,
             issue: t.var(1),
@@ -160,6 +205,10 @@ impl<'a> Invocation<'a> {
         this.check(t);
         if limits.ranges != 0 {
             reads::init(t, fault, limits.ranges)?;
+            this.check(t);
+        }
+        if limits.slots != 0 {
+            this.table = Some(images::Table::init(t, fault, limits.slots, &memory.images)?);
             this.check(t);
         }
         Ok(this)
@@ -231,7 +280,16 @@ impl<'a> Invocation<'a> {
                 )?
             };
             let lane = t.cu(0);
-            t.when(issued, |t| reads::emit(t, self.fault, lane, i))?;
+            t.when(issued, |t| {
+                if let Some(id) = self.memory.ids[n] {
+                    self.table
+                        .as_ref()
+                        .ok_or_else(|| stop("PIX1 image table"))?
+                        .emit(t, lane, id)
+                } else {
+                    reads::emit(t, self.fault, lane, i)
+                }
+            })?;
             self.check(t);
             return Ok(());
         }
@@ -281,7 +339,7 @@ pub fn lower_pixel_aot(
     {
         return Err(stop("PIX1 numeric mode"));
     }
-    if !(1..=65536).contains(&limits.fuel) || limits.ranges > 64 || limits.slots != 0 {
+    if !(1..=65536).contains(&limits.fuel) || limits.ranges > 64 || limits.slots > 16 {
         return Err(stop("PIX1 limits"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("PIX1 decode or control"))?;
@@ -382,7 +440,7 @@ pub fn lower_pixel_aot(
         channels: inputs.channels,
         barycentric,
         sites: memory.sites,
-        uses: Vec::new(),
+        uses: memory.uses,
         limits,
     })
 }
