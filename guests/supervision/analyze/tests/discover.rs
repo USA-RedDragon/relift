@@ -797,6 +797,59 @@ fn irq_call_writes_to_the_latch_change_the_window() {
         }
     }
 }
+fn indirect_nmi(handler: &[u8], enable: bool, clobber: bool) -> Report {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xfffa, &[0, 0xe1]);
+    fixed(&mut rom, 0xe100, &[0x6c, 0x40, 0]);
+    fixed(&mut rom, 0xe230, handler);
+    let mut program = vec![0x78, 0xa9, 0x30, 0x85, 0x40, 0xa9, 0xe2, 0x85, 0x41, 0x58];
+    if clobber {
+        program.extend([0xad, 0x20, 0x20, 0x85, 0x40]);
+    }
+    program.extend([0xa9, u8::from(enable), 0x8d, 0x26, 0x20, 0x4c, 0x00, 0x80]);
+    fixed(&mut rom, 0xe000, &program);
+    for b in 0..2 {
+        banked(&mut rom, b, 0x8000, &[0x4c, 0x00, 0x80]);
+    }
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(
+        r.unresolved
+            .get(&Loc {
+                src: FIXED_SOURCE,
+                addr: 0xe100
+            })
+            .is_some_and(|m| m.contains(&Miss::Computed))
+    );
+    r
+}
+
+#[test]
+fn an_indirect_interrupt_needs_a_live_pointer_and_a_balanced_leaf() {
+    for body in [
+        &[0xd0, 0x00, 0x40][..],
+        &[0x20, 0x34, 0xe2, 0x40, 0x60],
+        &[0x6c, 0x42, 0, 0x40],
+        &[0x48, 0x40],
+        &[0x48, 0x8d, 0xff, 1, 0x68, 0x40],
+        &[0xa2, 1, 0x40],
+    ] {
+        assert!(!has(&indirect_nmi(body, true, false), FIXED_SOURCE, 0xe230));
+    }
+    let leaf = &[0x48, 0xad, 0x20, 0x20, 0x85, 0x30, 0x68, 0x40];
+    for (enabled, clobbered) in [(false, false), (true, true), (true, false)] {
+        let r = indirect_nmi(leaf, enabled, clobbered);
+        assert_eq!(has(&r, FIXED_SOURCE, 0xe230), enabled && !clobbered);
+        assert!(!has(&r, 1, 0x8000));
+    }
+}
+
+#[test]
+fn an_indirect_interrupt_can_change_the_bank() {
+    let leaf = &[0x9c, 0x26, 0x20, 0x40];
+    assert!(!has(&indirect_nmi(leaf, false, false), 1, 0x8000));
+    assert!(has(&indirect_nmi(leaf, true, false), 1, 0x8000));
+}
+
 #[test]
 fn irq_bank_change_at_a_window_sync_is_not_a_guest_selector_store() {
     let mut rom = cart(2);

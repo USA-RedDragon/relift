@@ -67,6 +67,72 @@ impl Arch for Cart<'_> {
         WINDOW.into()
     }
 }
+impl Cart<'_> {
+    /// Admit only fixed fallthrough code ending in RTI, which restores P.
+    /// Each changed register needs its own matching save, and no other
+    /// store may alias the saves or interrupt frame. The ordinary handler
+    /// walk accounts for the writes, including the pushes and bank changes.
+    fn balanced_leaf(&self, target: u64) -> Option<()> {
+        use relift_ir::Op;
+        let mut pc = u16::try_from(target).ok()?;
+        let mut stack = Vec::new();
+        loop {
+            let bytes = self.image.window(pc, None);
+            let op = *bytes.first()?;
+            let lifted = lift_bytes(&bytes, pc.into(), &self.options).ok()?;
+            if op == 0x40 {
+                return stack.is_empty().then_some(());
+            }
+            if lifted.transfer || lifted.decides || lifted.len == 0 {
+                return None;
+            }
+            match op {
+                0x48 | 0xda | 0x5a => {
+                    let reg = match op {
+                        0x48 => regs::A,
+                        0xda => regs::X,
+                        _ => regs::Y,
+                    };
+                    if stack.contains(&reg) {
+                        return None;
+                    }
+                    stack.push(reg);
+                }
+                0x68 | 0xfa | 0x7a => {
+                    let reg = match op {
+                        0x68 => regs::A,
+                        0xfa => regs::X,
+                        _ => regs::Y,
+                    };
+                    if stack.pop()? != reg {
+                        return None;
+                    }
+                }
+                _ => {
+                    for inst in &lifted.block.insts {
+                        match inst.op {
+                            Op::Set(regs::S, _) => return None,
+                            Op::Set(r, _)
+                                if [regs::A, regs::X, regs::Y].contains(&r)
+                                    && !stack.contains(&r) =>
+                            {
+                                return None;
+                            }
+                            Op::Store { addr, .. } | Op::IoStore { addr, .. } => {
+                                let a = relift_ir::opt::constants(&lifted.block)[addr.index()]?;
+                                if (0x100..0x200).contains(&a) {
+                                    return None;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            pc = pc.checked_add(lifted.len)?;
+        }
+    }
+}
 impl Map for Cart<'_> {
     fn source(&self, pc: u64, b: Option<u32>) -> Option<u32> {
         if is_entry(pc) {
@@ -118,6 +184,42 @@ impl Map for Cart<'_> {
         if (u64::from(FIXED)..=u64::from(u16::MAX)).contains(&pc) {
             self.incoming.borrow_mut().observe(from.addr, pc as u16);
         }
+    }
+    fn interrupt_candidate(
+        &self,
+        vector: u64,
+        state: &relift_discover::eval::State,
+    ) -> Option<u64> {
+        use relift_discover::eval::Loc::Abs;
+        let addr = if vector == Entry::Nmi.addr() {
+            0xfffa
+        } else if vector == Entry::Irq.addr() {
+            0xfffe
+        } else {
+            return None;
+        };
+        let word = |a: u16| {
+            Some(u16::from_le_bytes([
+                self.image.byte(a, None)?,
+                self.image.byte(a.checked_add(1)?, None)?,
+            ]))
+        };
+        let pc = word(addr)?;
+        if self.image.byte(pc, None)? != 0x6c {
+            return None;
+        }
+        let slot = u32::from(word(pc.checked_add(1)?)?);
+        if slot >= 0xff {
+            return None;
+        }
+        let byte = |a| match state.mem.get(&Abs(a))? {
+            Val::K(x) => u8::try_from(*x).ok(),
+            _ => None,
+        };
+        Some(u16::from_le_bytes([byte(slot)?, byte(slot + 1)?]).into())
+    }
+    fn interrupt_leaf(&self, target: u64) -> bool {
+        self.balanced_leaf(target).is_some()
     }
     fn table_roots(&self, report: &mapped::Report) -> Vec<mapped::TableRoots> {
         super::tables::roots(

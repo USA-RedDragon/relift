@@ -113,6 +113,16 @@ pub trait Map: Arch {
     fn leaves_source(&self, pc: u64, t: u64, before: Option<u32>, after: Option<u32>) -> bool {
         !self.redispatch() && self.window(pc) && before != after && self.window(t)
     }
+    /// A possible fixed callback installed in RAM at this sync, read by
+    /// the vector before any intervening writes. Adds evidence only: the
+    /// original vector and all unresolved transfers are still walked.
+    fn interrupt_candidate(&self, _: u64, _: &State) -> Option<u64> {
+        None
+    }
+    /// Admit a candidate only when its entire body is a fixed interrupt leaf.
+    fn interrupt_leaf(&self, _: u64) -> bool {
+        false
+    }
     /// Low and high byte locations of a late-bound memory vector.
     fn pointer(&self, _: &Fetch) -> Option<[u32; 2]> {
         None
@@ -616,6 +626,20 @@ struct Sources<'a, M> {
     modes: BTreeSet<u32>,
 }
 impl<M: Map> Sources<'_, M> {
+    fn handler(&mut self, index: usize, pc: u64, bank: Option<u32>) {
+        self.enqueue(
+            pc,
+            Path {
+                m: Mapping {
+                    bank,
+                    handler: Some(self.map.interrupt_group(index)),
+                    masked: 0,
+                },
+                ..Path::default()
+            },
+            self.empty(),
+        );
+    }
     fn note(&mut self, b: Option<u32>) {
         if self.map.separate_interrupt_banks() {
             self.modes.extend(b);
@@ -709,6 +733,8 @@ pub fn discover<M: Map>(
 ) -> Report {
     let mut cache = HashMap::new();
     let mut recent: Option<(u64, Fetch)> = None;
+    let mut sampled = BTreeSet::new();
+    let mut checked = BTreeSet::new();
     let mut effects =
         vec![Effect::default(); vectors.len() + usize::from(map.vector_ports().is_some())];
     loop {
@@ -758,6 +784,9 @@ pub fn discover<M: Map>(
         }
         for &pc in extra {
             w.edge(root(pc), pc, Path::default(), w.empty())
+        }
+        for &(i, target) in &sampled {
+            w.handler(i, target, None);
         }
         let mut links = Links::default();
         let mut entries = BTreeMap::new();
@@ -849,6 +878,21 @@ pub fn discover<M: Map>(
                     .last()
                     .is_some_and(|i| matches!(i.op, Op::Sync))
                 {
+                    for (i, &vector) in vectors.iter().enumerate() {
+                        if let Some(target) = map.interrupt_candidate(vector, &done.state)
+                            && map
+                                .masked(bus.path.m, &done.state.regs)
+                                .checked_shr(i as u32)
+                                .unwrap_or_default()
+                                & 1
+                                == 0
+                            && checked.insert((i, target))
+                            && map.interrupt_leaf(target)
+                        {
+                            sampled.insert((i, target));
+                            w.handler(i, target, None);
+                        }
+                    }
                     bus.sync(&mut done.state);
                 }
                 let mut after = bus.path;
@@ -1064,18 +1108,7 @@ pub fn discover<M: Map>(
             }
             for bank in modes {
                 for (i, &pc) in vectors.iter().enumerate() {
-                    w.enqueue(
-                        pc,
-                        Path {
-                            m: Mapping {
-                                bank,
-                                handler: Some(map.interrupt_group(i)),
-                                masked: 0,
-                            },
-                            ..Path::default()
-                        },
-                        w.empty(),
-                    );
+                    w.handler(i, pc, bank);
                 }
             }
             for &(pc, handler, callee, parent) in &calls {
