@@ -8,7 +8,9 @@ use super::{
 };
 use crate::Inst;
 use crate::cfg::WaveSize;
+pub(super) mod exits;
 mod loops;
+use exits::{Action, Exits};
 
 /// Exact table capacities and a shared iteration budget. Version one also
 /// caps each acyclic segment at 4096 reachable guest instructions.
@@ -55,15 +57,17 @@ pub struct PixelAot {
     pub limits: PixelLimits,
 }
 
-pub(super) struct Invocation {
+pub(super) struct Invocation<'a> {
+    exits: Exits<'a>,
+    issue: u32,
     pub(super) fault: u32,
     fuel: u32,
     output: u32,
     real: u32,
 }
 
-impl Invocation {
-    fn begin(t: &mut Tx, limits: PixelLimits) -> Self {
+impl<'a> Invocation<'a> {
+    fn begin(t: &mut Tx, limits: PixelLimits, exits: Exits<'a>) -> Self {
         t.m.deco(t.buf, 24, &[]);
         t.m.deco(t.mem, 24, &[]);
         let block = t.m.t_struct_unique(&[t.u32t]);
@@ -78,6 +82,8 @@ impl Invocation {
         let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
         let real = t.not_b(inactive);
         let this = Self {
+            exits,
+            issue: t.var(1),
             fuel,
             fault,
             output,
@@ -150,7 +156,23 @@ impl Invocation {
         self.exit_if(t, failed);
     }
 
-    pub(super) fn instruction(&self, t: &mut Tx, i: &Inst) -> Res<()> {
+    pub(super) fn condition(&self, t: &mut Tx, n: usize) -> Res<u32> {
+        self.exits.condition(t, n, self.issue)
+    }
+
+    pub(super) fn instruction(&self, t: &mut Tx, n: usize, i: &Inst) -> Res<()> {
+        if self.exits.emit_mask(t, n) {
+            return Ok(());
+        }
+        if self.exits.kill_before(n) {
+            let exec = t.sreg(126);
+            let issued = self.exits.scalar_issue(t, self.issue, self.real, true)?;
+            let zero = t.cu(0);
+            let live = t.sel(issued, exec, zero);
+            t.set_sreg(126, live);
+            self.exits
+                .guard_export(t, n, |t, fault| self.report(t, fault), self.fault)?;
+        }
         if matches!(i.name(), "S_WAITCNT" | "S_NOP")
             || i.name() == "S_MOV_B32" && i.field("SDST") == Some(124)
         {
@@ -216,6 +238,7 @@ pub fn lower_pixel_aot(
     if inputs.flat != 0 || inputs.packed != 0 {
         return Err(stop("PIX1 linkage"));
     }
+    let exits = Exits::prove(&graph, wave)?;
     let plan = regions::build(&graph).map_err(|_| stop("PIX1 structure"))?;
     if plan.loops.len() > 64 {
         return Err(stop("PIX1 loop count"));
@@ -223,8 +246,9 @@ pub fn lower_pixel_aot(
     let exports: Vec<_> = graph
         .nodes
         .iter()
-        .filter(|n| n.inst.name() == "EXP")
-        .map(|n| n.inst)
+        .enumerate()
+        .filter(|(k, n)| n.inst.name() == "EXP" && exits.action(*k) != Action::Quiet)
+        .map(|(_, n)| n.inst)
         .collect();
     let shader_mask = crate::lower::sampled_exports(&exports, options.color_format)
         .map_err(|_| stop("PIX1 terminal color"))?;
@@ -233,7 +257,7 @@ pub fn lower_pixel_aot(
     }
     let mut launch_options = options.clone();
     launch_options.combined_sampler = false;
-    facts::prove_live(&graph, &plan, &launch_options)?;
+    facts::prove_live(&graph, &plan, &launch_options, &exits)?;
     let mut t = Tx::buffers(&launch_options, 1, true);
     t.projected_masks = true;
     t.flush = true;
@@ -244,9 +268,13 @@ pub fn lower_pixel_aot(
     t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
-    let live = Invocation::begin(&mut t, limits);
+    let live = Invocation::begin(&mut t, limits, exits);
     let barycentric = inputs.channels != [0; 4];
     launch::emit(&mut t, &launch_options, !barycentric)?;
+    let initial = t.bit(live.real);
+    t.set_sreg(126, initial);
+    let zero = t.cu(0);
+    t.set_sreg(127, zero);
     let mut enabled = vec![0; graph.nodes.len()];
     for step in plan
         .root

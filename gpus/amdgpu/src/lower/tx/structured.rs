@@ -511,7 +511,7 @@ fn lower_with_slots(
 }
 
 struct Schedule<'a> {
-    live: Option<live::Invocation>,
+    live: Option<live::Invocation<'a>>,
     peer_free: bool,
     checked: Option<readcheck::View<'a>>,
     graph: &'a Graph,
@@ -553,7 +553,7 @@ impl Schedule<'_> {
                         let node = &self.graph.nodes[n];
                         if matches!(node.flow, Flow::Next(_)) {
                             if let Some(live) = &self.live {
-                                live.instruction(t, &node.inst)?;
+                                live.instruction(t, n, &node.inst)?;
                                 continue;
                             }
                             if self.checked.is_some()
@@ -688,7 +688,12 @@ impl Schedule<'_> {
                     let Body::Nodes(nodes) = &step.body else {
                         return Err(stop("selection body"));
                     };
-                    let cond = t.branch_cond(&self.graph.nodes[*nodes.last().unwrap()].inst)?;
+                    let n = *nodes.last().unwrap();
+                    let cond = if let Some(live) = &self.live {
+                        live.condition(t, n)?
+                    } else {
+                        t.branch_cond(&self.graph.nodes[n].inst)?
+                    };
                     let [yes, no, merge] = [(); 3].map(|_| t.m.id());
                     t.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
                     t.m.emit_void(op::BRANCH_CONDITIONAL, &[cond, yes, no]);

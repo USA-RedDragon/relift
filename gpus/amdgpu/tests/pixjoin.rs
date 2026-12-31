@@ -81,3 +81,27 @@ fn shared_nested_fuel() {
         dump(name, &p);
     }
 }
+#[test]
+fn retired_center() {
+    let mut o = launch();
+    o.wave64 = true;
+    let mut words = [
+        0xbe9e_047e,
+        0xbefe_0a7e,
+        0x7c02_04f2,
+        0x8a9e_6a1e,
+        0xbf84_0004,
+        0xbefe_041e,
+        COLOR,
+        0x0203_0302,
+        END,
+        0xf800_1890,
+        0,
+        END,
+    ];
+    let p = lower_pixel_aot(&words, &o, 0, LIMITS).unwrap();
+    dump("retired", &p);
+    words[2] = 0xbf80_0000;
+    let error = lower_pixel_aot(&words, &o, 0, LIMITS).unwrap_err();
+    assert!(error.to_string().contains("PIX1 reduction mask"));
+}

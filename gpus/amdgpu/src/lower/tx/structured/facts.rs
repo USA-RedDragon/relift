@@ -1,3 +1,4 @@
+use super::live::exits::{Action, Exits};
 use super::{Flow, Graph, MaskWidth, Options, Res, stop};
 use crate::Inst;
 use crate::regions::Plan;
@@ -39,6 +40,7 @@ pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Facts {
     live: bool,
+    retired: bool,
     scalar: u128,
     pending: u128,
     vm: super::waits::Vm,
@@ -69,6 +71,7 @@ impl Facts {
         if self.whole != other.whole {
             return Err(stop("checked WQM join"));
         }
+        self.retired |= other.retired;
         self.pending |= other.pending;
         self.vm.join(other.vm);
         self.scalar &= other.scalar;
@@ -238,7 +241,75 @@ impl Facts {
         Ok(())
     }
 
-    fn live_step(&mut self, i: &Inst, options: &Options) -> Res<()> {
+    fn live_step(&mut self, i: &Inst, options: &Options, action: Action) -> Res<()> {
+        let width = MaskWidth::from_wide(options.wave64);
+        match action {
+            Action::Quiet => return Err(stop("PIX1 reachable quiet tail")),
+            Action::Exit(reg) => {
+                if self.pending != 0 || self.vm != super::waits::Vm::EMPTY {
+                    return Err(stop("PIX1 pending quiet exit"));
+                }
+                if reg != 126 && self.coverage & (1 << reg) == 0 {
+                    return Err(stop("PIX1 exit mask"));
+                }
+                self.retired = true;
+                return Ok(());
+            }
+            Action::Fixed(_) => {
+                if i.name().starts_with("S_CBRANCH_VCC") && self.masks & (1 << 106) == 0 {
+                    return Err(stop("PIX1 undefined vote"));
+                }
+                return Ok(());
+            }
+            Action::Save(d) | Action::Narrow(d) => {
+                let written = width.bits << d;
+                if self.pending & written != 0 || !self.full {
+                    return Err(stop("PIX1 mask save overlap"));
+                }
+                if matches!(action, Action::Narrow(_)) {
+                    if self.masks & (1 << 106) == 0 {
+                        return Err(stop("PIX1 temporary predicate"));
+                    }
+                    self.full = false;
+                }
+                self.scc &= i.name() == width.mov;
+                self.launch_primitive &= written & (1 << options.user_sgprs) == 0;
+                self.scalar &= !written;
+                self.masks |= 1 << d;
+                self.coverage |= 1 << d;
+                return Ok(());
+            }
+            Action::Whole => {
+                let r = i.raw[0] & 255;
+                if r != 126 && self.coverage & (1 << r) == 0 {
+                    return Err(stop("PIX1 WQM mask"));
+                }
+                self.scc = false;
+                self.whole = true;
+                return Ok(());
+            }
+            Action::Reduce { dst, live, remove } => {
+                if self.coverage & (1 << live) == 0 || self.masks & (1 << remove) == 0 {
+                    return Err(stop("PIX1 reduction mask"));
+                }
+                self.scc = false;
+                if dst == 126 {
+                    self.whole = false;
+                }
+                return Ok(());
+            }
+            Action::Restore(r) => {
+                if self.coverage & (1 << r) == 0 {
+                    return Err(stop("PIX1 restore provenance"));
+                }
+                if self.full {
+                    self.whole = false;
+                }
+                self.full = true;
+                return Ok(());
+            }
+            Action::Select | Action::Ordinary => (),
+        }
         if self.exported && i.name() != "S_ENDPGM" {
             return Err(stop("PIX1 instruction after DONE"));
         }
@@ -814,8 +885,13 @@ fn retirement(graph: &Graph, plan: &Plan, certified_exit: Option<usize>) -> Res<
     Ok(())
 }
 
-pub(super) fn prove_live(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
-    prove_inner(graph, plan, options, false, true, None, Mode::Live).map(|_| ())
+pub(super) fn prove_live(
+    graph: &Graph,
+    plan: &Plan,
+    options: &Options,
+    exits: &Exits<'_>,
+) -> Res<()> {
+    prove_inner(graph, plan, options, false, true, None, Mode::Live(exits)).map(|_| ())
 }
 
 pub(super) fn prove(
@@ -860,9 +936,9 @@ pub(super) fn checked_images(
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
-    Live,
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+    Live(&'a Exits<'a>),
     Ordinary,
     Checked { math: bool },
     Images { math: bool },
@@ -875,7 +951,7 @@ fn prove_inner(
     frozen: bool,
     reuse_center: bool,
     coverage: Option<&super::coverage::Coverage<'_>>,
-    mode: Mode,
+    mode: Mode<'_>,
 ) -> Res<bool> {
     let checked = matches!(mode, Mode::Checked { .. });
     let kill_sibling = matches!(
@@ -897,7 +973,8 @@ fn prove_inner(
         crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
             .map_err(|reason| stop(&reason))?;
     }
-    if !checked && mode != Mode::Live {
+    let live = matches!(mode, Mode::Live(_));
+    if !checked && !live {
         retirement(
             graph,
             plan,
@@ -907,10 +984,7 @@ fn prove_inner(
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
     vector[0] = options.ps_input_addr == 0x100;
-    if mode == Mode::Live
-        || options.combined_sampler
-        || super::SampledInputs::center_xy(options.ps_input_addr)
-    {
+    if live || options.combined_sampler || super::SampledInputs::center_xy(options.ps_input_addr) {
         for r in super::SampledInputs::values(options.ps_input_addr) {
             vector[r] = true;
         }
@@ -920,7 +994,8 @@ fn prove_inner(
         depth[z as usize] = Depth::UNIT;
     }
     incoming[0] = Some(Facts {
-        live: mode == Mode::Live,
+        live,
+        retired: false,
         depth,
         scalar: (1 << options.user_sgprs) - 1,
         pending: 0,
@@ -947,8 +1022,8 @@ fn prove_inner(
     while let Some(n) = pending.pop_first() {
         let node = &graph.nodes[n];
         let mut state = incoming[n].unwrap();
-        if state.live {
-            state.live_step(&node.inst, options)?;
+        if let Mode::Live(exits) = mode {
+            state.live_step(&node.inst, options, exits.action(n))?;
         } else if node.inst.name() == "S_XOR_B64" && coverage.is_some_and(|c| c.control.masked[n]) {
             state.scc = false;
         } else if let Some(c) = coverage.filter(|c| c.transition(n)) {
@@ -1007,6 +1082,22 @@ fn prove_inner(
             }
         }
         for to in node.flow.successors() {
+            if let Mode::Live(exits) = mode {
+                if let Flow::Branch { taken, fallthrough } = node.flow {
+                    let follows = match exits.action(n) {
+                        Action::Exit(_) | Action::Fixed(false) => to == fallthrough,
+                        Action::Fixed(true) => to == taken,
+                        Action::Select => true,
+                        _ => return Err(stop("PIX1 branch provenance")),
+                    };
+                    if !follows {
+                        continue;
+                    }
+                }
+                if state.retired && to <= n {
+                    return Err(stop("PIX1 loop after retirement"));
+                }
+            }
             let mut state = state;
             if coverage
                 .and_then(|c| c.retirement)
