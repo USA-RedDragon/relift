@@ -41,12 +41,19 @@ pub(super) struct Coverage<'g> {
     pub(super) checked_vote: Option<usize>,
 }
 
+#[derive(Default)]
+pub(super) struct CheckedMode {
+    pub(super) exit: Option<usize>,
+    pub(super) retired_scalar: bool,
+}
+
 impl<'g> Coverage<'g> {
     pub(super) fn prove(graph: &'g Graph, wave: WaveSize) -> Res<Self> {
-        Self::checked(graph, wave, None)
+        Self::checked(graph, wave, CheckedMode::default())
     }
 
-    pub(super) fn checked(graph: &'g Graph, wave: WaveSize, exit: Option<usize>) -> Res<Self> {
+    pub(super) fn checked(graph: &'g Graph, wave: WaveSize, mode: CheckedMode) -> Res<Self> {
+        let exit = mode.exit;
         let width = MaskWidth::new(wave);
         let mut save = None;
         let mut restrict = None;
@@ -55,6 +62,7 @@ impl<'g> Coverage<'g> {
         let null = discard::null_tail(&p);
         let cyclic = graph.shape == crate::cfg::Shape::ReducibleLoop;
         if !cyclic
+            && !mode.retired_scalar
             && wave == WaveSize::Wave32
             && graph
                 .nodes

@@ -109,6 +109,7 @@ fn source(
 /// all versions before publication. A fault dominates any pending request.
 pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<CheckedPixel> {
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked descriptor control"))?;
+    let (graph, words) = checkedimage::earlyend::project(words, graph, options)?;
     let proof = checkedimage::prove(&graph, options, &[], false, true, None)?;
     let mut incoming = vec![Vec::new(); graph.nodes.len()];
     for (from, node) in graph.nodes.iter().enumerate() {
@@ -151,12 +152,13 @@ pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<
         return Err(stop("checked descriptor no uses"));
     }
     let recipe = checkedimage::Recipe {
+        retired_tail: matches!(words, std::borrow::Cow::Owned(_)),
         proof,
         loads: &[],
         samples: &samples,
         descriptors: &descriptors,
     };
-    let module = lower(words, options, Route::CheckedImages(&recipe))?;
+    let module = lower(&words, options, Route::CheckedImages(&recipe))?;
     Ok(CheckedPixel {
         module,
         sites: recipe.proof.sites,

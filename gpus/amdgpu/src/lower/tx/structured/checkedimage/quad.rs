@@ -29,6 +29,7 @@ pub(in super::super) fn unsampled(
     }
     let proof = prove(graph, options, &[], false, false, None)?;
     let recipe = Recipe {
+        retired_tail: false,
         proof,
         loads: &[],
         samples: &[],

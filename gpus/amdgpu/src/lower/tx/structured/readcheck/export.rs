@@ -22,7 +22,7 @@ pub(super) fn split<'a>(words: &'a [u32], options: &super::Options) -> Option<(&
     Some((body, *k))
 }
 
-fn clear(wide: bool) -> u32 {
+pub(in super::super) fn clear(wide: bool) -> u32 {
     if wide { 0xbefe_0480 } else { 0xbefe_0380 }
 }
 

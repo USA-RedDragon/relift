@@ -6,11 +6,13 @@ use super::{
 use super::{Plan, coverage, exports, image_regions::Bindings, images};
 use crate::cfg::scalar_writes;
 
+pub(super) mod earlyend;
 pub(super) mod quad;
 
 pub(super) const USER: u32 = 1 << 30;
 
 pub(super) struct Recipe<'a> {
+    pub(super) retired_tail: bool,
     pub(super) proof: Proof,
     pub(super) loads: &'a [FrozenLoad],
     pub(super) samples: &'a [[u32; 2]],
@@ -27,7 +29,16 @@ impl Recipe<'_> {
     ) -> Res<(coverage::Coverage<'g>, Bindings)> {
         let proof = if let Some(exit) = null_exit(graph)? {
             readcheck::export::prove(graph, options.color_format)?;
-            coverage::Coverage::checked(graph, wave, Some(exit))?
+            let retired_scalar = self.retired_tail
+                && matches!(
+                    graph.nodes[exit].inst.name(),
+                    "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1"
+                );
+            let mode = coverage::CheckedMode {
+                exit: Some(exit),
+                retired_scalar,
+            };
+            coverage::Coverage::checked(graph, wave, mode)?
         } else {
             let proof = coverage::Coverage::prove(graph, wave)
                 .or_else(|_| coverage::Coverage::cohorts(graph, wave))?;
@@ -135,14 +146,16 @@ fn build(
         return Err(stop("checked computed descriptor"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked image control"))?;
+    let (graph, words) = earlyend::project(words, graph, options)?;
     let proof = prove(&graph, options, loads, rich, false, math)?;
     let recipe = Recipe {
+        retired_tail: matches!(words, std::borrow::Cow::Owned(_)),
         proof,
         loads,
         samples,
         descriptors: &[],
     };
-    let module = lower(words, options, Route::CheckedImages(&recipe))?;
+    let module = lower(&words, options, Route::CheckedImages(&recipe))?;
     Ok((module, recipe.proof))
 }
 
