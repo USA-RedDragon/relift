@@ -16,9 +16,11 @@ impl Facts {
         let Flow::Branch { taken, fallthrough } = nodes[n].flow else {
             return Err("not a branch");
         };
-        if nodes[n].inst.name() != "S_CBRANCH_EXECZ" {
-            return Err("missing issue witness");
-        }
+        let vcc = match nodes[n].inst.name() {
+            "S_CBRANCH_EXECZ" => false,
+            "S_CBRANCH_VCCZ" => true,
+            _ => return Err("missing issue witness"),
+        };
         if graph.shape != Shape::Acyclic || fallthrough != n + 1 || taken <= fallthrough {
             return Err("not a forward arm");
         }
@@ -35,18 +37,55 @@ impl Facts {
                 return Err("helper participation or peer");
             }
             if matches!(node.flow, Flow::Jump(k) | Flow::Branch { taken: k, .. }
-                if (fallthrough..taken).contains(&k))
+                if (fallthrough..taken).contains(&k) || vcc && k == n)
             {
                 return Err("side entry");
             }
         }
-        if !matches!(effect(&nodes[taken].inst), Some(Effect::Restore(_))) {
-            return Err("missing exact restore");
-        }
         let width = MaskWidth::from_wide(options.wave64);
+        let arm = &nodes[fallthrough..taken];
+        let (arm, reserved) = if vcc {
+            let Some(cmp) = n.checked_sub(1).map(|p| &nodes[p]) else {
+                return Err("missing VCC definition");
+            };
+            if !self.full
+                || !options.wave64
+                || cmp.flow != Flow::Next(n)
+                || cmp.inst.encoding().name != "ENC_VOPC"
+                || !cmp.inst.name().starts_with("V_CMP_")
+                || self.mask_input(106) != Some(false)
+            {
+                return Err("unproved VCC definition");
+            }
+            let [save, body @ .., restore] = arm else {
+                return Err("incomplete VCC arm");
+            };
+            if save.inst.name() != width.saveexec || save.inst.field("SSRC0") != Some(106) {
+                return Err("missing VCC narrowing");
+            }
+            let d = save.inst.raw[0] >> 16 & 127;
+            let pair = width.bits << d;
+            if !width.valid(d)
+                || d <= options.user_sgprs
+                || d >= 106
+                || pair & self.scalar != 0
+                || width.clobbered(pair) & self.masks != 0
+            {
+                return Err("requires fresh save");
+            }
+            if !matches!(effect(&restore.inst), Some(Effect::Restore(s)) if s == d) {
+                return Err("missing VCC restore");
+            }
+            (body, pair)
+        } else {
+            if !matches!(effect(&nodes[taken].inst), Some(Effect::Restore(_))) {
+                return Err("missing exact restore");
+            }
+            (arm, 0)
+        };
         let mut loaded = 0;
         let mut drained = false;
-        for node in &nodes[fallthrough..taken] {
+        for node in arm {
             let i = &node.inst;
             match i.name() {
                 "S_NOP" => (),
@@ -60,7 +99,7 @@ impl Facts {
                     }
                     let written = ((1u128 << site.words) - 1) << dst;
                     if dst <= options.user_sgprs
-                        || written & (self.scalar | loaded) != 0
+                        || written & (self.scalar | loaded | reserved) != 0
                         || width.clobbered(written) & self.masks != 0
                     {
                         return Err("requires fresh scalar");

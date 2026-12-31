@@ -258,6 +258,47 @@ fn fork_execz() {
 }
 
 #[test]
+fn fork_vccz() {
+    let body = [&[VARY, 0xbf86_0006, RESTRICT][..], &INSIDE, &[RESTORE]].concat();
+    fork("fork_vccz", &body);
+    capture("surround_fork_vccz", &body);
+}
+
+#[test]
+fn fork_vccz_requires_immediate_narrowing_and_unobservable_save() {
+    let branch = 0xbf86_0006;
+    let body = |prefix: &[u32], tail: &[u32]| [prefix, &INSIDE, tail].concat();
+    refused(
+        &body(&[VARY, 0xbf80_0000, branch, RESTRICT], &[RESTORE]),
+        "VCC definition",
+    );
+    refused(
+        &body(&[VARY, branch + 1, SET, RESTRICT], &[RESTORE]),
+        "VCC narrowing",
+    );
+    refused(
+        &body(&[VARY, branch, 0xbe84_246a], &[0xbefe_0404]),
+        "fresh save",
+    );
+    refused(
+        &body(&[VARY, branch, RESTRICT], &[0xbefe_0408]),
+        "VCC restore",
+    );
+    refused(
+        &body(&[VARY, branch, RESTRICT], &[RESTORE, 0xbf84_0001, SET]),
+        "undefined SCC",
+    );
+    refused(
+        &body(&[VARY, branch, RESTRICT], &[RESTORE, RESTORE]),
+        "undefined saved mask",
+    );
+    refused(
+        &body(&[VARY, 0xbf87_0006, RESTRICT], &[RESTORE]),
+        "S_CBRANCH_VCCNZ",
+    );
+}
+
+#[test]
 fn fork_execz_requires_real_issue_wait_and_local_scalar() {
     let branch = 0xbf88_0004;
     let body = |prefix: &[u32], arm: &[u32], suffix: &[u32]| {
