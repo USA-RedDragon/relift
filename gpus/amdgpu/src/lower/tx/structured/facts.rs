@@ -385,7 +385,8 @@ impl Facts {
                 return Err(stop("PIX1 pending VM at exit"));
             }
             "S_ENDPGM" | "S_NOP" | "EXP" | "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "S_BRANCH"
-            | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => (),
+            | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "V_INTERP_MOV_F32" | "V_INTERP_P1LL_F16"
+            | "V_INTERP_P2_F16" => (),
             "S_MOV_B32" if crate::lower::pixel_primitive_mask_move(i, options.user_sgprs) => (),
             name if name.starts_with("S_") => {
                 let data =
@@ -663,8 +664,15 @@ impl Facts {
                 self.primitive = true;
             }
             "V_INTERP_P1LL_F16" | "V_INTERP_P1LV_F16" | "V_INTERP_P2_F16"
-                if options.combined_sampler =>
+                if options.combined_sampler || self.live =>
             {
+                if self.live
+                    && self
+                        .center
+                        .is_none_or(|ij| !ij[usize::from(name == "V_INTERP_P2_F16")])
+                {
+                    return Err(stop("PIX1 packed I/J overwritten"));
+                }
                 let z = i.raw[1];
                 let dst = (w & 255) as usize;
                 self.vm.check((z >> 9 & 255) as usize)?;
@@ -702,7 +710,7 @@ impl Facts {
                     self.vector[dst] = false;
                 }
             }
-            "V_INTERP_MOV_F32" if options.combined_sampler => {
+            "V_INTERP_MOV_F32" if options.combined_sampler || self.live => {
                 let dst = (w >> 18 & 255) as usize;
                 if !self.primitive || !self.full || !matches!(i.field("VSRC"), Some(0..=2)) {
                     return Err(stop("flat P0 primitive or destination"));
