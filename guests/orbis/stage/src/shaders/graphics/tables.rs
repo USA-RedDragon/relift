@@ -546,9 +546,10 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         *remove.get_mut(at).ok_or("NGG table removal range")? = true;
     }
     let first_free = 8 + 6 * table.count;
-    if table.constant_words.contains(&4)
+    let strip = table.constant_words.contains(&4);
+    if !indexed_matrix
         && plan.constants.iter().any(|c| {
-            c.words == 4
+            (!strip || c.words == 4)
                 && graph.nodes[c.at]
                     .inst
                     .field("SDATA")
@@ -562,8 +563,12 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                 .field("SDATA")
                 .ok_or("NGG strip destination")?;
             let span = scalar_mask(src..src + c.words);
-            if seen & span != 0 || c.words != 4 && src < first_free {
-                return Err("NGG strip overlapping constant destinations".into());
+            if seen & span != 0 || strip && c.words != 4 && src < first_free {
+                return Err(if strip {
+                    "NGG strip overlapping constant destinations".into()
+                } else {
+                    "NGG overlapping constant destinations".into()
+                });
             }
             seen |= span;
             constant_blocks.push(ConstantBlock {
@@ -574,7 +579,9 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             });
         }
     }
-    if constant_blocks.len() >= 2 && constant_blocks.iter().any(|b| b.src < first_free) {
+    if (!indexed_matrix || constant_blocks.len() >= 2)
+        && constant_blocks.iter().any(|b| b.src < first_free)
+    {
         let packed = place_indexed_blocks(
             &graph,
             &remove,

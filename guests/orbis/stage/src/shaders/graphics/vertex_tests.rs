@@ -2928,6 +2928,53 @@ fn matrix_rectangle_program() -> Vec<u32> {
 }
 
 #[test]
+fn ngg_nonindexed_matrix_relocates_overlapping_packed_inputs() {
+    let matrix = |dst: u32| {
+        let mut code = matrix_rectangle_program();
+        let load = code.iter().position(|&w| w == 0xf4101020).unwrap();
+        let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+        let buffer = code.iter().position(|&w| w == 0xf4300c18).unwrap();
+        let mut tail = vec![
+            0xf4300018 | (dst << 6),
+            0xfa000000,
+            0xf4101020,
+            0xfa000160,
+            0xbf8cc07f,
+        ];
+        tail.extend([0xd541000a, dst | (265 << 9) | (64 << 18), 0xbf8c3f70]);
+        let start = code.iter().position(|&w| w == 0xd541000c).unwrap();
+        code[pos + 1] = 0x0f0b_0a09;
+        code.splice(start..pos, tail);
+        code.drain(load..load + 2);
+        code.drain(buffer..buffer + 2);
+        code
+    };
+    let low = matrix(16);
+    let high = matrix(32);
+    let mut overlap = low.clone();
+    let second = overlap.iter().position(|&w| w == 0xf4101020).unwrap();
+    overlap[second] = 0xf4100720;
+    overlap[second + 4] = 16 | (265 << 9) | (40 << 18);
+    overlap.insert(second, 0xbf8cc07f);
+    assert_eq!(
+        super::tables::normalize(&overlap, 6).err().unwrap(),
+        "NGG overlapping constant destinations"
+    );
+    let (_, actual) = super::tables::normalize(&low, 6).unwrap();
+    let (_, expected) = super::tables::normalize(&high, 6).unwrap();
+    let low_catalog = ngg_catalog_mode(&low, 6, 2, 0xc0).expect("relocated plain matrix");
+    assert_eq!(
+        actual.iter().map(|i| i.raw).collect::<Vec<_>>(),
+        expected.iter().map(|i| i.raw).collect::<Vec<_>>()
+    );
+    let high_catalog = ngg_catalog_mode(&high, 6, 2, 0xc0).unwrap();
+    assert_eq!(
+        low_catalog.entries.values().next().unwrap().1,
+        high_catalog.entries.values().next().unwrap().1
+    );
+}
+
+#[test]
 fn ngg_matrix_rectangle_partial_wait() {
     let code = matrix_rectangle_program();
     let catalog = ngg_catalog(&code, 6, 2).unwrap();
