@@ -4,6 +4,9 @@ use relift_gpu_amdgpu::lower::{
 };
 use relift_gpu_nv::spirv::op;
 
+#[path = "checkeddesc/views.rs"]
+mod views;
+
 const LOAD: [u32; 3] = [0xf410_0200, 0xfa00_0000, 0xbf8c_c07f];
 const START: [u32; 2] = [0xbe9e_047e, 0xbefe_0a7e];
 const EXPLICIT: [u32; 3] = [0xf09c_0f08, 0x0082_0402, 0xbf8c_0000];

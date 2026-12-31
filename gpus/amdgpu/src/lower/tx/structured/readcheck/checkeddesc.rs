@@ -25,6 +25,9 @@ impl CheckedSlice {
 pub struct CheckedDescriptor {
     pub node: usize,
     pub binding: u32,
+    /// Private owner tag: bit 16, GFX10 opcode at 7, DIM at 4 and DMASK at 0.
+    /// Freeze with this node and its emitted module; never read from a request.
+    pub op: u32,
     pub image: CheckedSlice,
     pub sampler: Option<CheckedSlice>,
 }
@@ -140,9 +143,12 @@ pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<
             Some(source(&proof, &incoming, node, (z >> 21 & 31) * 4, 4)?)
         };
         let slot = descriptors.len() as u32;
+        let dim = i.raw[0] >> 3 & 7;
+        let mask = i.raw[0] >> 8 & 15;
         descriptors.push(CheckedDescriptor {
             node,
             binding: Tx::image_slot(slot),
+            op: 0x10000 | (u32::from(i.op().opcode) << 7) | (dim << 4) | mask,
             image,
             sampler,
         });
@@ -303,6 +309,7 @@ fn cmpx_splits_descriptor_group() {
     let descriptors = [0, 2].map(|node| CheckedDescriptor {
         node,
         binding: 3 + node as u32 / 2,
+        op: 0x1101f,
         image: CheckedSlice { site: 0, first: 0 },
         sampler: Some(CheckedSlice { site: 0, first: 8 }),
     });
