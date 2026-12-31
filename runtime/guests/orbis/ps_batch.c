@@ -25,17 +25,19 @@ static const uint32_t *payload(const rl_ps_answer *answers, rl_ps_site_set live,
 static rl_ps_batch_error resolve(const rl_ps_request *q, const rl_ps_site *s,
                                  const rl_ps_answer *answers, rl_ps_site_set live)
 {
-    if (s->buffer || (!answers && (s->source.producer || s->delta.producer || s->launch_delta)))
+    if (!answers && (s->source.producer || s->delta.producer || s->buffer || s->launch_delta))
         return RL_PS_BATCH_FIELDS;
     if (!s->words || s->words > RL_PS_WORD_LIMIT || (s->words & (s->words - 1)))
         return RL_PS_BATCH_FIELDS;
     uint64_t base = s->base;
-    uint32_t delta = s->launch_delta;
+    uint32_t delta = s->launch_delta, extent = s->extent;
     if (s->source.producer) {
-        const uint32_t *p = payload(answers, live, q, s->source, 2);
+        const uint32_t *p = payload(answers, live, q, s->source, s->buffer ? 4 : 2);
         if (!p)
             return RL_PS_BATCH_DEPENDENCY;
         base = ((uint64_t)p[1] << 32) | p[0];
+        if (s->buffer)
+            extent = p[2];
     }
     if (s->delta.producer) {
         const uint32_t *p = payload(answers, live, q, s->delta, 1);
@@ -44,11 +46,16 @@ static rl_ps_batch_error resolve(const rl_ps_request *q, const rl_ps_site *s,
         delta = *p;
     }
     const uint64_t limit = UINT64_C(1) << 48;
+    if (s->buffer) {
+        if ((base >> 48) > 1)
+            return RL_PS_BATCH_FIELDS;
+        base &= limit - 1;
+    }
     if (!base || s->offset >= (1u << 20) || ((base | s->offset | delta) & 3) || delta > INT32_MAX - s->offset)
         return RL_PS_BATCH_FIELDS;
     uint32_t offset = s->offset + delta;
     uint32_t end = offset + 4 * s->words;
-    if (end > s->extent || base > limit - end)
+    if (end > extent || base > limit - end)
         return RL_PS_BATCH_FIELDS;
     if (q->kind != RL_PS_NEED_BYTES || q->root != s->root || q->version != s->version ||
         q->offset != offset || q->words != s->words || (((uint64_t)q->hi << 32) | q->lo) != base + offset)

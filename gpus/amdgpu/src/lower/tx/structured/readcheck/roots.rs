@@ -7,7 +7,7 @@ use crate::Inst;
 use crate::cfg::{WaveSize, scalar_writes};
 
 /// Frozen v2 recipe. Each source tuple is (producer site plus one, first
-/// payload word), in rl_ps_source order. None selects the launch pair at
+/// payload word), in rl_ps_source order. None selects the launch pair or V# at
 /// site.root or the launch word at offset_register. No register means zero.
 /// site.offset is the immediate, not the resolved request displacement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,14 +32,14 @@ impl CheckedSite {
 }
 
 pub(in super::super) fn decode(i: &Inst) -> Res<(u32, CheckedSite)> {
-    if i.name().starts_with("S_BUFFER_") {
-        return Err(stop("checked buffer descriptor"));
-    }
     if i.raw[1] & (1 << 20) != 0 {
         return Err(stop("checked negative immediate"));
     }
     if !matches!(i.raw[1] >> 25, 0..=105 | 125) {
         return Err(stop("checked offset special register"));
+    }
+    if i.name().starts_with("S_BUFFER_") {
+        return super::scalarbuffer::decode(i);
     }
     let mut immediate = *i;
     immediate.raw[1] = (125 << 25) | (i.raw[1] & 0x01ff_ffff);
@@ -174,6 +174,11 @@ pub(super) fn address(t: &mut Tx, read: CheckedRead, base: u32, extent: u32) -> 
     let end = t.opk(op::I_ADD, offset, 4 * s.words);
     let within = t.test(op::U_GREATER_THAN_EQUAL, extent, end);
     check(t, within, fault::OUTSIDE);
+    let base = if read.buffer {
+        super::scalarbuffer::address(t, base, s.root, end)
+    } else {
+        base
+    };
     let lo = t.lo(base);
     let bits = t.op(op::BITWISE_OR, lo, delta);
     let low = t.opk(op::BITWISE_AND, bits, 3);

@@ -259,3 +259,43 @@ TEST(ps_batch_dependencies)
     free(sites);
     free(words);
 }
+TEST(ps_batch_scalar_buffer)
+{
+    rl_ps_site sites[] = {
+        { .base = UINT64_C(0x1000000010000), .extent = 20, .offset = 4, .words = 4, .buffer = true },
+        { .base = 256, .extent = 12, .root = 8, .offset = 4, .launch_delta = 4, .words = 1,
+          .buffer = true, .source = { 1, 0 } },
+    };
+    rl_ps_answer answers[2] = {
+        { .request = { 1, 1, 13, 0, 0, 0, 0, 0, 4, 65540, 0, 4 }, .data = { 256, 0, 12, 0 } },
+        { .request = { 1, 1, 13, 0, 1, 1, 8, 0, 8, 264, 0, 1 } },
+    };
+    uint32_t words[25] = { 2 };
+    rl_ps_site_set live = { 0 };
+    memcpy(words + 13, &answers[1].request, sizeof(rl_ps_request));
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers).error, RL_PS_BATCH_DEPENDENCY);
+    live.bits[0] = 1;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers).error, RL_PS_BATCH_OK);
+    answers[0].data[0] = 512;
+    rl_ps_batch stale = rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers);
+    CHECK_EQ(stale.error, RL_PS_BATCH_FIELDS);
+    words[22] = 520;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers).error, RL_PS_BATCH_OK);
+    answers[0].data[2] = 8;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers).error, RL_PS_BATCH_FIELDS);
+    answers[0].data[2] = 11;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers).error, RL_PS_BATCH_FIELDS);
+    answers[0].data[2] = 12;
+    answers[0].data[1] = 2u << 16;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers).error, RL_PS_BATCH_FIELDS);
+    answers[0].data[1] = 0;
+    sites[1].source.word = 1;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 1, live, 1, answers).error, RL_PS_BATCH_DEPENDENCY);
+    sites[1].source.word = 0;
+    memset(words + 13, 0, sizeof(rl_ps_request));
+    live.bits[0] = 3;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 2, live, 2, answers).error, RL_PS_BATCH_DEPENDENCY);
+    answers[1].request.lo = 520;
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 2, live, 2, answers).error, RL_PS_BATCH_OK);
+    CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 14, 2, live, 2, answers).error, RL_PS_BATCH_DEPENDENCY);
+}

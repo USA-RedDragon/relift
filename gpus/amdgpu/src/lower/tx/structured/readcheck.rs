@@ -12,6 +12,7 @@ pub(super) mod export;
 pub(super) mod roots;
 pub use roots::CheckedRead;
 pub(super) mod scalar;
+mod scalarbuffer;
 pub(super) mod spill;
 
 /// In program order, not visit order. Root names the low register of the
@@ -214,17 +215,21 @@ fn build(
 }
 
 pub(super) fn pointer(i: &crate::Inst) -> Res<(u32, CheckedSite)> {
-    let w = i.raw[0];
     let (dst, words) = Tx::pixel_snapshot_span(i)?;
-    let base = (w & 63) * 2;
-    let z = i.raw[1];
-    if z >> 25 != 125 {
+    if i.raw[1] >> 25 != 125 {
         return Err(stop("checked dependent or dynamic offset"));
     }
     if i.name().starts_with("S_BUFFER_") {
         return Err(stop("checked buffer descriptor"));
     }
-    if w & !0x1fff != 0xf400_0000 | (words.trailing_zeros() << 18)
+    load(i, dst, words, 0xf400_0000)
+}
+
+fn load(i: &crate::Inst, dst: u32, words: u32, opcode: u32) -> Res<(u32, CheckedSite)> {
+    let w = i.raw[0];
+    let base = (w & 63) * 2;
+    let z = i.raw[1];
+    if w & !0x1fff != opcode | (words.trailing_zeros() << 18)
         || z & 0x01f0_0003 != 0
         || dst + words > 106
     {
