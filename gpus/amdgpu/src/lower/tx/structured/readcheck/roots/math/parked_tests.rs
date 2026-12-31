@@ -86,6 +86,28 @@ fn parked_paths() {
 }
 
 #[test]
+fn parked_vcc_low_keeps_only_scalar_high() {
+    let mut body = [
+        0xf404_1a80,
+        0xfa00_0000,
+        0xbf8c_c07f,
+        0xbf80_0000,
+        0xbeea_0304,
+        0xbe85_036a,
+        WRITE,
+        LO + 5,
+        0xbe85_0380,
+        READ,
+        SLOT,
+        0xbe83_036b,
+    ];
+    assert_eq!(trace(&body, true).unwrap(), [[0, 4], [1, 1 << 16]]);
+    body[3] = 0x7c02_04f2;
+    let error = trace(&body, true).unwrap_err();
+    assert!(error.to_string().contains("wave writer"), "{error}");
+}
+
+#[test]
 fn parked_alias_and_selector() {
     reject(&[WRITE, LO, 0x7e30_0200, READ, SLOT], "vector alias");
     reject(&[WRITE, LO, 0x7e32_0318, READ, SLOT], "vector alias");
@@ -93,6 +115,17 @@ fn parked_alias_and_selector() {
     reject(&[WRITE, LO + 512, READ, SLOT], "lane missing");
     reject(&[WRITE, 0, READ, SLOT], "dynamic index");
     reject(&[WRITE, LO, READ, 0x118], "dynamic index");
+    reject(&[WRITE, LO, WRITE, 0, READ, SLOT], "dynamic index");
+    for other in [
+        [WRITE + 1, 0],
+        [READ + 8, 0x119],
+        [READ + 8, 0x118],
+        [WRITE + 1, LO + 106],
+    ] {
+        let words = [&[WRITE, LO][..], &other, &[READ, SLOT]].concat();
+        let rows = trace(&words, false).expect("unrelated lane access");
+        assert_eq!(rows, [[0, 0], [0, 3]]);
+    }
     let high = [WRITE, LO + 0x4000, READ, SLOT + 0x4000];
     reject(&high, "lane range");
     assert_eq!(trace(&high, true).unwrap(), [[0, 0], [0, 3]]);

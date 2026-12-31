@@ -187,13 +187,22 @@ pub(super) fn private_writes(
     let mut writes = vec![None; graph.nodes.len()];
     for (n, node) in graph.nodes.iter().enumerate() {
         let i = &node.inst;
+        if matches!(i.name(), "V_WRITELANE_B32" | "V_READLANE_B32") {
+            let [w, z, ..] = i.raw;
+            if !matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
+                || w & 0xff00 != 0
+                || z >> 18 != 0
+            {
+                return Err("lane spill encoding");
+            }
+            if n != read && (i.name() == "V_READLANE_B32" || w & 255 != slot.vector) {
+                continue;
+            }
+        }
         let Some(a) = access(i, width)? else {
             registers.reserve(i, width)?;
             continue;
         };
-        if a.vector != slot.vector {
-            continue;
-        }
         if (i.raw[1] >> 9) & 511 != 128 + a.lane {
             return Err("lane range");
         }
