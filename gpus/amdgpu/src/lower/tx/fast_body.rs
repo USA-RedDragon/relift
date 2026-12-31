@@ -411,6 +411,7 @@ fn issue(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
         }
         (_, "ENC_DS") => fast_lds::emit(t, wave, k, i),
         (_, "ENC_SMEM") => fast_scalar::emit(t, wave.fault, i),
+        (_, "ENC_FLAT_GLBL") => super::fast_global::emit(t, wave, i),
         (_, "ENC_MUBUF") => fast_buffer::emit(t, wave, k, i),
         (_, "ENC_MTBUF") => typed(t, wave, i),
         _ => {

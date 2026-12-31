@@ -225,10 +225,17 @@ impl Effect {
             e.issue = Issue::Wait(i);
             return Ok(e);
         }
-        if arithmetic(&i) || super::fast_aot::image(&i) {
+        let global = i.encoding().name == "ENC_FLAT_GLBL";
+        if global || arithmetic(&i) || super::fast_aot::image(&i) {
             use crate::lower::Register;
             let image;
-            let row = if super::fast_aot::image(&i) {
+            let mut load;
+            let row = if global {
+                load = crate::lower::RegisterAccess::default();
+                crate::lower::tx::fast_global::Load::parse(&i)?.record(&mut load);
+                e.issue = Issue::Vm;
+                &load
+            } else if super::fast_aot::image(&i) {
                 e.issue = Issue::Vm;
                 image = super::fast_aot::observe_form(&i).map_err(|reason| Failure {
                     code: UNKNOWN,

@@ -4,6 +4,7 @@ use super::fast_narrow::{self, ProofSet};
 use crate::cfg::{Flow, Layout, WaveSize};
 use crate::lower::Register::{Scalar, Vector};
 use crate::lower::fast_graph::OrdinaryGraph;
+use crate::lower::tx::fast_global;
 use crate::lower::{
     Options, Register, RegisterAccess, Stage, tx::access::conditional,
     valu::wave_math::table_requirement,
@@ -15,7 +16,7 @@ const MAX_WORDS: usize = 65536;
 /// RDNA 2 ISA §3.12.2, Geometry Shader (ES+GS), not a placement rule.
 pub(crate) const MAX_USERS: u32 = 32;
 
-/// Dense, static may-accesses. Only the slot operations are modeled here;
+/// Dense, static may-accesses. Slot and GLOBAL operations are modeled here;
 /// this is not approval of a link, wait, lane mask, or memory policy.
 /// The discarded probe has no compute ABI users. Its unobserved prologue
 /// is unrelated to the GS placement; only guest instructions supply rows.
@@ -45,7 +46,7 @@ fn checked_access(
         probe.resize(probe.len() + (node.word - end), nop);
         index.push(probe.len());
         let i = node.inst;
-        if matches!(i.name(), "EXP" | "S_SENDMSG") {
+        if matches!(i.name(), "EXP" | "S_SENDMSG") || i.encoding().name == "ENC_FLAT_GLBL" {
             probe.resize(probe.len() + i.words(), nop);
         } else {
             probe.push(i);
@@ -115,6 +116,7 @@ fn supplement(i: &Inst, row: &mut RegisterAccess) -> Result<(), &'static str> {
                 }
             }
         }
+        _ if i.encoding().name == "ENC_FLAT_GLBL" => fast_global::Load::parse(i)?.record(row),
         name if name.starts_with("S_BUFFER_LOAD_") => {
             let base = 2 * i.field("SBASE").ok_or("FAST descriptor base")?;
             for r in base..base + 4 {
@@ -253,6 +255,8 @@ pub enum Obligation {
     LaneReadiness,
     CounterRetirement,
     FloatSemantics,
+    /// GLOBAL also requires 64-bit ADDRESS_MODE and mapped global (not LDS)
+    /// spans. Every authorized copy must remain immutable through completion.
     ImmutableReadAuthority,
     DescriptorPolicy,
     LdsOwnershipAndVisibility,
@@ -406,7 +410,7 @@ fn effect(i: &Inst) -> Result<(), &'static str> {
         return Err("FAST image");
     }
     if enc.contains("FLAT") {
-        return Err("FAST GLOBAL");
+        return fast_global::Load::parse(i).map(|_| ());
     }
     if name.contains("ATOMIC") {
         return Err("FAST atomic");

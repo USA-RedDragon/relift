@@ -2197,6 +2197,7 @@ mod fast_buffer;
 mod fast_commit;
 pub(super) mod fast_emit;
 mod fast_entry;
+pub(super) mod fast_global;
 pub(super) mod fast_images;
 mod fast_lds;
 mod fast_links;

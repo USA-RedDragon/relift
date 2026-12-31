@@ -119,7 +119,10 @@ fn written(i: &Inst) -> Option<u8> {
     if enc == "MIMG_NSA1" && fast_images::candidate(i) && i.raw[1] >> 31 == 0 {
         return Some(15);
     }
-    if matches!(enc, "ENC_MUBUF" | "ENC_MTBUF" | "ENC_MIMG" | "ENC_DS") {
+    if matches!(
+        enc,
+        "ENC_MUBUF" | "ENC_MTBUF" | "ENC_MIMG" | "ENC_DS" | "ENC_FLAT_GLBL"
+    ) {
         return Some(15);
     }
     i.op()
@@ -303,7 +306,13 @@ fn later(graph: &Graph, rows: &[RegisterAccess], k: usize, reg: u32, on: u64) ->
                 || enc == "MIMG_NSA1" && fast_images::candidate(i)
                 || matches!(
                     enc,
-                    "ENC_DS" | "ENC_EXP" | "ENC_SMEM" | "ENC_MIMG" | "ENC_MUBUF" | "ENC_MTBUF"
+                    "ENC_DS"
+                        | "ENC_EXP"
+                        | "ENC_SMEM"
+                        | "ENC_MIMG"
+                        | "ENC_MUBUF"
+                        | "ENC_MTBUF"
+                        | "ENC_FLAT_GLBL"
                 ))
         {
             report.observe(i, lanes.any());

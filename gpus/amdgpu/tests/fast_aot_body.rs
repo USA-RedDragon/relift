@@ -13,6 +13,8 @@ use std::path::PathBuf;
 
 #[path = "fast_aot_body/fourth.rs"]
 mod fourth;
+#[path = "fast_aot_body/global.rs"]
+mod global;
 
 const END: u32 = 0xbf810000;
 const VM0: u32 = 0xbf8c3f70;

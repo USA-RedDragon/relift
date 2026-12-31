@@ -246,6 +246,7 @@ fn special(i: &Inst) -> Result<u8, &'static str> {
     let name = i.name();
     let local = match i.encoding().name {
         _ if fast_aot::image(i) => true,
+        "ENC_FLAT_GLBL" => crate::lower::tx::fast_global::Load::parse(i).is_ok(),
         "ENC_DS" => matches!(name, "DS_READ_B32" | "DS_WRITE_B32"),
         "ENC_EXP" => true,
         "ENC_MTBUF" => crate::lower::tx::Tx::mtbuf_shape(i).is_ok(),
