@@ -14,6 +14,8 @@ const EXEC: u32 = 8;
 const SCC: u32 = 16;
 const VCC: u32 = 32;
 const USERS: u32 = 64;
+/// Eleven physical indices at words 10..21 and eleven values at 21..32.
+pub(super) const USER_SLOTS: usize = 11;
 const VECTOR: u32 = 128;
 const RAN_OFF: u32 = 256;
 const SCRATCH: u32 = 512;
@@ -30,6 +32,7 @@ pub(super) struct Hooks {
     pub(super) publish: Option<Step>,
     pub(super) exchange: Option<Step>,
     pub(super) emit: Option<Emit>,
+    pub(super) scalar_reads: Option<Vec<u128>>,
     pub(super) inspect: Option<Inspect>,
     pub(super) commit: Option<Step>,
     pub(super) linked: Option<Leader>,
@@ -55,6 +58,13 @@ fn stop(why: &str) -> LowerError {
     LowerError::Unsupported(format!("FAST entry {why}"))
 }
 
+pub(super) fn valid_placement(users: &[u8]) -> bool {
+    users
+        .iter()
+        .enumerate()
+        .all(|(j, r)| *r <= 105 && *r != 3 && !users[..j].contains(r))
+}
+
 /// Internal emitter for an independently verified dense body. The caller owns
 /// operand readiness, retirement, guest permissions and all publication proofs.
 pub(super) fn lower(
@@ -67,12 +77,10 @@ pub(super) fn lower(
     if !matches!(waves, 1 | 2) {
         return Err(stop("wave count"));
     }
-    if !(7..=11).contains(&users.len())
-        || users
-            .iter()
-            .enumerate()
-            .any(|(j, r)| *r > 105 || *r == 3 || users[..j].contains(r))
-    {
+    if users.len() > USER_SLOTS {
+        return Err(stop("user capacity"));
+    }
+    if !valid_placement(users) {
         return Err(stop("user placement"));
     }
     if rows.is_empty()
@@ -300,7 +308,21 @@ impl Plan {
     pub(super) fn issue(&self, t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
         let emit = self.hooks.emit.ok_or_else(|| stop("missing body hook"))?;
         let ok = wave.ok(t);
-        t.when(ok, |t| emit(t, wave, k, i))
+        let Some(masks) = &self.hooks.scalar_reads else {
+            return t.when(ok, |t| emit(t, wave, k, i));
+        };
+        let mask = *masks.get(k).ok_or_else(|| stop("scalar proof"))?;
+        t.access = Some(super::RegisterAccess::default());
+        t.when(ok, |t| emit(t, wave, k, i))?;
+        let actual = t.access.take().ok_or_else(|| stop("scalar observation"))?;
+        if actual
+            .read
+            .iter()
+            .any(|reg| matches!(*reg, super::Register::Scalar(n @ 0..=105) if mask & (1 << n) == 0))
+        {
+            return Err(stop("unsupplied user read"));
+        }
+        Ok(())
     }
 
     pub(super) fn barrier(&self, t: &mut Tx, wave: Wave) -> Res<()> {

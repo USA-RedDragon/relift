@@ -26,7 +26,12 @@ pub struct Conditional<'a> {
     pub limits: &'a Limits,
     pub open: &'a Open,
     pub waves: u32,
+    /// Full placement in declaration order. Both this and entry_users key the module.
     pub users: Vec<u8>,
+    /// Physical slots in v1 record order. Word 45 is this length, not RSRC2.
+    pub entry_users: Vec<u8>,
+    /// Declared but not supplied. EntryValues and UserPlacement remain open.
+    pub unsupplied_users: Vec<u8>,
     pub rows: Vec<(u8, u64)>,
     pub math_bank: bool,
     pub link_key: Option<[u32; 9]>,
@@ -43,10 +48,48 @@ pub struct Conditional<'a> {
 pub struct Requirements {
     pub scalars: Vec<u8>,
     pub rows: Vec<(u8, u64)>,
+    proven: BTreeMap<usize, u128>,
+}
+
+impl Requirements {
+    fn readable(&self, word: usize, supplied: &[u8]) -> u128 {
+        let defined = self.proven.get(&word).copied().unwrap_or_default();
+        supplied
+            .iter()
+            .fold(defined | (1 << 3), |mask, &r| mask | (1 << r))
+    }
+
+    /// Validate the full placement before compacting in declaration order.
+    /// Cross-check the observer against per-site readiness, including reads
+    /// after definitions of registers whose incoming values were omitted.
+    pub fn entry_users(&self, contract: &Contract<'_>, users: &[u8]) -> Result<Vec<u8>, String> {
+        if users.len() != contract.controls().users() as usize
+            || !fast_entry::valid_placement(users)
+            || self.scalars.iter().any(|s| !users.contains(s))
+        {
+            return Err("FAST user placement".into());
+        }
+        let mut supplied = users.to_vec();
+        if users.len() > fast_entry::USER_SLOTS {
+            supplied.retain(|r| self.scalars.contains(r));
+        }
+        for (node, row) in contract.graph().graph().nodes.iter().zip(contract.access()) {
+            let mask = self.readable(node.word, &supplied);
+            if row
+                .read
+                .iter()
+                .any(|reg| matches!(*reg, Register::Scalar(n @ 0..=105) if mask & (1 << n) == 0))
+            {
+                return Err("FAST unsupplied user read".into());
+            }
+        }
+        Ok(supplied)
+    }
 }
 
 pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
     let mut scalars = BTreeSet::new();
+    let mut proven = BTreeMap::new();
     let mut rows = BTreeMap::<u8, u64>::new();
     let uses = fast_ready::analyze(contract.graph(), contract.controls().users())
         .map_err(|reason| format!("FAST readiness {reason}"))?;
@@ -54,7 +97,12 @@ pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
         for verdict in std::iter::once(site.verdict).chain(site.empty_first) {
             let mask = match verdict {
                 Verdict::Unknown(reason) => return Err(format!("FAST readiness {reason}")),
-                Verdict::Proven => continue,
+                Verdict::Proven => {
+                    if let Register::Scalar(n @ 0..=105) = site.register {
+                        *proven.entry(site.word).or_insert(0_u128) |= 1 << n;
+                    }
+                    continue;
+                }
                 Verdict::Entry(mask) => mask,
             };
             match site.register {
@@ -71,7 +119,11 @@ pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
     if scalars.len() > contract.controls().users() as usize {
         return Err("FAST user capacity".into());
     }
+    if scalars.len() > fast_entry::USER_SLOTS {
+        return Err("FAST entry user capacity".into());
+    }
     Ok(Requirements {
+        proven,
         scalars: scalars.into_iter().collect(),
         rows: rows.into_iter().collect(),
     })
@@ -171,13 +223,24 @@ pub fn emit_keyed<'a>(
     }
     let key = requirements(contract)?;
     fast_wait::prove(contract.graph()).map_err(|reason| format!("FAST wait {reason}"))?;
-    if users.len() != contract.controls().users() as usize
-        || key.scalars.iter().any(|s| !users.contains(s))
-    {
-        return Err("FAST user placement".into());
-    }
+    let entry_users = key.entry_users(contract, users)?;
+    let unsupplied_users = users
+        .iter()
+        .copied()
+        .filter(|r| !entry_users.contains(r))
+        .collect();
     let code = program(contract)?;
+    let mut word = 0;
+    let scalar_reads = code
+        .iter()
+        .map(|i| {
+            let mask = key.readable(word, &entry_users);
+            word += i.words();
+            mask
+        })
+        .collect();
     let hooks = Hooks {
+        scalar_reads: Some(scalar_reads),
         init: Some(if math_bank {
             init::<true>
         } else {
@@ -191,8 +254,8 @@ pub fn emit_keyed<'a>(
         ranges,
         ..Hooks::default()
     };
-    let compute =
-        fast_entry::lower(&code, waves, users, &key.rows, hooks).map_err(|e| e.to_string())?;
+    let compute = fast_entry::lower(&code, waves, &entry_users, &key.rows, hooks)
+        .map_err(|e| e.to_string())?;
     Ok(Conditional {
         original: contract.graph().original(),
         controls: contract.controls(),
@@ -200,6 +263,8 @@ pub fn emit_keyed<'a>(
         open,
         waves,
         users: users.to_vec(),
+        entry_users,
+        unsupplied_users,
         rows: key.rows,
         math_bank,
         link_key: links.as_ref().map(Links::key),

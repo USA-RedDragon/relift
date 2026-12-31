@@ -11,10 +11,17 @@ use crate::{Decode, Inst, Isa};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_WORDS: usize = 65536;
+/// RDNA 2 ISA §3.12.2, Geometry Shader (ES+GS), not a placement rule.
+const MAX_USERS: u32 = 32;
 
 /// Dense, static may-accesses. Only the slot operations are modeled here;
 /// this is not approval of a link, wait, lane mask, or memory policy.
+/// The discarded probe has no compute ABI users. Its unobserved prologue
+/// is unrelated to the GS placement; only guest instructions supply rows.
 pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAccess>, String> {
+    if users > MAX_USERS {
+        return Err("FAST user count".into());
+    }
     let nodes = &graph.graph().nodes;
     let last = nodes.last().ok_or("FAST empty graph")?;
     if last.word + last.inst.words() > MAX_WORDS {
@@ -46,7 +53,7 @@ pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAcces
         }
     }
     let run = |waves: u32| {
-        let mut opt = Options::compute_wave(users, [waves * 64, 1, 1], 0, 0);
+        let mut opt = Options::compute_wave(0, [waves * 64, 1, 1], 0, 0);
         opt.wave64 = true;
         opt.ieee = false;
         opt.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
@@ -179,7 +186,7 @@ impl Controls {
             output: *ctx.get(&0x207).ok_or("FAST missing output control")?,
             config: *ctx.get(&0x1b1).ok_or("FAST missing output config")?,
         };
-        if !(7..=11).contains(&key.users()) {
+        if key.users() > MAX_USERS {
             return Err("FAST user count");
         }
         Ok(key)
