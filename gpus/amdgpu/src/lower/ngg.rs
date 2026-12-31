@@ -10,6 +10,7 @@
 
 mod arithmetic;
 mod cull;
+mod exports128;
 mod formatted;
 mod global;
 mod masks;
@@ -24,6 +25,7 @@ use crate::{Decode, Inst, Isa};
 pub use cull::{
     NggLdsAccess, NggLdsBroadcast, analyze_ngg_triangle, ngg_lds_broadcast, ngg_lds_payload,
 };
+pub use exports128::{NggExportRead, NggExports, ngg_wave64_exports};
 pub use masks::{NggMaskInput, NggMaskProof, ngg_wave64_masks};
 pub use paths::analyze_ngg_paths;
 pub use raw::RawWindow;
