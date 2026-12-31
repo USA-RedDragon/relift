@@ -295,12 +295,23 @@ impl Tx {
             abs: false,
             neg: false,
         };
-        let a = arg(if sdwa {
-            super::Src::Vgpr(self.vfield(i, "VSRC0")?)
+        let [a, b] = if sdwa && i.field("S0") == Some(1) {
+            let mut source = |field| {
+                let code = self.vfield(i, field)?;
+                if !matches!(code, 0..=107 | 128..=208 | 240..=248) {
+                    return unsupported(i, "MAX half scalar source");
+                }
+                self.half_source(i, code).map(arg)
+            };
+            [source("VSRC0")?, source("VSRC1")?]
         } else {
-            self.half_source(i, self.vfield(i, "SRC0")?)?
-        });
-        let b = arg(super::Src::Vgpr(self.vfield(i, "VSRC1")?));
+            let a = if sdwa {
+                super::Src::Vgpr(self.vfield(i, "VSRC0")?)
+            } else {
+                self.half_source(i, self.vfield(i, "SRC0")?)?
+            };
+            [arg(a), arg(super::Src::Vgpr(self.vfield(i, "VSRC1")?))]
+        };
         let exec = self.sreg(EXEC_LO);
         self.lanes(exec, |t, lane| {
             let [x, y] = [a, b].map(|input| {

@@ -37,6 +37,59 @@ fn saturating_half() {
     );
 }
 
+/// The upper half of s20 is 0.75. Subtract it from 1.0, preserving
+/// the positive quarter in Z. MAX clamps 2.0 in W before publication.
+#[test]
+fn scalar_sdwa() {
+    checked(
+        "scalar",
+        &[
+            0xbe94_03ff,
+            0x3a00_4000,
+            0xbe95_03ff,
+            0x3f80_3800,
+            0x7e20_16f9,
+            0x0085_0614,
+            0x080c_20f9,
+            0x0686_26f2,
+            0x7222_2af9,
+            0x8686_2614,
+            0x7e18_1711,
+        ],
+    );
+    checked(
+        "abs",
+        &[
+            0xbe94_03ff,
+            2.0_f32.to_bits(),
+            0xbe95_03ff,
+            0.5_f32.to_bits(),
+            0x2018_2af9,
+            0x8686_2614,
+            0x7e20_02ff,
+            (-0.25_f32).to_bits(),
+            0x7e22_0280,
+            0x7e22_14f9,
+            0x0026_1410,
+            0x7e0c_1711,
+        ],
+    );
+}
+
+#[test]
+fn scalar_near_misses() {
+    for (op, controls) in [
+        (0x7e20_16f9, 0x0085_067c),
+        (0x7e20_16f9, 0x0095_0614),
+        (0x7e22_14f9, 0x0026_0410),
+        (0x7222_2af9, 0x8686_267c),
+        (0x2018_2af9, 0x8686_6614),
+    ] {
+        let words = [0xbe94_0380, 0xbe95_0380, 0x7e20_0280, op, controls, END];
+        assert!(analyze(&graph(&words), 0).is_err());
+    }
+}
+
 #[test]
 fn sibling_is_still_unknown() {
     for (op, controls, name) in [
@@ -44,7 +97,15 @@ fn sibling_is_still_unknown() {
         (0x7e24_14f9, 0x0006_0610, "V_CVT_F16_F32"),
     ] {
         let init = [0x7e20_0280, 0x7e22_0280];
-        let words = [init[0], init[1], op, controls, 0x7e0c_16f9, 0x0005_0612, END];
+        let words = [
+            init[0],
+            init[1],
+            op,
+            controls,
+            0x7e0c_16f9,
+            0x0005_0612,
+            END,
+        ];
         let error = analyze(&graph(&words), 0).unwrap_err();
         assert_eq!(error, "observer", "{name}");
         let error = relift_gpu_amdgpu::lower::fast_aot::access(&graph(&words), 0).unwrap_err();

@@ -91,6 +91,8 @@ impl Tx {
         Some(self.wave_modified(i, count, sdwa, scale, clamp))
     }
 
+    /// RDNA 2 §6.2 allows two uniform values for binary VALU without an
+    /// implicit scalar input. Table 88 selects SGPRs independently.
     fn wave_modified(
         &mut self,
         i: &Inst,
@@ -111,7 +113,10 @@ impl Tx {
             if bits & mask != expected {
                 return unsupported(i, "SDWA requires full DWORDs, no SEXT or padding");
             }
-            if bits & 0x8080_0000 == 0x8080_0000 {
+            let pair = bits >> 8 == 0x0086_8626
+                && matches!(i.name(), "V_MAX_F32" | "V_SUB_F32" | "V_SUBREV_F32")
+                && self.wave_forms;
+            if bits & 0x8080_0000 == 0x8080_0000 && !pair {
                 return unsupported(i, "SDWA two scalar sources");
             }
             for (slot, field) in ["VSRC0", "VSRC1"].into_iter().take(count).enumerate() {

@@ -64,12 +64,12 @@ pub(in crate::lower) fn nan_select(i: &Inst) -> Option<u32> {
 
 /// RDNA 2 §§6.5, 6.8, 12.7–8, Table 88. DWORD destination selects the
 /// whole word but the operation specifies only D.f16. Demand the same
-/// dead-sibling proof as compact forms. No scalar or modified sources.
+/// dead-sibling proof as compact forms. MAX permits two uniform words.
 fn dword_write(i: &Inst) -> bool {
     matches!(
         (form(i), i.encoding().name, i.raw[1] >> 8),
         (Some(Form::Narrow), "VOP1_VOP_SDWA", 0x0606)
-            | (Some(Form::Max), "VOP2_VOP_SDWA", 0x0006_0626)
+            | (Some(Form::Max), "VOP2_VOP_SDWA", 0x0006_0626 | 0x0086_8626)
     )
 }
 
@@ -213,22 +213,28 @@ impl Tx {
         })
     }
 
+    /// RDNA 2 §§6.2, 6.8 and Table 88: S0 switches the real operand
+    /// to a scalar word before selection. ABS acts on the selected F32
+    /// before narrowing. Neither form grants an unproved scalar read.
     fn wave_sdwa_half(&mut self, i: &Inst, expand: bool) -> Res<()> {
         let bits = i.raw[1];
         let controls = bits >> 8;
-        if i.encoding().name != "VOP1_VOP_SDWA"
-            || !matches!(
-                (expand, controls),
-                (true, 0x0406 | 0x0506) | (false, 0x0614 | 0x0615)
-            )
-        {
-            return unsupported(i, "half SDWA controls");
-        }
+        let fast = self.wave_result_mode(i) && self.wave_forms;
+        let code = bits & 255;
+        let source = match (i.encoding().name, expand, controls) {
+            ("VOP1_VOP_SDWA", true, 0x0406 | 0x0506)
+            | ("VOP1_VOP_SDWA", false, 0x0614 | 0x0615) => super::Src::Vgpr(code),
+            ("VOP1_VOP_SDWA", true, 0x8406 | 0x8506) if fast && code <= 107 => {
+                self.vsrc(i, code)?
+            }
+            ("VOP1_VOP_SDWA", false, 0x2614 | 0x2615) if fast => super::Src::Vgpr(code),
+            _ => return unsupported(i, "half SDWA controls"),
+        };
         let src = Arg {
-            src: super::Src::Vgpr(bits & 255),
-            select: Subword::new(i, controls >> 8)?,
+            src: source,
+            select: Subword::new(i, controls >> 8 & 7)?,
             sext: false,
-            abs: false,
+            abs: controls & 0x2000 != 0,
             neg: false,
         };
         let target = Subword::new(i, controls & 7)?;
