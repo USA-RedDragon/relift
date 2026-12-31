@@ -2864,6 +2864,29 @@ bool rl_ps_read_match_locked(uint64_t addr, size_t bytes, uint64_t version)
     return version && ps_inverse_locked(addr, bytes, &run) && rl_versions_match_locked(addr, bytes, version);
 }
 
+uint64_t rl_orbis_texture_version(uint64_t addr, size_t bytes, uint64_t previous)
+{
+#if defined(__linux__)
+    if (!rl_ps_versions_lock())
+        return 0;
+    rl_orbis_ps_read_span span;
+    rl_orbis_direct_run run;
+    uint64_t version = 0;
+    /** @brief Same inverse proof as PS reads, without the scalar request size
+     * limit. Only elide memcpy; a read through pread could independently fail. */
+    if (ps_span_locked(addr, bytes, &span, false) == RL_DIRECT_OK &&
+        ps_run_locked(addr, bytes, RL_ORBIS_PROT_GPU_READ, span, &run) && direct_view_at(addr)->alloc->delta_view)
+        version = rl_versions_match_locked(addr, bytes, previous) ? previous : rl_versions_record_locked(addr, bytes, &run, 1);
+    rl_ps_versions_unlock();
+    return version;
+#else
+    (void)addr;
+    (void)bytes;
+    (void)previous;
+    return 0;
+#endif
+}
+
 uint64_t rl_orbis_before_copy(uint64_t addr, size_t bytes)
 {
     if (!bytes || bytes > UINT64_MAX - addr)

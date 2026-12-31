@@ -12,6 +12,10 @@ void rl_orbis_versions_enable(bool enable);
 bool rl_orbis_versions_start(void);
 bool rl_orbis_versions_allowed(void);
 uint64_t rl_orbis_before_copy(uint64_t addr, size_t bytes);
+
+/** @brief Match the previous exact read-only observation at LOAD, or issue a
+ * fresh token before a copy. Zero is never a hit. No VM lock on entry. */
+uint64_t rl_orbis_texture_version(uint64_t addr, size_t bytes, uint64_t previous);
 bool rl_orbis_unchanged(uint64_t addr, size_t bytes, uint64_t version);
 
 /** @brief Publish one normal draw delta even on a miss. Pass a private version
