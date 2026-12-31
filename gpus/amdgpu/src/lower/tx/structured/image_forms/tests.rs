@@ -220,3 +220,20 @@ fn structured_query_family() {
         assert!(info.contains(&0x4006a));
     }
 }
+
+#[test]
+fn dim_zero_routes() {
+    use crate::{Decode, Isa};
+
+    for code in [0u32, 36, 39] {
+        for mask in [0u32, 1] {
+            let words = [0xf0000000 | code << 18 | mask << 8, 0x0002040c];
+            let i = Isa::Ps5.decode(&words).unwrap();
+            let valid = mask != 0;
+            assert!(super::decode(&i).is_err());
+            assert_eq!(super::decode_form(&i, true).is_ok(), valid && code == 0);
+            assert_eq!(super::decode_pixel_view(&i).is_ok(), valid);
+            assert_eq!(super::decode_geometry(&i).is_ok(), valid && code != 36);
+        }
+    }
+}
