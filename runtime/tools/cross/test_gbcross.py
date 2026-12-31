@@ -79,8 +79,10 @@ class CrossBuildTest(unittest.TestCase):
                 def dry_run(cmd):
                     result = run(cmd + ["-n"])
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    sources = {part.split("/")[1] for part in result.stdout.split() if part.startswith("guests/") and part.endswith(".c")}
-                    self.assertEqual(sources, {guest})
+                    sources = {part for part in result.stdout.split() if part.startswith("guests/") and part.endswith(".c")}
+                    self.assertTrue(any(path.startswith(f"guests/{guest}/") for path in sources))
+                    shared = {path for path in sources if not path.startswith(f"guests/{guest}/")}
+                    self.assertEqual(shared, {"guests/genesis/run/ports_gen.c"} if guest == "sms" else set())
                     return result
                 with patch.object(gbcross, "run", dry_run):
                     gbcross.runtime_libs(args, tool)
