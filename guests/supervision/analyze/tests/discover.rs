@@ -924,3 +924,60 @@ fn a_reached_return_alone_does_not_imply_stub_dispatch() {
     assert!(has(&r, FIXED_SOURCE, 0xe01c));
     assert!(!has(&r, FIXED_SOURCE, 0xe01e));
 }
+
+fn returned_table() -> Vec<u8> {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xe000, &[0x4c, 0, 0x91]);
+    banked(
+        &mut rom,
+        0,
+        0x9100,
+        &[
+            0xad, 0x42, 0x03, 0xf0, 0x19, 0x0a, 0xaa, 0xbd, 0x16, 0x91, 0x8d, 0x21, 0x03, 0xbd,
+            0x17, 0x91, 0x8d, 0x22, 0x03, 0x6c, 0x21, 0x03,
+        ],
+    );
+    banked(
+        &mut rom,
+        0,
+        0x9116,
+        &[0x1f, 0x91, 0x1f, 0x91, 0x40, 0x91, 0x1e, 0x91],
+    );
+    banked(&mut rom, 0, 0x911e, &[0x60, 0xe8, 0x60]);
+    banked(&mut rom, 0, 0x9140, &[0xc8, 0x60]);
+    rom
+}
+
+#[test]
+fn a_branch_to_the_last_vector_return_bounds_the_table() {
+    let r = analyze(&Image::new(&returned_table()), &[], Config::default());
+    assert!(has(&r, 0, 0x9140));
+    assert!(has(&r, 0, 0x911f));
+    assert!(!has(&r, 1, 0x9140));
+    assert!((0x9116..0x911e).all(|p| !has(&r, 0, p)));
+    assert!(
+        r.unresolved[&Loc {
+            src: 0,
+            addr: 0x9113
+        }]
+            .contains(&Miss::Computed)
+    );
+}
+
+#[test]
+fn an_odd_first_offset_needs_the_matching_return_and_final_word() {
+    for (p, value) in [
+        (0x9103, 0xd0),
+        (0x9104, 0x1a),
+        (0x911e, 0xea),
+        (0x911c, 0x1f),
+        (0x9116, 0x21),
+        (0x9118, 0x17),
+        (0x9119, 0x01),
+    ] {
+        let mut rom = returned_table();
+        banked(&mut rom, 0, p, &[value]);
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert!(!has(&r, 0, 0x9140), "{p:x}");
+    }
+}

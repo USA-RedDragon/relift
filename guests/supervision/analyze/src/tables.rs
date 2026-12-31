@@ -182,10 +182,14 @@ pub fn roots(
                     .targets(read, code, |p| jump.is_some() && boundary(p))
                     .or_else(|| {
                         let (_, pc) = indexed?;
-                        if start.source != FIXED_SOURCE {
-                            return None;
-                        }
-                        table.stub_targets(pc, at, read, code, boundary)
+                        table
+                            .return_targets(start.addr as u16, pc, at, read, code, boundary)
+                            .or_else(|| {
+                                if start.source != FIXED_SOURCE {
+                                    return None;
+                                }
+                                table.stub_targets(pc, at, read, code, boundary)
+                            })
                     })
             };
             if let Some(targets) = targets {

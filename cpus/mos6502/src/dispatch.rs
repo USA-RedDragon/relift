@@ -400,6 +400,43 @@ impl Table {
         })
     }
 
+    /// A zero selector branches to the return directly after the words.
+    /// The last vector names that return and the first names its successor.
+    /// Both endpoints must agree with the branch before adding any roots.
+    pub fn return_targets<'a>(
+        &self,
+        pc: u16,
+        jump: u16,
+        at: impl Fn(u16) -> Option<&'a [u8]>,
+        read: impl Fn(u16) -> Option<u8>,
+        code: impl Fn(u16) -> bool,
+        boundary: impl Fn(u16) -> bool,
+    ) -> Option<Vec<u16>> {
+        let [0xf0, offset] = *at(pc.checked_sub(4)?)? else {
+            return None;
+        };
+        let end = (pc - 2).checked_add_signed(i16::from(offset as i8))?;
+        if self.last != 127
+            || at(pc - 2)? != [0x0a]
+            || !matches!(at(pc - 1)?, [0xaa | 0xa8])
+            || jump.checked_add(3)? != self.low
+            || !matches!(at(jump)?, [0x6c, _, _])
+            || at(end)? != [0x60]
+        {
+            return None;
+        }
+        let targets = inline_words(
+            self.low,
+            end,
+            read,
+            boundary,
+            |_| Some(true),
+            |p| p >= end && code(p),
+        )?;
+        (targets.first() == Some(&end.checked_add(1)?) && targets.last() == Some(&end))
+            .then_some(targets)
+    }
+
     /// An already reached return separates a run of possible stubs from the
     /// vector. This form uses the indexed load base, not the first pointer.
     fn stub_region<'a>(&self, jump: u16, at: impl Fn(u16) -> Option<&'a [u8]>) -> bool {
