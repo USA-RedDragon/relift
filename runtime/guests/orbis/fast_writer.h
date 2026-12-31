@@ -4,7 +4,7 @@
 #define RL_ORBIS_FAST_WRITER_H
 
 #include "fast_relocation.h"
-#include <stdatomic.h>
+#include "fast_write_guard.h"
 
 enum { RL_FAST_WRITER_LIMIT = 64, RL_FAST_ES_LO = 0x2cc8 };
 
@@ -22,7 +22,6 @@ bool rl_fast_writer_attach(rl_orbis_pm4 *p);
 const char *rl_fast_writer_snapshot(const rl_orbis_pm4 *p, rl_fast_creation *out);
 
 /** @brief Internal AGC, VM and packet hooks. No guest access or callbacks. */
-extern atomic_bool rl_fast_writer_active;
 void rl_fast_writer_created(uint64_t base, uint32_t size, uint64_t code, uint32_t length,
                             uint64_t sh, unsigned stage);
 void rl_fast_writer_overwrite(uint64_t addr, size_t bytes);

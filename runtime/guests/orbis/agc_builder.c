@@ -2185,8 +2185,10 @@ static uint64_t local_packet_patch(rl_orbis_call *k, unsigned i)
         pthread_mutex_lock(&vm->lock);
         const rl_vm_block b = rl_vm_query(vm, out);
         const bool writable = b.tag && (b.perm & RL_VM_W) && rl_vm_host_writable(vm, out);
-        if (writable)
+        if (writable) {
+            rl_fast_writer_notice(out, 4, "history AGC rewind");
             __atomic_store_n((uint32_t *)(vm->base + out), w[1], __ATOMIC_RELEASE);
+        }
         pthread_mutex_unlock(&vm->lock);
         if (!writable)
             rl_orbis_stop("orbis-agc", "%s: unwritable rewind state", name);

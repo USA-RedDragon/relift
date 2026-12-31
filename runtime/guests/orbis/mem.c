@@ -1051,6 +1051,7 @@ int rl_orbis_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, int6
             rl_orbis_munmap(a, size);
             return (int)-n;
         }
+        rl_fast_writer_notice(a, (size_t)n, "history file fill");
         rl_vm_kernel_write(&g_vm, a, buf, (uint64_t)n);
         free(buf);
     }
@@ -3792,9 +3793,13 @@ int rl_orbis_prt_gpu(uint64_t addr, size_t size, void *dst, const void *src)
     const rl_vm_block b = rl_vm_query(&g_vm, addr);
     const uint32_t need = src ? RL_ORBIS_PROT_GPU_WRITE : RL_ORBIS_PROT_GPU_READ;
     int result = -1;
-    if (v && v->alloc->amm_owned)
-        result = ((b.tag >> FLEX_PROT_SHIFT) & need) && size <= v->span.end - addr &&
-                 size <= b.size - (addr - b.addr) && direct_gpu_copy(v->alloc, v->offset + addr - v->addr, dst, src, size);
+    if (v && v->alloc->amm_owned) {
+        result = ((b.tag >> FLEX_PROT_SHIFT) & need) && size <= v->span.end - addr && size <= b.size - (addr - b.addr);
+        if (result && src)
+            rl_fast_writer_notice(addr, size, "history PRT write");
+        if (result)
+            result = direct_gpu_copy(v->alloc, v->offset + addr - v->addr, dst, src, size);
+    }
     pthread_mutex_unlock(&g_lock);
     return result;
 }

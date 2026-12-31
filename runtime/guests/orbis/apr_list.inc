@@ -234,6 +234,7 @@ static uint64_t apr_replay(const char *api, uint64_t obj, ampr_object s)
         uint64_t dst = ops[i].dst;
         if (!apr_range(dst, 8, RL_VM_RW))
             goto invalid;
+        rl_fast_writer_notice(dst, 8, "history APR list");
         rl_cw_written(dst, 8);
         rl_stlr(rl_orbis_mem(), dst, 8, ampr_u64(ops[i].offset));
         rl_dirty_mark_vm(rl_orbis_vm(), dst, 8);

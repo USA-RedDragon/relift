@@ -1,3 +1,5 @@
+#include "fast_write_guard.h"
+
 #define APR_READ_TAG UINT32_C(0x524c4101)
 #define APR_DONE_TAG UINT64_C(0x524c4102)
 
@@ -533,6 +535,7 @@ static uint64_t apr_compact_submit(const char *api, uint64_t obj, ampr_object st
         uint64_t dst = ops[i].dst;
         if (!apr_range(dst, 8, RL_VM_W))
             goto invalid;
+        rl_fast_writer_notice(dst, 8, "history APR compact");
         rl_cw_written(dst, 8);
         rl_stlr(rl_orbis_mem(), dst, 8, ampr_u64(ops[i].offset));
         rl_dirty_mark_vm(rl_orbis_vm(), dst, 8);
@@ -581,6 +584,7 @@ uint64_t h_sceKernelAprSubmitCommandBuffer(rl_orbis_call *k)
         apr_stop(api, error);
     if (!apr_range(done, 8, RL_VM_R | RL_VM_W))
         apr_stop(api, "completion storage became inaccessible");
+    rl_fast_writer_notice(done, 8, "history APR completion");
     rl_cw_written(done, 8);
     rl_stlr(rl_orbis_mem(), done, 8, ampr_u64(4));
     rl_dirty_mark_vm(rl_orbis_vm(), done, 8);

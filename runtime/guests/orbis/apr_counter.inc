@@ -502,6 +502,7 @@ static const char *apr_local_advance(apr_local_list *p)
                 s->kind == APR_TIME || s->kind == APR_TIME_COMPLETE ? h_sceKernelGetProcessTimeCounter(NULL) : s->value;
             if (apr_strict)
                 apr_peers(p->object, s->addr, 8, APR_RETIRE_IDLE);
+            rl_fast_writer_notice(s->addr, 8, "history APR local");
             rl_cw_written(s->addr, 8);
             rl_stlr(rl_orbis_mem(), s->addr, 8, ampr_u64(value));
             rl_dirty_mark_vm(rl_orbis_vm(), s->addr, 8);

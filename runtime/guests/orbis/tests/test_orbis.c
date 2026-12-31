@@ -25695,6 +25695,9 @@ TEST(orbis_ps5_apr_resolver_is_confined_and_transactional)
 #ifdef __linux__
 #include "apr_packed.inc"
 #endif
+#ifdef __linux__
+#include "writeguard.inc"
+#endif
 
 TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
 {

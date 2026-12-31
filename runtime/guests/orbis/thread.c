@@ -10,6 +10,7 @@
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include "fast_write_guard.h"
 #include "relift/finish.h"
 
 #include <inttypes.h>
@@ -613,6 +614,7 @@ int rl_orbis_sys_thr_exit(rl_orbis_call *k)
             rl_vm_block b = rl_vm_query(vm, addr);
             if (b.tag && (b.perm & RL_VM_W)) {
                 t_self->raw_exiting = true;
+                rl_fast_writer_notice(addr, 8, "history thread exit");
                 __atomic_store_n((uint64_t *)(vm->base + addr), 1, __ATOMIC_RELEASE);
                 published = true;
             }

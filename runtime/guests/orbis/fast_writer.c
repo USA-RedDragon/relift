@@ -26,6 +26,7 @@ static const char *failure;
 /** @brief A single isolated owner, never an observer of player queues. */
 static struct {
     const rl_orbis_pm4 *owner;
+    const char *pending_store;
     uint64_t addr, mapping;
     size_t count, next;
     uint32_t words[4096];
@@ -67,6 +68,7 @@ void rl_fast_writer_reset(void)
     pthread_mutex_lock(&lock);
     atomic_store(&rl_fast_writer_active, false);
     guard.owner = NULL;
+    guard.pending_store = NULL;
     epoch = used = watched = 0;
     failure = NULL;
     pthread_mutex_unlock(&lock);
@@ -97,6 +99,8 @@ const char *rl_fast_writer_guard(rl_orbis_pm4 *p, uint64_t addr, rl_fast_words s
     const char *why = failure;
     if (!why && (!epoch || p->fast_writer.epoch != epoch || guard.owner || p->packets || p->fast_writer.guarded))
         why = "history session";
+    if (!why)
+        why = guard.pending_store;
     if (!why && (used != 1 || entries[0].stage != 2 || entries[0].overwritten || entries[0].ambiguous))
         why = "history creation";
     if (!why && mapping != __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE))
@@ -139,7 +143,21 @@ const char *rl_fast_writer_finish(rl_orbis_pm4 *p, rl_fast_words stream)
 
 void rl_fast_writer_overwrite(uint64_t addr, size_t bytes)
 {
+    rl_fast_writer_store(addr, bytes, NULL);
+}
+
+void rl_fast_writer_store(uint64_t addr, size_t bytes, const char *source)
+{
     pthread_mutex_lock(&lock);
+    /** The future command span is unknown until guard entry. Preserve the
+     * first bypass even if an identical store precedes attachment. Keep
+     * ordinary point receipts range-based and independent of this veto. */
+    if (source && bytes && used && !failure) {
+        if (guard.owner)
+            reject_locked(source);
+        else if (!guard.pending_store)
+            guard.pending_store = source;
+    }
     if (guard.owner && bytes && !failure) {
         mapping_locked();
         const creation *c = entries;
