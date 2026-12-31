@@ -371,7 +371,7 @@ static size_t format(rl_ctx *c, const char *kind, const char *summary, const rl_
     }
 #if defined(_WIN32)
     put(&o, "pid: %lu\n", (unsigned long)GetCurrentProcessId());
-#else
+#elif !defined(__wasi__)
     put(&o, "pid: %ld\n", (long)getpid());
 #endif
     struct rl_thread *t = c ? rl_common(c)->thread : NULL;
@@ -537,12 +537,15 @@ static int write_file(const char *prefix, const char *text, size_t len, char *pa
     make_dir(dir);
     time_t now = time(NULL);
     struct tm tmv;
+    char process[32] = "";
 #if defined(_WIN32)
     gmtime_s(&tmv, &now);
-    unsigned long pid = (unsigned long)GetCurrentProcessId();
+    snprintf(process, sizeof process, "-%lu", (unsigned long)GetCurrentProcessId());
 #else
     gmtime_r(&now, &tmv);
-    unsigned long pid = (unsigned long)getpid();
+#if !defined(__wasi__)
+    snprintf(process, sizeof process, "-%lu", (unsigned long)getpid());
+#endif
 #endif
     char p[1300];
     int fd = -1;
@@ -550,9 +553,9 @@ static int write_file(const char *prefix, const char *text, size_t len, char *pa
         char suffix[8] = "";
         if (seq)
             snprintf(suffix, sizeof suffix, "-%d", seq);
-        int k = snprintf(p, sizeof p, "%s%c%s-%04d%02d%02d-%02d%02d%02d-%lu%s.txt", dir, SEP, prefix,
-                         tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec, pid,
-                         suffix);
+        int k = snprintf(p, sizeof p, "%s%c%s-%04d%02d%02d-%02d%02d%02d%s%s.txt", dir, SEP, prefix,
+                         tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec,
+                         process, suffix);
         if (k <= 0 || (size_t)k >= sizeof p)
             return -1;
 #if defined(_WIN32)
@@ -700,7 +703,7 @@ static char *put_dec(char *p, char *end, unsigned long long v)
     return p;
 }
 
-/** @brief The crash handler's file writer: the crash report text to a new file `relift-crash-<unix time>-<pid>.txt` in the folder rl_report_prepare found. */
+/** @brief The crash handler's file writer: the crash report text to a new file `relift-crash-<unix time>[-<pid>].txt` in the folder rl_report_prepare found. */
 static void signal_file(const char *name, const char *text, size_t len)
 {
     if (!g_crash_ready)
@@ -713,7 +716,9 @@ static void signal_file(const char *name, const char *text, size_t len)
     unsigned long long pid = GetCurrentProcessId();
     unsigned long long now = (unsigned long long)GetTickCount64() / 1000ull;
 #else
+#if !defined(__wasi__)
     unsigned long long pid = (unsigned long long)getpid();
+#endif
     struct timespec ts;
     if (clock_gettime(CLOCK_REALTIME, &ts))
         ts.tv_sec = 0;
@@ -722,9 +727,11 @@ static void signal_file(const char *name, const char *text, size_t len)
     for (const char *s2 = name; *s2 && q < end; s2++)
         *q++ = *s2;
     q = put_dec(q, end, now);
+#if !defined(__wasi__)
     if (q < end)
         *q++ = '-';
     q = put_dec(q, end, pid);
+#endif
     const char *ext = ".txt";
     for (const char *s2 = ext; *s2 && q < end; s2++)
         *q++ = *s2;

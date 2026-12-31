@@ -51,3 +51,6 @@ for guest, extension in [('gba', 'gba'), ('n64', 'z64'), ('gb', 'gb'), ('nds', '
         print(f'{guest}: WASI linked', flush=True)
 if failed:
     raise SystemExit('WASI links failed: ' + ', '.join(failed))
+
+subprocess.run(['zig', 'cc', '-target', 'wasm32-wasi', '-std=gnu11', '-Werror=deprecated-declarations',
+                '-Iruntime/core/include', '-c', 'runtime/core/report.c', '-o', work / 'report.o'], cwd=repo, check=True)

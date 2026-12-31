@@ -1308,9 +1308,9 @@ RL_RUNTIME_API int rl_report_stop(rl_ctx *c, const char *kind, const char *summa
  */
 RL_RUNTIME_API _Noreturn void rl_stop_local(const char *kind, const char *summary, const char *detail);
 /**
- * @brief Writes text (len bytes) to a new file `<prefix>-<date>-<time>-<pid>.txt` in the report folder; path (when not
- * NULL) gets the file's path, empty when none was written. Returns 0 when the file was written, nonzero when no file
- * is written (a run that is not a shipped build, with no report folder set) or it could not be.
+ * @brief Writes text (len bytes) to `<prefix>-<date>-<time>[-<pid>].txt` in the report folder, omitting the PID
+ * on WASI. Path (when not NULL) gets the file's path, empty when none was written. Returns 0 when the file was
+ * written, nonzero when no file is written (a run that is not a shipped build, with no report folder set) or it could not be.
  */
 RL_RUNTIME_API int rl_report_write(const char *prefix, const char *text, size_t len, char *path, size_t path_n);
 /** @brief Writes an owner-only report in the normal report folder on POSIX hosts. */
