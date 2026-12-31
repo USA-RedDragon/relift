@@ -37,6 +37,11 @@ fn named_forms_in_isolation_and_in_context() {
     let cases: &[(&str, &[u32])] = &[
         ("V_CVT_I32_F32", &[0x7e141102]),
         ("V_MED3_F32", &[0xd557000a, abc]),
+        ("V_MED3_F32", &[0xd557800a, abc]),
+        ("V_FMA_F32", &[0xd54b800a, abc]),
+        ("V_MAD_F32", &[0xd541820a, abc | (3 << 27)]),
+        ("V_MIN3_F32", &[0xd551800a, abc]),
+        ("V_MAX3_F32", &[0xd554800a, abc]),
         ("V_MED3_F32", &[0xd557000a, abc | (1 << 29)]),
         ("V_CMPX_GT_I32", &[0x7c000902 | (148 << 17)]),
         ("V_CMP_LT_U32", &[0x7c000902 | (193 << 17)]),

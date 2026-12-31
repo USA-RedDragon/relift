@@ -26,6 +26,20 @@ pub(in crate::lower) fn modified_mul(i: &Inst) -> bool {
 }
 
 impl Tx {
+    /// The access observer supplies the compute key; the FAST body also
+    /// supplies the matching stage key. Neither may select DX10 off.
+    pub(super) fn wave_result_mode(&self, i: &Inst) -> bool {
+        self.wave_math.is_some()
+            && i.isa == crate::Isa::Ps5
+            && self.stage == crate::lower::Stage::Compute
+            && self.wave64
+            && self.flush
+            && self.half_mode == 0xc0
+            && !self.ieee
+            && self.compute_sdwa_dx10_clamp == Some(true)
+            && self.dx10_clamp != Some(false)
+    }
+
     /// gfx1036, Wave64 c0, IEEE off, DX10 on. Normalize the exact 48-bit
     /// product to bit 47, then round its high 24 bits to nearest even before
     /// testing the exponent. A carry can save a tiny normal: for exponent

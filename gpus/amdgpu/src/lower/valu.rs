@@ -1893,7 +1893,10 @@ impl Tx {
                     | ("ENC_VOP3", 0 | 1 | 4, 1, 0)
                     | ("ENC_VOP3", 0, 0, 3)
             );
-        let sampled_ternary = wave_mad
+        let ternary_clamp =
+            self.wave_result_mode(i) && get("CLAMP") != 0 && sampled_float_ternary(i);
+        let sampled_ternary = ternary_clamp
+            || wave_mad
             || self.stage == super::Stage::Pixel
                 && i.isa == crate::Isa::Ps5
                 && self.combined_sampler
@@ -2011,7 +2014,7 @@ impl Tx {
             && self.dx10_clamp.is_some();
         let mac_neg =
             pixel_clamp && self.combined_sampler && self.projected_masks && sampled_negated_mac(i);
-        let wave_clamp = wave_extrema || wave_mad && get("CLAMP") != 0;
+        let wave_clamp = ternary_clamp || wave_extrema || wave_mad && get("CLAMP") != 0;
         let unit_clamp = mad_clamp || sampled_clamp || mac_neg || wave_clamp;
         if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack && !unit_clamp {
             return unsupported(i, "CLAMP");

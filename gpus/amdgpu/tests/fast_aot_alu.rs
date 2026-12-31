@@ -2,6 +2,8 @@ use relift_gpu_amdgpu::lower::Options;
 use relift_gpu_spvi::{Denorm, Env, Memory, group::run_workgroup};
 use std::{collections::HashMap, path::PathBuf};
 
+#[path = "fast_aot_alu/clamp.rs"]
+mod clamp;
 #[path = "fast_aot_alu/compare_alias.rs"]
 mod compare_alias;
 
