@@ -214,3 +214,6 @@ fn fixtures(pin: &FlatPin, mask: u32) {
         }
     }
 }
+
+#[path = "unitlinked.rs"]
+mod unitlinked;

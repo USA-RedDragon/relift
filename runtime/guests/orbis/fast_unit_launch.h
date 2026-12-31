@@ -57,10 +57,10 @@ static inline const char *rl_fast_unit_shape(const rl_fast_unit_group *g)
     return NULL;
 }
 
-/** @brief Fixed POS0 fixture. GE groups three vertices and one primitive;
+/** @brief Fixed position and optional single PARAM fixture. GE groups three vertices and one primitive;
  * on-chip E=3, P=1, J=1. Factor one, zero LDS and nine explicit users.
  * The effective ES pair is relocated; ownership and identity are separate. */
-static inline const char *rl_fast_unit_registers(const rl_orbis_pm4 *p, rl_fast_unit_launch *u)
+static inline const char *rl_fast_unit_registers(const rl_orbis_pm4 *p, rl_fast_unit_launch *u, bool linked)
 {
     rl_orbis_fast_launch *f = &u->launch;
     const struct {
@@ -82,7 +82,7 @@ static inline const char *rl_fast_unit_registers(const rl_orbis_pm4 *p, rl_fast_
         RL_UNIT_FIELD(0x2C8B, 9u << 1, &f->rsrc2, SPI_SHADER_PGM_RSRC2_GS),
         RL_UNIT_FIELD(0xA1C2, 1, &f->idx_format, SPI_SHADER_IDX_FORMAT),
         RL_UNIT_FIELD(0xA1C3, 4, &f->pos_format, SPI_SHADER_POS_FORMAT),
-        RL_UNIT_FIELD(0xA1B1, 128, &f->out_config, SPI_VS_OUT_CONFIG),
+        RL_UNIT_FIELD(0xA1B1, linked ? 0u : 128u, &f->out_config, SPI_VS_OUT_CONFIG),
         RL_UNIT_FIELD(0xA207, 0, &u->vs_out_cntl, PA_CL_VS_OUT_CNTL),
         RL_UNIT_FIELD(0xA29B, 2, &f->out_primitive, VGT_GS_OUT_PRIM_TYPE),
         RL_UNIT_FIELD(0xC24A, 0, NULL, GE_INDX_OFFSET),
@@ -140,9 +140,9 @@ static inline const char *rl_fast_unit_bounds(const rl_fast_unit_launch *u)
 
 /** @brief At the prepared callback. NULL saves a complete input snapshot;
  * refusal leaves out untouched. No pin, start values or draw permission. */
-static inline const char *rl_orbis_fast_unit_snapshot(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+static inline const char *rl_fast_unit_profile_snapshot(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
                                                       const rl_orbis_pm4_draw *d, const rl_fast_unit_group *group,
-                                                      rl_fast_unit_launch *out)
+                                                      rl_fast_unit_launch *out, bool linked)
 {
     if (!p || p->profile != &rl_orbis_pm4_gfx10 || !k || !d || !out)
         return "unit draw context";
@@ -170,7 +170,7 @@ static inline const char *rl_orbis_fast_unit_snapshot(const rl_orbis_pm4 *p, con
     if (d->primitive != RL_ORBIS_PRIM_TRIANGLES)
         return "unit triangle list";
     rl_fast_unit_launch u = { .group = *group, .launch = { .count = d->count, .initiator = d->initiator } };
-    stop = rl_fast_unit_registers(p, &u);
+    stop = rl_fast_unit_registers(p, &u, linked);
     if (stop)
         return stop;
     stop = rl_fast_unit_bounds(&u);
@@ -178,6 +178,13 @@ static inline const char *rl_orbis_fast_unit_snapshot(const rl_orbis_pm4 *p, con
         return stop;
     *out = u;
     return NULL;
+}
+
+static inline const char *rl_orbis_fast_unit_snapshot(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                                                      const rl_orbis_pm4_draw *d, const rl_fast_unit_group *group,
+                                                      rl_fast_unit_launch *out)
+{
+    return rl_fast_unit_profile_snapshot(p, k, d, group, out, false);
 }
 
 #endif

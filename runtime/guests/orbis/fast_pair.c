@@ -106,9 +106,10 @@ static const char *binding(const rl_fast_pair_input *d, const rl_fast_ps_pin **r
 }
 
 /** @brief Legacy independent rows omit channel metadata. Prove a complete
- * straight-line subset: inline moves, optional flat P0.x, one RGBA export.
+ * straight-line subset: inline moves, optional flat P0.x (exact channels
+ * only with a separate linked unit seal), one RGBA export.
  * No source memory, branches, user data, discard or shader writes. */
-static const char *catalog(const rl_fast_pair_input *d)
+static const char *catalog(const rl_fast_pair_input *d, uint32_t unit_mask)
 {
     const rl_orbis_graphics *p = d->pixel;
     size_t n = p->code_bytes / 4;
@@ -116,17 +117,22 @@ static const char *catalog(const rl_fast_pair_input *d)
         return "PS capability";
     const uint32_t *code = p->code;
     bool flat = d->input_count != 0;
-    if (d->input_count > 1 || p->requirements != (flat ? RL_ORBIS_PS_FLAT_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS) ||
+    uint32_t flags = flat ? RL_ORBIS_PS_FLAT_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS;
+    if (unit_mask & 12)
+        flags |= RL_ORBIS_PS_PARAM0_ZW;
+    if (d->input_count > 1 || p->requirements != flags ||
         p->flat_params || (flat && code[0] != 0xbefc0300u))
         return "PS flags";
     for (unsigned i = 0; i < 4; ++i)
         if (p->param_channels[i])
             return "channels";
-    bool defined[256] = { false }, read = false;
+    bool defined[256] = { false };
+    uint32_t read = 0;
     for (size_t i = flat ? 1 : 0; i < n - 3; ++i) {
         uint32_t word = code[i], src = word & 511;
-        if (flat && (word & ~0x03fc0000u) == 0xc8020002u) {
-            read = true;
+        uint32_t fields = unit_mask ? 0x03fc0300u : 0x03fc0000u;
+        if (flat && (word & ~fields) == 0xc8020002u) {
+            read |= 1u << ((word >> 8) & 3);
             defined[(word >> 18) & 255] = true;
         } else if ((word & ~0x01fe01ffu) == 0x7e000200u &&
                    ((src >= 128 && src <= 192) || (src >= 240 && src <= 248))) {
@@ -135,7 +141,9 @@ static const char *catalog(const rl_fast_pair_input *d)
             return "PS instruction";
         }
     }
-    if (flat != read || code[n - 3] != 0xf800180fu || code[n - 1] != 0xbf810000u)
+    if (unit_mask && read != unit_mask)
+        return "FAST unit channel mask";
+    if (flat != !!read || code[n - 3] != 0xf800180fu || code[n - 1] != 0xbf810000u)
         return "PS export";
     for (unsigned i = 0; i < 4; ++i)
         if (!defined[(code[n - 2] >> (8 * i)) & 255])
@@ -143,7 +151,7 @@ static const char *catalog(const rl_fast_pair_input *d)
     return NULL;
 }
 
-static const char *links(const rl_fast_pair_input *d)
+static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask)
 {
     const rl_fast_candidate *c = d->candidate;
     const uint32_t *k = c->link_key, *e = c->link_extension;
@@ -176,6 +184,8 @@ static const char *links(const rl_fast_pair_input *d)
         unsigned s = 4 * (i % 8);
         unsigned w = (writes[i / 8] >> s) & 15, r = (reads[i / 8] >> s) & 15;
         unsigned actual = legacy ? (i == 0 && inputs) : (p->param_channels[i / 8] >> s) & 15;
+        if (unit_mask && i == 0)
+            actual = unit_mask;
         if (!!w != (i < n) || !!r != (i < inputs) || r != actual || (r & ~w))
             return "channels";
         unsigned control = d->controls[i];
@@ -342,7 +352,7 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
 }
 
 static const char *pair_stages(const rl_fast_match *match, const rl_fast_unit_match *unit,
-                               const rl_fast_pair_input *d, rl_fast_pair *out)
+                               uint32_t unit_mask, const rl_fast_pair_input *d, rl_fast_pair *out)
 {
     if (!d || !out || d->version != RL_FAST_PAIR_VERSION || d->complete != 1 || d->unknown)
         return "schema";
@@ -387,12 +397,12 @@ static const char *pair_stages(const rl_fast_match *match, const rl_fast_unit_ma
         return "PS side effects";
     const char *stop = raster_state(d);
     if (!stop)
-        stop = links(d);
+        stop = links(d, unit_mask);
     const rl_fast_ps_pin *pin = NULL;
     if (!stop && legacy)
         stop = binding(d, &pin);
     if (!stop && legacy)
-        stop = catalog(d);
+        stop = catalog(d, unit_mask);
     if (!stop)
         stop = reflect(d->reader, true, d);
     if (!stop)
@@ -405,10 +415,11 @@ static const char *pair_stages(const rl_fast_match *match, const rl_fast_unit_ma
 
 const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_input *d, rl_fast_pair *out)
 {
-    return pair_stages(match, NULL, d, out);
+    return pair_stages(match, NULL, 0, d, out);
 }
 
-const char *rl_fast_unit_pair(const rl_fast_unit_draw_input *unit, rl_fast_pair *pair)
+const char *rl_fast_unit_pair(const rl_fast_unit_draw_input *unit, const rl_fast_unit_linked_match *linked,
+                              rl_fast_pair *pair)
 {
     const rl_fast_unit_match *m = unit->match;
     const rl_fast_pair_input *d = &unit->raster;
@@ -430,11 +441,29 @@ const char *rl_fast_unit_pair(const rl_fast_unit_draw_input *unit, rl_fast_pair 
         return "FAST unit output topology";
     if (d->layer)
         return "FAST layer";
-    if (m->pin->candidate.publication_abi != 1 || d->clip || d->input_count || d->profile != RL_FAST_PS_CATALOG)
+    if (linked) {
+        if (m != &linked->unit || d->clip || d->profile != RL_FAST_PS_CATALOG)
+            return "FAST unit linked profile";
+        why = rl_fast_unit_link_check(&linked->link, m->pin);
+        if (why)
+            return why;
+        if (d->input_count != 1 || d->input_written != 1)
+            return "FAST unit input count";
+        why = rl_fast_unit_control(d->controls[0], d->raster.provoking_last);
+        if (why)
+            return why;
+        if (d->controls[0] != linked->link.control || d->raster.provoking_last != linked->link.provoking_last)
+            return "FAST unit input control";
+        if (!linked->seal || linked->seal->pixel != linked->link.pixel ||
+            unit->pixel != linked->link.pixel || d->pins != linked->link.pixel ||
+            d->pixel != linked->link.pixel->pixel)
+            return "FAST unit pixel identity";
+    } else if (m->pin->candidate.publication_abi != 1 || d->clip || d->input_count || d->profile != RL_FAST_PS_CATALOG) {
         return "FAST unit POS0 catalog only";
+    }
     if (!unit->pixel || d->pin_count != 1 || d->pins != unit->pixel || d->pixel != unit->pixel->pixel)
         return "FAST unit pixel pin";
-    return pair_stages(NULL, m, d, pair);
+    return pair_stages(NULL, m, linked ? linked->link.key[3] : 0, d, pair);
 }
 
 const char *rl_orbis_fast_pair_record(const rl_fast_pair *pair, rl_fast_words record)

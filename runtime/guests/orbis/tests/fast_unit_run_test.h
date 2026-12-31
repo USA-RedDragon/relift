@@ -13,7 +13,7 @@ static struct {
     const rlvk_dev *real;
     rlvk_dev device;
     uint64_t io;
-    unsigned calls, waits, reads, target, word, value;
+    unsigned calls, waits, reads, target, word, value, record_words;
     bool bad, waited, inject, change, changed, timeout;
 } ur;
 
@@ -54,7 +54,8 @@ rlvk_result __wrap_rl_vkdev_read_begin(const rlvk_dev *device, const rlvk_buf *b
         return rc;
     ur.bad |= !ur.waited || ur.timeout;
     ++ur.reads;
-    if (ur.target == ur.reads && buf && buf->size == (ur.target == 1 ? 7696u : 901u) * 4 &&
+    unsigned words = ur.record_words ? ur.record_words : 901;
+    if (ur.target == ur.reads && buf && buf->size == (ur.target == 1 ? 7696u : words) * 4 &&
         ur.word < buf->size / 4) {
         uint32_t *p = buf->map;
         ur.inject = p[ur.word] != ur.value;

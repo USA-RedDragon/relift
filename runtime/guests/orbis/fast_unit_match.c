@@ -1,6 +1,6 @@
 /** @file fast_unit_match.c
- * @brief A private POS0 fixture. No live consumer or execution fallback. */
-#include "fast_unit_match.h"
+ * @brief Private POS0 and linked fixtures. No live consumer or execution fallback. */
+#include "fast_unit_linked_internal.h"
 #include "agc_shader_layout.h"
 #include "orbis.h"
 #include "pm4_shadow.h"
@@ -13,7 +13,7 @@ typedef struct {
 } unit_span;
 
 /** @brief Capacities and lifetime remain the fixture owner's responsibility. */
-static const char *storage(const rl_fast_unit_input *in)
+static const char *storage(const rl_fast_unit_input *in, const rl_fast_unit_link_input *link)
 {
     const rl_fast_creation *c = in->creation;
     const rl_fast_unit_pin *a = in->pin, *b = in->offer;
@@ -27,11 +27,12 @@ static const char *storage(const rl_fast_unit_input *in)
         UNIT_WORDS(c->relocated), UNIT_WORDS(c->bound), UNIT_WORDS(in->relocated), UNIT_WORDS(in->bound),
         UNIT_WORDS(in->prefix.commands), UNIT_WORDS(in->prepared.commands),
         UNIT_ARRAY(in->sealed, 1), UNIT_ARRAY(in->start, 1),
+        UNIT_ARRAY(link ? link->sealed : NULL, 1), UNIT_ARRAY(link ? link->start : NULL, 1),
     };
 #undef UNIT_RECORD
 #undef UNIT_WORDS
 #undef UNIT_ARRAY
-    for (size_t i = 0; i < sizeof spans / sizeof *spans; ++i) {
+    for (size_t i = 0; i < sizeof spans / sizeof *spans - (link ? 0 : 2); ++i) {
         uintptr_t at = (uintptr_t)spans[i].data;
         if (!at || !spans[i].count || spans[i].count > (UINTPTR_MAX - at) / spans[i].width)
             return "unit storage extent";
@@ -84,7 +85,8 @@ static const char *variants(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b
     return NULL;
 }
 
-static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b, const rl_fast_unit_launch *u)
+static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b, const rl_fast_unit_launch *u,
+                            const rl_fast_unit_link *link)
 {
     const rl_fast_candidate *x = &a->candidate, *y = &b->candidate;
     const rl_orbis_fast_launch *f = &u->launch;
@@ -119,13 +121,13 @@ static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b
     UNIT_FIELD(x, y, user_count, f->user_count);
     UNIT_FIELD(x, y, entry_count, f->user_count);
     UNIT_FIELD(x, y, omitted_count, 0);
-    UNIT_FIELD(x, y, row_count, 5);
+    UNIT_FIELD(x, y, row_count, link ? (link->key[3] == 1 ? 6u : 9u) : 5u);
     UNIT_FIELD(x, y, ranges, 0);
     UNIT_FIELD(x, y, images, 0);
     UNIT_FIELD(x, y, image_capacity, 0);
-    UNIT_FIELD(x, y, publication_abi, 1);
+    UNIT_FIELD(x, y, publication_abi, link ? 2u : 1u);
     UNIT_FIELD(x, y, scratch_words, 7696);
-    UNIT_FIELD(x, y, publication_words, 901);
+    UNIT_FIELD(x, y, publication_words, link ? RL_FAST_UNIT_LINKED_WORDS : 901);
     UNIT_FIELD(x, y, math_abi, 0);
     UNIT_FIELD(x, y, math_set, 0);
     UNIT_FIELD(x, y, math_binding, 0);
@@ -140,11 +142,12 @@ static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b
     UNIT_LIST(users, users);
     UNIT_LIST(entry_users, users);
     UNIT_LIST(omitted_users, zero);
-    UNIT_LIST(link_key, zero);
+    UNIT_LIST(link_key, link ? link->key : zero);
     UNIT_LIST(link_extension, zero);
 #undef UNIT_LIST
-    for (unsigned i = 0; i < 5; ++i) {
-        if (x->rows[i].reg != (i == 4 ? 7 : i) || x->rows[i].reg != y->rows[i].reg)
+    for (unsigned i = 0; i < x->row_count; ++i) {
+        unsigned reg = i == x->row_count - 1 && x->row_count < 9 ? 7 : i;
+        if (x->rows[i].reg != reg || x->rows[i].reg != y->rows[i].reg)
             return "unit pin row register";
         if (!x->rows[i].mask || x->rows[i].mask != y->rows[i].mask)
             return "unit pin row mask";
@@ -152,7 +155,8 @@ static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b
     return variants(a, b, &u->group);
 }
 
-static const char *entry(const rl_fast_unit_input *in, const rl_fast_unit_launch *u)
+static const char *entry(const rl_fast_unit_input *in, const rl_fast_unit_launch *u,
+                         const rl_fast_unit_link_input *link, rl_fast_vector *vectors)
 {
     const rl_fast_unit_start *x = in->sealed, *y = in->start;
     const rl_fast_candidate *c = &in->pin->candidate;
@@ -167,7 +171,7 @@ static const char *entry(const rl_fast_unit_input *in, const rl_fast_unit_launch
     UNIT_SCALAR(scc, 0);
     UNIT_SCALAR(vcc_lo, 0);
     UNIT_SCALAR(vcc_hi, 0);
-    UNIT_SCALAR(row_count, c->row_count);
+    UNIT_SCALAR(row_count, 5);
 #undef UNIT_SCALAR
     const uint32_t values[] = { 7, 0, 3, 0, 0, 0, 0, 1u << 12, 1 };
     for (unsigned i = 0; i < 9; ++i) {
@@ -176,8 +180,22 @@ static const char *entry(const rl_fast_unit_input *in, const rl_fast_unit_launch
         if (x->values[i] != y->values[i] || x->values[i] != u->launch.user[i] || x->values[i] != values[i])
             return "unit start user value";
     }
-    for (unsigned i = 0; i < 5; ++i) {
-        const rl_fast_vector *v = &x->vectors[i], *w = &y->vectors[i];
+    if (link && (link->sealed->count != c->row_count - 5 || link->start->count != link->sealed->count))
+        return "FAST unit parameter rows";
+    for (unsigned i = 0; i < c->row_count; ++i) {
+        unsigned reg = c->rows[i].reg;
+        unsigned j = reg == 7 ? 4 : reg;
+        const rl_fast_vector *v, *w;
+        if (reg <= 3 || reg == 7) {
+            v = &x->vectors[j];
+            w = &y->vectors[j];
+        } else {
+            if (!link)
+                return "FAST unit parameter rows";
+            unsigned channel = reg == 8 ? 3 : reg - 4;
+            v = &link->sealed->row[channel];
+            w = &link->start->row[channel];
+        }
         if (v->row.reg != c->rows[i].reg || v->row.reg != w->row.reg)
             return "unit start vector register";
         if (v->row.mask != c->rows[i].mask || v->row.mask != w->row.mask)
@@ -185,6 +203,8 @@ static const char *entry(const rl_fast_unit_input *in, const rl_fast_unit_launch
         for (unsigned lane = 0; lane < 64; ++lane)
             if (v->value[lane] != w->value[lane])
                 return "unit start lane value";
+        if (link)
+            vectors[i] = *w;
     }
     const uint32_t *indices = u->group.indices;
     uint32_t packed = indices[0] | (indices[1] << 10) | (indices[2] << 20);
@@ -329,6 +349,31 @@ static const char *relocation(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     return commands(p, k, in, &h);
 }
 
+static const char *effective_link(const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d,
+                                  const rl_fast_unit_input *in, const rl_fast_unit_link_input *link)
+{
+    const char *why = rl_fast_unit_link_check(link->seal, in->pin);
+    if (why)
+        return why;
+    if (!rl_fast_written(p, 0xA191) || !rl_fast_written(p, 0xA205))
+        return "FAST unit input unwritten";
+    uint32_t control = rl_orbis_pm4_reg(p, 0xA191);
+    bool last = (rl_orbis_pm4_reg(p, 0xA205) & (1u << 19)) != 0;
+    why = rl_fast_unit_control(control, last || d->raster.provoking_last);
+    if (why)
+        return why;
+    if (control != link->seal->control || last != link->seal->provoking_last)
+        return "FAST unit input control";
+    for (unsigned i = 1; i < 32; ++i)
+        if (rl_fast_written(p, 0xA191 + i))
+            return "FAST unit input count";
+    const uint32_t launch[][2] = { { 0xA1B3, 2 }, { 0xA1B4, 2 }, { 0xA1B6, 1 }, { 0xA1B8, 0 } };
+    for (unsigned i = 0; i < sizeof launch / sizeof *launch; ++i)
+        if (!rl_fast_written(p, launch[i][0]) || rl_orbis_pm4_reg(p, launch[i][0]) != launch[i][1])
+            return "FAST unit pixel launch";
+    return NULL;
+}
+
 static const char *validate(const rl_fast_unit_input *in)
 {
     if (in->ordinary_hit)
@@ -346,9 +391,10 @@ static const char *validate(const rl_fast_unit_input *in)
     return NULL;
 }
 
-static const char *compare_unit(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
-                                const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *in,
-                                rl_fast_unit_match *out, bool continuous)
+static const char *compare_profile(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                                   const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *in,
+                                   const rl_fast_unit_link_input *link, rl_fast_vector *vectors,
+                                   rl_fast_unit_match *out, bool continuous)
 {
     if (!in || !out)
         return "unit missing evidence";
@@ -356,19 +402,21 @@ static const char *compare_unit(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet
     if (invalid)
         return invalid;
     rl_fast_unit_launch u;
-    const char *stop = rl_orbis_fast_unit_snapshot(p, packet, draw, &in->group, &u);
+    const char *stop = rl_fast_unit_profile_snapshot(p, packet, draw, &in->group, &u, link != NULL);
+    if (!stop && link)
+        stop = effective_link(p, draw, in, link);
     if (!stop && !continuous)
         stop = history(p, in);
     if (!stop)
         stop = receipt(in);
     if (!stop)
-        stop = storage(in);
+        stop = storage(in, link);
     if (!stop)
-        stop = identity(in->pin, in->offer, &u);
+        stop = identity(in->pin, in->offer, &u, link ? link->seal : NULL);
     if (!stop)
         stop = relocation(p, packet, in, &u);
     if (!stop)
-        stop = entry(in, &u);
+        stop = entry(in, &u, link, vectors);
     if (stop)
         return stop;
     *out = (rl_fast_unit_match){ .open = continuous ? RL_FAST_UNIT_UNOBSERVED_WRITES : RL_FAST_UNIT_SEPARATE_OBSERVATIONS,
@@ -381,7 +429,23 @@ const char *rl_orbis_fast_unit_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_p
                                      const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *in,
                                      rl_fast_unit_match *out)
 {
-    return compare_unit(p, packet, draw, in, out, false);
+    return compare_profile(p, packet, draw, in, NULL, NULL, out, false);
+}
+
+const char *rl_fast_unit_linked_compare(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                                       const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *in,
+                                       const rl_fast_unit_link_input *link, rl_fast_unit_linked_match *out)
+{
+    if (!link || !out)
+        return "FAST unit linked profile";
+    rl_fast_unit_linked_match result = { 0 };
+    const char *why = compare_profile(p, packet, draw, in, link, result.vectors, &result.unit, false);
+    if (!why) {
+        result.seal = link->seal;
+        result.link = *link->seal;
+        *out = result;
+    }
+    return why;
 }
 
 typedef struct {
@@ -455,7 +519,7 @@ static bool prepared(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     o->stop = collect(o, p);
     o->input.prepared.mapping = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
     if (!o->stop)
-        o->stop = compare_unit(p, k, d, &o->input, &o->result, true);
+        o->stop = compare_profile(p, k, d, &o->input, NULL, NULL, &o->result, true);
     return true;
 }
 

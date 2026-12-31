@@ -514,8 +514,9 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
     if (rl_vkdev_read_begin(j->v, &j->buf[3]))
         return "FAST scratch read";
     memcpy(h, j->buf[3].map, sizeof h);
-    uint32_t position[12];
-    const char *unit_stop = unit ? rl_fast_unit_scratch(unit, j->buf[3].map, position) : NULL;
+    uint32_t position[12], param[12];
+    uint32_t mask = unit ? token->candidate->link_key[3] : 0;
+    const char *unit_stop = unit ? rl_fast_unit_scratch(unit, mask, param, j->buf[3].map, position) : NULL;
     rl_vkdev_read_end();
     uint32_t waves = token->variant->waves, limit = 64 * waves;
     uint32_t sent = 0, vertices = 0, triangles = 0;
@@ -546,7 +547,7 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
     const uint32_t *p = token->data;
     const char *why = rl_fast_check_command((rl_fast_words){ p, j->bytes[2] / 4 }, vertices, triangles, limit);
     if (!why && unit)
-        why = rl_fast_unit_record(unit, position, p);
+        why = rl_fast_unit_record(unit, position, mask ? param : NULL, p);
     if (why)
         return why;
     const rl_fast_candidate *c = token->candidate;
@@ -625,7 +626,8 @@ const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in
     return compute(&request, in, out, geometry);
 }
 
-const char *rl_fast_unit_compute(const rl_fast_unit_match *match, const rl_fast_inputs *in,
+const char *rl_fast_unit_compute(const rl_fast_unit_match *match, const rl_fast_unit_linked_match *linked,
+                                 const rl_fast_inputs *in,
                                  rl_fast_token *out, rl_fast_geometry *geometry)
 {
     if (geometry)
@@ -634,7 +636,7 @@ const char *rl_fast_unit_compute(const rl_fast_unit_match *match, const rl_fast_
         return "FAST result";
     *out = (rl_fast_token){ 0 };
     rl_fast_wave wave;
-    const char *why = rl_fast_unit_preflight(match, in, &wave);
+    const char *why = rl_fast_unit_preflight(match, linked, in, &wave);
     if (why)
         return why;
     const rl_fast_wave *waves[] = { &wave };
@@ -649,7 +651,7 @@ const char *rl_fast_unit_compute(const rl_fast_unit_match *match, const rl_fast_
 
 const char *rl_fast_unit_run(const rl_fast_unit_match *match, const rl_fast_inputs *in, rl_fast_token *out)
 {
-    return rl_fast_unit_compute(match, in, out, NULL);
+    return rl_fast_unit_compute(match, NULL, in, out, NULL);
 }
 
 const char *rl_fast_run(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out)

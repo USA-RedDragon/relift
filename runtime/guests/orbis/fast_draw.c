@@ -385,7 +385,8 @@ static const char *read_pixels(fast_raster *j, const rl_fast_inputs *in, const r
     return why;
 }
 
-static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fast_pair_input *draw,
+static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fast_unit_linked_match *linked,
+                                const rl_fast_pair_input *draw,
                                 const rl_fast_inputs *in, const rl_fast_target *target, rl_fast_pixels *out)
 {
     if (!out)
@@ -398,7 +399,7 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
     if (draw && draw->blend)
         return "FAST blend";
     rl_fast_pair pair;
-    const char *why = unit ? rl_fast_unit_pair(unit, &pair) : rl_fast_draw_pair(draw, &pair);
+    const char *why = unit ? rl_fast_unit_pair(unit, linked, &pair) : rl_fast_draw_pair(draw, &pair);
     if (why)
         return why;
     if (!target->seed || target->bytes != (size_t)pair.width * pair.height * 4)
@@ -409,7 +410,7 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
     if (!j)
         return "FAST raster job";
     rl_fast_token token;
-    why = unit ? rl_fast_unit_compute(unit->match, in, &token, &j->geometry) :
+    why = unit ? rl_fast_unit_compute(unit->match, linked, in, &token, &j->geometry) :
                  rl_fast_compute(draw->match, in, &token, &j->geometry);
     if (why) {
         free(j);
@@ -424,7 +425,7 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
     if (!why)
         why = rl_fast_check_command(record, j->geometry.vertices, j->geometry.triangles, 64 * pair.variant->waves);
     if (!why && unit)
-        why = rl_fast_unit_draw_record(unit, in, &j->geometry, record);
+        why = rl_fast_unit_draw_record(unit, linked, in, &j->geometry, record);
     if (!why)
         why = support(j, &pair);
     if (!why)
@@ -451,7 +452,7 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
 const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *in,
                          const rl_fast_target *target, rl_fast_pixels *out)
 {
-    return draw_private(NULL, draw, in, target, out);
+    return draw_private(NULL, NULL, draw, in, target, out);
 }
 
 const char *rl_fast_unit_draw(const rl_fast_unit_draw_input *unit, const rl_fast_inputs *in,
@@ -462,5 +463,17 @@ const char *rl_fast_unit_draw(const rl_fast_unit_draw_input *unit, const rl_fast
             *out = (rl_fast_pixels){ 0 };
         return "FAST unit draw";
     }
-    return draw_private(unit, &unit->raster, in, target, out);
+    return draw_private(unit, NULL, &unit->raster, in, target, out);
+}
+
+const char *rl_fast_unit_linked_draw(const rl_fast_unit_linked_match *match, const rl_fast_pair_input *raster,
+                                    const rl_fast_inputs *in, const rl_fast_target *target, rl_fast_pixels *out)
+{
+    if (!match || !raster) {
+        if (out)
+            *out = (rl_fast_pixels){ 0 };
+        return "FAST unit linked draw";
+    }
+    const rl_fast_unit_draw_input unit = { &match->unit, match->link.pixel, *raster };
+    return draw_private(&unit, match, &unit.raster, in, target, out);
 }
