@@ -1,7 +1,7 @@
 //! Conditional unit geometry with a private log. No mixed runtime adapter.
 
 use super::super::check_unit_header;
-use super::unit_many::LinkRecord;
+use super::unit_many::{LinkRecord, matching_pair};
 use super::{
     Conditional, Contract, Controls, GeometryRecord, Graph, Key, Obligation, OrdinaryLaunch, Pixel,
     SlotKey, UNIT, UnitPin, emit_unit_keyed, graphics_reachable, ordinary_launch,
@@ -30,7 +30,8 @@ impl StoreLinkRecord {
 }
 
 /// A source-derived identity, not permission to read, issue or publish.
-/// StoreReadDisjointness and StoreOrderAndCommit always remain open.
+/// StoreReadDisjointness includes every image backing and descriptor read.
+/// Neither that obligation nor StoreOrderAndCommit is discharged here.
 pub struct StoreLinkPin(StoreLinkRecord);
 
 fn layout(variants: &[Conditional<'_>; 2]) -> Result<(u32, [u32; 2]), &'static str> {
@@ -82,11 +83,12 @@ impl StoreLinkPin {
                 return Err("FAST linked log cyclic".into());
             }
         }
-        if graph
+        let mut images = graph
             .nodes
             .iter()
-            .any(|n| n.inst.encoding().name.contains("MIMG"))
-        {
+            .filter(|n| n.inst.encoding().name.contains("MIMG"))
+            .peekable();
+        if images.peek().is_some() && images.all(|n| n.inst.name() == "IMAGE_GET_RESINFO") {
             return Err("FAST linked log images".into());
         }
         let (reachable, _) = graphics_reachable(code)?;
@@ -99,7 +101,7 @@ impl StoreLinkPin {
             controls,
             StoreLinkRecord::CAPACITY,
         )?;
-        if c.requires_image_views() || c.graph().cyclic() {
+        if c.graph().cyclic() {
             return Err("FAST linked log graph".into());
         }
         let duties = c.open().required.strip_prefix(UNIT);
@@ -128,18 +130,12 @@ impl StoreLinkPin {
                 || m.rows != required.rows
                 || m.math_bank != math_bank
                 || m.ranges.is_some()
-                || m.images != 0
-                || m.image_capacity != 0
                 || m.compute.is_empty()
             {
                 return Err("FAST linked log module".into());
             }
         }
-        let [a, b] = &variants;
-        if a.compute == b.compute
-            || a.entry_layout.version != b.entry_layout.version
-            || a.unsupplied_users != b.unsupplied_users
-        {
+        if !matching_pair(&c, &variants) {
             return Err("FAST linked log pair".into());
         }
         let mut geometry = UnitPin::project(header, &key, reachable, &variants);
@@ -160,7 +156,7 @@ impl StoreLinkPin {
     }
 
     /// Only the compute storage descriptor and reader component budgets.
-    /// Range, feature, synchronization and other device checks remain open.
+    /// Image and sampler limits, ranges, features and synchronization remain open.
     pub fn check_device(
         &self,
         per_stage: u32,

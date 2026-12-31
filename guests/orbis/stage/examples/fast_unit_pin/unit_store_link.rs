@@ -123,6 +123,163 @@ fn linked_log() {
     }
 }
 
+const VIEW_2D: [u32; 6] = [
+    0xf40c0602, 0xfa000020, 0xbf8cc07f, 0xf0000108, 0x00060600, 0xbf8c3f70,
+];
+const VIEW_1D: [u32; 6] = [
+    0xf40c0602, 0xfa000040, 0xbf8cc07f, 0xf0000100, 0x00060800, 0xbf8c3f70,
+];
+
+fn with_images(count: u32, before: &[u32], after: &[u32]) -> Result<StoreLinkPin, String> {
+    let (mut h, mut code) = source(count);
+    code.splice(80..80, bytes(after));
+    code.splice(16..16, bytes(before));
+    h[68..72].copy_from_slice(&(code.len() as u32).to_le_bytes());
+    StoreLinkPin::compile(&h, &code, &USERS, SLOTS, true, pixel(), false)
+}
+
+#[test]
+fn linked_images() {
+    for (name, count, before, after, mask) in [
+        ("early", 2, &VIEW_2D[..], &[][..], 2u32),
+        ("later", 2, &[][..], &VIEW_1D[..], 1),
+        ("both", 12, &VIEW_2D[..], &VIEW_1D[..], 3),
+    ] {
+        let p = with_images(count, before, after).expect("linked image projection");
+        let r = p.record();
+        let g = &r.geometry;
+        let baseline = pin(count, true);
+        let plain = baseline.record();
+        assert_eq!((g.images, g.image_capacity), (mask, 4));
+        assert_eq!(g.math, Some([3, 1, 2]));
+        assert_eq!(g.required, plain.geometry.required);
+        assert!(g.required.ends_with(&[
+            Obligation::StoreReadDisjointness,
+            Obligation::StoreOrderAndCommit,
+        ]));
+        assert_eq!(r.log_start, plain.log_start);
+        assert_eq!(r.scratch_words, plain.scratch_words);
+        assert_eq!(g.publication_words, plain.geometry.publication_words);
+        assert_eq!(g.reader, plain.geometry.reader);
+        assert_eq!(p.verify(std::slice::from_ref(r), pixel(), false), Ok(()));
+        for v in &g.variants {
+            let entry = v.entry;
+            assert_eq!(entry.images, 48 + v.waves * entry.stride);
+            assert_eq!(entry.ranges, entry.images + 2 + 48 * mask.count_ones());
+            assert_eq!(entry.words, entry.ranges);
+            if let Some(dir) = std::env::var_os("RELIFT_STORELINK_FIXTURES") {
+                let path = std::path::PathBuf::from(dir).join(format!("{name}{}.spv", v.waves));
+                relift_cache::write_if_changed(&path, &bytes(&v.compute)).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn image_identity() {
+    let p = with_images(2, &VIEW_2D, &[]).unwrap();
+    let record = p.record();
+    let refused = |offer| {
+        assert_eq!(
+            p.verify(&[offer], pixel(), false),
+            Err("FAST linked log identity")
+        );
+    };
+    let mut missing = record.clone();
+    missing.geometry.images = 0;
+    refused(missing);
+    let mut short = record.clone();
+    short.geometry.image_capacity -= 1;
+    refused(short);
+    let mut wrong = record.clone();
+    wrong.geometry.images = 1;
+    refused(wrong);
+    let mut swapped = record.clone();
+    let module = &mut swapped.geometry.variants[1].compute;
+    let mut at = 5;
+    let mut slots = Vec::new();
+    while at < module.len() {
+        let words = (module[at] >> 16) as usize;
+        assert_ne!(words, 0);
+        if module[at] == (4 << 16 | 71)
+            && module[at + 2] == 33
+            && (7..=10).contains(&module[at + 3])
+        {
+            slots.push(at + 3);
+        }
+        at += words;
+    }
+    assert_eq!(
+        slots.iter().map(|&i| module[i]).collect::<Vec<_>>(),
+        [7, 8, 9, 10]
+    );
+    module.swap(slots[0], slots[1]);
+    refused(swapped);
+}
+
+/// A private issue cannot make a subsequent image view observe guest writes.
+/// Even a full ordinary wait leaves disjointness and publication unresolved.
+#[test]
+fn store_then_image() {
+    let compile = |wait: &[u32], retire: bool| {
+        let (mut h, mut code) = source(2);
+        let mut tail = wait.to_vec();
+        tail.extend_from_slice(&VIEW_2D[3..5]);
+        if retire {
+            tail.push(VIEW_2D[5]);
+        }
+        code.splice(48..48, bytes(&tail));
+        code.splice(16..16, bytes(&VIEW_2D[..3]));
+        h[68..72].copy_from_slice(&(code.len() as u32).to_le_bytes());
+        StoreLinkPin::compile(&h, &code, &USERS, SLOTS, true, pixel(), false)
+    };
+    for wait in [&[][..], &[0xbf8c0000][..]] {
+        let p = compile(wait, true).unwrap();
+        let r = p.record();
+        assert_eq!(r.geometry.images, 2);
+        assert!(r.geometry.required.ends_with(&[
+            Obligation::StoreReadDisjointness,
+            Obligation::StoreOrderAndCommit,
+        ]));
+        let mut bad = r.clone();
+        bad.geometry
+            .required
+            .retain(|d| *d != Obligation::StoreReadDisjointness);
+        assert_eq!(
+            p.verify(&[bad], pixel(), false),
+            Err("FAST linked log identity")
+        );
+        assert_eq!(
+            compile(wait, false).err().as_deref(),
+            Some("FAST wait vmRead")
+        );
+    }
+    assert_eq!(
+        compile(&[0xbbfd0000], true).err().as_deref(),
+        Some("FAST readiness effect")
+    );
+}
+
+#[test]
+fn image_rejections() {
+    let mut wrong = VIEW_2D;
+    wrong[3] = 0xf0000138;
+    assert_eq!(
+        with_images(2, &wrong, &[]).err().as_deref(),
+        Some("FAST LOAD dimension")
+    );
+    let mut pending = VIEW_2D;
+    pending[2] = 0xbf800000;
+    assert_eq!(
+        with_images(2, &pending, &[]).err().as_deref(),
+        Some("FAST wait scalarRead")
+    );
+    assert_eq!(
+        with_images(2, &VIEW_2D[..5], &[]).err().as_deref(),
+        Some("FAST wait vmRead")
+    );
+}
+
 #[test]
 fn compiler_layout_boundaries() {
     use relift_gpu_amdgpu::cfg::Graph;

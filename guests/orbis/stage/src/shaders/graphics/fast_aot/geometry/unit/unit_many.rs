@@ -172,6 +172,16 @@ impl PlainPin {
     }
 }
 
+pub(super) fn matching_pair(contract: &Contract<'_>, [a, b]: &[Conditional<'_>; 2]) -> bool {
+    a.compute != b.compute
+        && a.entry_layout.version == b.entry_layout.version
+        && a.unsupplied_users == b.unsupplied_users
+        && a.images == b.images
+        && a.image_capacity == b.image_capacity
+        && (a.images != 0) == contract.requires_image_views()
+        && a.image_capacity == if a.images == 0 { 0 } else { 4 }
+}
+
 fn project(
     header: &[u8],
     code: &[u8],
@@ -252,13 +262,7 @@ fn project(
             return Err("FAST many variant key".into());
         }
     }
-    let [a, b] = &variants;
-    if a.compute == b.compute
-        || a.entry_layout.version != b.entry_layout.version
-        || a.unsupplied_users != b.unsupplied_users
-        || a.images != b.images
-        || a.image_capacity != b.image_capacity
-    {
+    if !matching_pair(&c, &variants) {
         return Err("FAST many inconsistent variants".into());
     }
     let mut geometry = UnitPin::project(header, &key, reachable, &variants);
