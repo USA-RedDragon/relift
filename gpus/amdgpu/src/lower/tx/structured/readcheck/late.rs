@@ -1,6 +1,5 @@
 use super::{
-    Buffered, CheckedBuffer, Directory, Graph, Options, Proof, Res, Tx, View, buffers, build,
-    check, fault, op, require, stop,
+    Buffered, CheckedBuffer, Directory, Graph, Options, Proof, Res, Tx, View, buffers, build, stop,
 };
 use crate::cfg::{WaveSize, scalar_writes};
 
@@ -122,55 +121,16 @@ impl Proof {
 }
 
 impl View<'_> {
-    pub(super) fn authorize_buffer(&self, t: &mut Tx, slot: u32, directory: [u32; 4]) {
-        let recipe = self.proof.buffers[slot as usize];
-        let record = 5 + 28 * self.proof.sites.len() as u32 + 14 * slot;
-        for (buf, needed) in [(self.request, 12), (self.data, record + 14)] {
-            let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[buf, 0]);
-            let valid = t.testk(op::U_GREATER_THAN_EQUAL, len, needed);
-            check(t, valid, fault::RESOURCE);
-        }
-        let zero = t.cu(0);
-        let fields = [
-            t.cu(1),
-            t.cu(2),
-            self.load(t, 0),
-            self.load(t, 1),
-            self.load(t, 2),
-            t.cu(recipe.site as u32),
-            zero,
-            zero,
-            zero,
-            zero,
-            zero,
-            zero,
-        ];
-        let state = self.load(t, record);
-        let known = t.testk(op::I_NOT_EQUAL, state, 0);
-        require(t, known, |t| {
-            let mut empty = t.m.c_bool(true);
-            for k in 1..14 {
-                let value = self.load(t, record + k);
-                let clear = t.testk(op::I_EQUAL, value, 0);
-                empty = t.and_b(empty, clear);
+    pub(super) fn authorize_buffer(&self, t: &mut Tx, slot: u32, valid: u32) {
+        let index = slot as usize;
+        let recipe = self.proof.buffers[index];
+        self.descriptions(t, index..index + 1, valid, |t, _| {
+            let mut words = [0; 8];
+            for (k, word) in words[..4].iter_mut().enumerate() {
+                *word = t.sreg(recipe.descriptor + k as u32);
             }
-            check(t, empty, fault::RESOURCE);
-            self.report(t, 0, &fields);
+            words[4..].copy_from_slice(&buffers::entry(t, slot));
+            (recipe.site, words)
         });
-        let mut ready = t.testk(op::I_EQUAL, state, 1);
-        let root_version = self.load(t, 3);
-        let descriptor: [u32; 4] = std::array::from_fn(|k| t.sreg(recipe.descriptor + k as u32));
-        let expected = fields[2..6]
-            .iter()
-            .copied()
-            .chain([root_version])
-            .chain(descriptor)
-            .chain(directory);
-        for (k, word) in expected.enumerate() {
-            let value = self.load(t, record + 1 + k as u32);
-            let equal = t.test(op::I_EQUAL, value, word);
-            ready = t.and_b(ready, equal);
-        }
-        check(t, ready, fault::RESOURCE);
     }
 }

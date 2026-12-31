@@ -131,6 +131,51 @@ fn checked_fetch_uses_no_sampler() {
     capture("fetch", &pixel, &[op::IMAGE_GATHER, op::IMAGE_FETCH]);
 }
 
+fn exits(module: &[u32]) -> usize {
+    let mut body = &module[5..];
+    let mut count = 0;
+    while let Some(&word) = body.first() {
+        count += usize::from(word as u16 == op::KILL);
+        body = &body[(word >> 16) as usize..];
+    }
+    count
+}
+
+#[test]
+fn checked_descriptor_exit_budget() {
+    for n in [8, 32, 40, 128] {
+        let code = program(&EXPLICIT.repeat(n - 2));
+        let pixel = lower_pixel_checked_descriptors(&code, &options()).unwrap();
+        assert_eq!(pixel.descriptors.len(), n);
+        let mut ops = vec![op::IMAGE_SAMPLE_EXPLICIT_LOD; n - 1];
+        ops.push(op::IMAGE_SAMPLE_IMPLICIT_LOD);
+        capture(&format!("group{n}"), &pixel, &ops);
+        let total = exits(&pixel.module);
+        println!("images={n} total exits={total}");
+        assert_eq!(total, 2, "checked descriptor exit budget: {n}");
+    }
+}
+
+#[test]
+fn descriptor_group_boundaries() {
+    let lower = |words: &[u32]| lower_pixel_checked_descriptors(words, &options()).unwrap();
+    let alu = lower(&program(&[0x3614_0f02]));
+    assert_eq!(exits(&alu.module), 2);
+    assert_eq!(exits(&lower(&program(&SECOND)).module), 4);
+    let mut code = [&LOAD[..], &START].concat();
+    code.extend([0xf40c_0800, SECOND[1]]);
+    code.extend(EXPLICIT);
+    code.extend([IMPLICIT[0], 0x0088_0802, IMPLICIT[2]]);
+    code.extend(END);
+    let pixel = lower(&code);
+    assert_eq!(pixel.descriptors[1].image.site, 1);
+    assert_eq!(exits(&pixel.module), 4);
+    code[9] = 0xbf8c_3f70;
+    assert!(lower_pixel_checked_descriptors(&code, &options()).is_err());
+    let masked = program(&[0x7c22_0f02]);
+    assert!(lower_pixel_checked_descriptors(&masked, &options()).is_err());
+}
+
 #[test]
 fn descriptor_near_misses() {
     for (edit, reason) in [

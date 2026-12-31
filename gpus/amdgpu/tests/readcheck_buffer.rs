@@ -182,6 +182,14 @@ fn checked_late_pixels() {
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(sites.len(), 1);
         assert_eq!(recipes.len(), 1);
+        let mut body = &module[5..];
+        let mut exits = 0;
+        while let Some(&word) = body.first() {
+            exits += usize::from(word as u16 == relift_gpu_nv::spirv::op::KILL);
+            body = &body[(word >> 16) as usize..];
+        }
+        println!("buffer={name} total exits={exits}");
+        assert_eq!(exits, 2, "checked buffer exit budget: {name}");
         assert_eq!(recipes[0].site, site);
         assert_eq!(recipes[0].source, Some((0, 0)));
         assert!(lower_pixel_checked_buffers(&words, &options()).is_err());

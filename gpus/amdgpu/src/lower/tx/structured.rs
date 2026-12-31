@@ -543,7 +543,8 @@ impl Schedule<'_> {
             }
             match &step.body {
                 Body::Nodes(nodes) => {
-                    for &n in nodes {
+                    let mut authorized = 0;
+                    for (index, &n) in nodes.iter().enumerate() {
                         let node = &self.graph.nodes[n];
                         if matches!(node.flow, Flow::Next(_)) {
                             if self.checked.is_some()
@@ -580,7 +581,11 @@ impl Schedule<'_> {
                                     "S_MOV_B32" if node.inst.field("SDST") == Some(124) => continue,
                                     name if image_forms::sampled(name) => {
                                         if let Some(view) = &self.checked {
-                                            view.authorize(t, n, &node.inst)?;
+                                            if authorized == 0 {
+                                                authorized =
+                                                    view.authorize(t, self.graph, &nodes[index..])?;
+                                            }
+                                            authorized -= 1;
                                         }
                                         t.sampler_var = self.samplers.get(n).copied().flatten();
                                         let previous = n

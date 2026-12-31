@@ -1,9 +1,10 @@
-use super::super::{FrozenLoad, checkedimage, image_forms};
+use super::super::{FrozenLoad, checkedimage, image_forms, pixel_empty_exec_alu};
 use super::{
-    CheckedSite, Graph, Isa, Options, Proof, Res, Route, Tx, View, check, fault, lower, op,
-    require, stop,
+    CheckedSite, Graph, Isa, Options, Proof, Res, Route, Tx, View, fault, lower, op, require, stop,
 };
 use crate::Inst;
+use crate::cfg::{WaveSize, scalar_writes};
+use std::ops::Range;
 
 /// Index into CheckedPixel::sites and dword offset inside its immutable payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,51 +173,136 @@ impl<'a> View<'a> {
         self
     }
 
-    pub(in super::super) fn authorize(&self, t: &mut Tx, node: usize, i: &Inst) -> Res<()> {
+    pub(in super::super) fn authorize(
+        &self,
+        t: &mut Tx,
+        graph: &Graph,
+        nodes: &[usize],
+    ) -> Res<usize> {
         if self.descriptors.is_empty() {
-            return Ok(());
+            return Ok(1);
         }
-        let index = self
+        let start = self
             .descriptors
-            .binary_search_by_key(&node, |d| d.node)
+            .binary_search_by_key(&nodes[0], |d| d.node)
             .map_err(|_| stop("checked descriptor unknown use"))?;
-        let slot = 5 + 28 * self.proof.sites.len() as u32 + 18 * index as u32;
-        let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[self.data, 0]);
-        let fits = t.testk(op::U_GREATER_THAN_EQUAL, len, slot + 18);
-        check(t, fits, fault::RESOURCE);
+        let count = group(graph, nodes, &self.descriptors[start..]);
+        let valid = t.m.c_bool(true);
+        self.descriptions(t, start..start + count, valid, |t, slot| {
+            let d = self.descriptors[slot];
+            let z = graph.nodes[d.node].inst.raw[1];
+            let mut words = [t.cu(0); 12];
+            for (j, word) in words[..8].iter_mut().enumerate() {
+                *word = t.sreg((z >> 16 & 31) * 4 + j as u32);
+            }
+            if d.sampler.is_some() {
+                for (j, word) in words[8..].iter_mut().enumerate() {
+                    *word = t.sreg((z >> 21 & 31) * 4 + j as u32);
+                }
+            }
+            (d.node, words)
+        });
+        Ok(count)
+    }
+
+    pub(super) fn descriptions<const N: usize>(
+        &self,
+        t: &mut Tx,
+        slots: Range<usize>,
+        valid: u32,
+        expected: impl Fn(&mut Tx, usize) -> (usize, [u32; N]),
+    ) {
         let zero = t.cu(0);
         let one = t.cu(1);
-        let epoch_lo = self.load(t, 0);
-        let epoch_hi = self.load(t, 1);
-        let attempt = self.load(t, 2);
-        let id = t.cu(node as u32);
-        let mut expected = [zero; 18];
-        expected[..6].copy_from_slice(&[one, epoch_lo, epoch_hi, attempt, id, self.load(t, 3)]);
-        let z = i.raw[1];
-        for j in 0..8 {
-            expected[6 + j] = t.sreg((z >> 16 & 31) * 4 + j as u32);
-        }
-        if self.descriptors[index].sampler.is_some() {
-            for j in 0..4 {
-                expected[14 + j] = t.sreg((z >> 21 & 31) * 4 + j as u32);
+        let resource = t.cu(fault::RESOURCE);
+        let no = t.m.c_bool(false);
+        let request = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[self.request, 0]);
+        let fits = t.testk(op::U_GREATER_THAN_EQUAL, request, 12);
+        let room = t.and_b(valid, fits);
+        let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[self.data, 0]);
+        let width = 6 + N as u32;
+        let mut first = zero;
+        let mut ready = t.m.c_bool(true);
+        for slot in slots {
+            let record = 5 + 28 * self.proof.sites.len() as u32 + width * slot as u32;
+            let fits = t.testk(op::U_GREATER_THAN_EQUAL, len, record + width);
+            let sized = t.and_b(room, fits);
+            let clean = t.test(op::I_EQUAL, first, zero);
+            let readable = t.and_b(clean, sized);
+            let [read, skip, merge] = [(); 3].map(|_| t.m.id());
+            t.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+            t.m.emit_void(op::BRANCH_CONDITIONAL, &[readable, read, skip]);
+            t.m.emit_void(op::LABEL, &[read]);
+            let (node, words) = expected(t, slot);
+            let id = t.cu(node as u32);
+            let [lo, hi, attempt, root] = [0, 1, 2, 3].map(|k| self.load(t, k));
+            let header = [one, lo, hi, attempt, id, root];
+            let mut absent = t.m.c_bool(true);
+            let mut hit = absent;
+            for (j, word) in header.into_iter().chain(words).enumerate() {
+                let actual = self.load(t, record + j as u32);
+                let empty = t.test(op::I_EQUAL, actual, zero);
+                absent = t.and_b(absent, empty);
+                let same = t.test(op::I_EQUAL, actual, word);
+                hit = t.and_b(hit, same);
             }
+            let known = t.or_b(absent, hit);
+            let fault = t.sel(known, zero, resource);
+            let all = t.and_b(ready, hit);
+            let done = t.guarded(absent, |t| {
+                let mut fields = [zero; 12];
+                fields[..6].copy_from_slice(&[one, t.cu(2), lo, hi, attempt, id]);
+                self.report(t, 0, &fields);
+            });
+            t.m.emit_void(op::BRANCH, &[merge]);
+            t.m.emit_void(op::LABEL, &[skip]);
+            t.m.emit_void(op::BRANCH, &[merge]);
+            t.m.emit_void(op::LABEL, &[merge]);
+            first = t.m.emit(op::PHI, t.u32t, &[fault, done, resource, skip]);
+            ready = t.m.emit(op::PHI, t.boolt, &[all, done, no, skip]);
         }
-        let mut absent = t.m.c_bool(true);
-        let mut ready = absent;
-        for (j, word) in expected.into_iter().enumerate() {
-            let actual = self.load(t, slot + j as u32);
-            let empty = t.test(op::I_EQUAL, actual, zero);
-            absent = t.and_b(absent, empty);
-            let same = t.test(op::I_EQUAL, actual, word);
-            ready = t.and_b(ready, same);
-        }
-        let known = t.not_b(absent);
-        require(t, known, |t| {
-            let mut fields = [zero; 12];
-            fields[..6].copy_from_slice(&[one, t.cu(2), epoch_lo, epoch_hi, attempt, id]);
-            self.report(t, 0, &fields);
-        });
-        check(t, ready, fault::RESOURCE);
-        Ok(())
+        require(t, ready, |t| t.fault(first));
     }
+}
+
+fn transparent(i: &Inst) -> bool {
+    pixel_empty_exec_alu(i) && scalar_writes(i, WaveSize::Wave64) == 0
+}
+
+fn group(graph: &Graph, nodes: &[usize], descriptors: &[CheckedDescriptor]) -> usize {
+    let head = descriptors[0];
+    let mut count = 1;
+    let mut waited = false;
+    for &n in &nodes[1..] {
+        let i = &graph.nodes[n].inst;
+        if i.name() == "S_WAITCNT" {
+            waited |= i.raw[0] & 0x3f00 == 0;
+        } else if let Some(d) = descriptors.get(count).filter(|d| d.node == n) {
+            if waited
+                && [Some(d.image), d.sampler].into_iter().flatten().any(|s| {
+                    s.site != head.image.site && head.sampler.is_none_or(|p| p.site != s.site)
+                })
+            {
+                break;
+            }
+            count += 1;
+        } else if !transparent(i) {
+            break;
+        }
+    }
+    count
+}
+#[test]
+fn cmpx_splits_descriptor_group() {
+    let sample = [0xf080_0f08, 0x0082_0802];
+    let code = [&sample[..], &[0x7c22_0f02], &sample, &[0xbf81_0000]].concat();
+    let graph = Graph::decode(Isa::Ps5, &code).unwrap();
+    assert_eq!(graph.nodes[1].inst.name(), "V_CMPX_LT_F32");
+    let descriptors = [0, 2].map(|node| CheckedDescriptor {
+        node,
+        binding: 3 + node as u32 / 2,
+        image: CheckedSlice { site: 0, first: 0 },
+        sampler: Some(CheckedSlice { site: 0, first: 8 }),
+    });
+    assert_eq!(group(&graph, &[0, 1, 2], &descriptors), 1);
 }

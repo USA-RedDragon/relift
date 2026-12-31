@@ -177,17 +177,18 @@ impl View<'_> {
             .ok_or_else(|| stop("checked buffer missing recipe"))? as u32;
         let len = t.window_words();
         let valid = t.testk(op::U_GREATER_THAN_EQUAL, len, 64);
-        check(t, valid, fault::RESOURCE);
-        let directory = entry(t, slot);
         if self.proof.on_demand {
-            self.authorize_buffer(t, slot, directory);
+            self.authorize_buffer(t, slot, valid);
+        } else {
+            check(t, valid, fault::RESOURCE);
         }
+        let directory = entry(t, slot);
         t.buffer_access(i, Some(directory))?;
         Ok(true)
     }
 }
 
-fn entry(t: &mut Tx, slot: u32) -> [u32; 4] {
+pub(super) fn entry(t: &mut Tx, slot: u32) -> [u32; 4] {
     std::array::from_fn(|column| {
         let index = t.cu(4 * slot + column as u32);
         let ptr = t.window_ptr(index);
