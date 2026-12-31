@@ -273,8 +273,7 @@ TEST(orbis_graphics_ngg_partition)
                 pass == 4 ? "NGG partition data unreadable" :
                 pass == 8 ? "NGG partition data address or alignment" :
                 "NGG partition requires one ordered automatic triangle";
-            CHECK(strstr(p->error, reason) == p->error);
-            CHECK(strstr(p->error + strlen(reason), " at ") == p->error + strlen(reason));
+            CHECK(strcmp(p->error, reason) == 0);
         }
     }
     rl_orbis_pm4_free(p);
