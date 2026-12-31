@@ -2069,6 +2069,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 ### PlayStation 4 (`orbis`)
 
+- Vulkan pipeline persistence can shorten compilation on later starts, not frame time once compiled. Drivers may return only a header or omit pipelines; RTX 3090 savings are unmeasured. Each file holds at most 256 MiB of driver data; concurrent saves replace rather than merge, and forced termination may lose pending updates.
+
 #### GNM and controller bring-up (large; synthetic baseline, hardware parity unverified)
 
 - Missing: The CLI runs a synthetic Sony x86-64 executable using the Jaguar profile. Clear Sony ELF, clear SELF and extracted folders containing `eboot.bin` are accepted. The shared runtime has basic legacy 48 kHz PCM, but this does not establish PS4 GNM rendering or the DualShock 4 ABI.

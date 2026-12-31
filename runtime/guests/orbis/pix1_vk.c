@@ -559,8 +559,11 @@ static const char *pipeline(pix_job *j, const rl_pix1_link *link)
         .stageCount = 2, .pStages = stages, .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp,
         .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = &cb, .pDepthStencilState = j->depth ? &ds : NULL,
         .layout = (VkPipelineLayout)j->layout, .renderPass = j->pass };
-    if (rl_vkdev_result(j->CreateGraphicsPipelines(j->dev, 0, 1, &info, NULL, &j->pipeline)))
+    VkPipelineCache cache = (VkPipelineCache)j->v->pipeline_cache;
+    if (rl_vkdev_result(j->CreateGraphicsPipelines(j->dev, cache, 1, &info, NULL, &j->pipeline)))
         return "PIX1 graphics pipeline";
+    if (cache)
+        rl_vkdev_cache_updated();
     return NULL;
 }
 

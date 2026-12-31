@@ -269,7 +269,12 @@ static const char *graphics(fast_raster *j, const rl_fast_pair *pair)
         .stageCount = 2, .pStages = stages, .pVertexInputState = &vi, .pInputAssemblyState = &ia,
         .pViewportState = &viewport, .pRasterizationState = &raster, .pMultisampleState = &ms,
         .pColorBlendState = &blend, .layout = (VkPipelineLayout)j->layout, .renderPass = j->pass, .basePipelineIndex = -1 };
-    return rl_vkdev_result(j->CreateGraphicsPipelines(j->dev, 0, 1, &info, NULL, &j->pipeline)) ? "FAST graphics pipeline" : NULL;
+    VkPipelineCache cache = (VkPipelineCache)v->pipeline_cache;
+    if (rl_vkdev_result(j->CreateGraphicsPipelines(j->dev, cache, 1, &info, NULL, &j->pipeline)))
+        return "FAST graphics pipeline";
+    if (cache)
+        rl_vkdev_cache_updated();
+    return NULL;
 }
 
 static void record_draw(fast_raster *j, rlvk_handle cmd)

@@ -31,6 +31,7 @@ typedef struct rlvk_dev {
     /** @brief Checked vkGetInstanceProcAddr. */
     rlvk_gipa_fn gipa;
     rlvk_handle instance, phys, device;
+    rlvk_handle pipeline_cache;
     /** @brief The queue the core's own users (the presenter, the picture pipeline) submit to, and the one a guest layer submits to; one queue when the family has only one, else two. */
     rlvk_handle queue, guest_queue;
     uint32_t family, queue_count;
@@ -137,6 +138,8 @@ void rl_vkdev_require(const char *who, uint32_t api_version, uint32_t queue_flag
 void rl_vkdev_want_instance_ext(const char *who, const char *name);
 /** @brief Whether the device was made (or tried) already, so a requirement now would come too late. */
 bool rl_vkdev_made(void);
+void rl_vkdev_cache_init(rlvk_dev *d, uint32_t vendor, uint32_t device, uint32_t driver, const uint8_t uuid[16]);
+void rl_vkdev_cache_updated(void);
 /** @brief Enables a device extension from a hook; false when the list is full. */
 bool rl_vkdev_add_ext(rl_vkdev_build *b, const char *name);
 /** @brief Takes the guest queue for a submit (the core's queue lock when the guest shares that queue). */

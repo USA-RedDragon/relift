@@ -453,8 +453,10 @@ static void profile_gpu(rlvk_dev *d)
 {
     rlvk_props_fn props = (rlvk_props_fn)d->gipa(d->instance, "vkGetPhysicalDeviceProperties");
     rlvk_device_properties p = { 0 };
-    if (props)
+    if (props) {
         props(d->phys, &p);
+        rl_vkdev_cache_init(d, p.vendorID, p.deviceID, p.driverVersion, p.pipelineCacheUUID);
+    }
     rl_hw_gpu_in g = { .device = d->device,
                        .vendor_id = p.vendorID,
                        .device_id = p.deviceID,

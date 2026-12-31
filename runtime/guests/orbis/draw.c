@@ -1519,6 +1519,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .setLayoutCount = programs->abi ? 2 : 0, .pSetLayouts = layouts };
     if (rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
         return false;
+    VkPipelineCache cache = (VkPipelineCache)j->v->pipeline_cache;
     if (j->waves) {
         VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
             .codeSize = (reader - 1) * 4, .pCode = programs->vertex + 1 };
@@ -1527,13 +1528,19 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         VkComputePipelineCreateInfo compute = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
             .layout = j->layout, .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                 .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = j->shader[2], .pName = "main" } };
-        if (rl_vkdev_result(j->CreateComputePipelines(j->device, 0, 1, &compute, NULL, &j->prepass)))
+        if (rl_vkdev_result(j->CreateComputePipelines(j->device, cache, 1, &compute, NULL, &j->prepass)))
             return false;
+        if (cache)
+            rl_vkdev_cache_updated();
     }
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = rectangle ? 3 : 2, .pStages = stages,
         .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &viewport, .pRasterizationState = &rs,
         .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb, .layout = j->layout, .renderPass = j->pass };
-    return !rl_vkdev_result(j->CreateGraphicsPipelines(j->device, 0, 1, &ci, NULL, &j->pipeline));
+    if (rl_vkdev_result(j->CreateGraphicsPipelines(j->device, cache, 1, &ci, NULL, &j->pipeline)))
+        return false;
+    if (cache)
+        rl_vkdev_cache_updated();
+    return true;
 }
 
 static void transition(draw_job *j, unsigned i, VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to, VkAccessFlags src,
