@@ -2193,6 +2193,8 @@ Each of the 229 partial opcodes appears once. The letters list requirements that
 
 ### PlayStation 5 (`ps5`)
 
+- **PIX1 private graphics.** Diagnostic-only, one descriptor-free vertex triangle, zero parameters, linear RGBA8 and sealed copies. The authored R8 nearest level-zero view and queue isolation are assumptions, not a live owner, descriptor decoder, coherent draw seal or proof of console behavior. No game activation, retries, mesh, depth or extra targets.
+
 - **Yield scheduling.** Native imports still use the host scheduler. Compare equal-priority peers pinned to one core and timestamp an independent publisher against the next guest poll on hardware before assuming a wake bound or adding idle delays. Guest access checks do not pin mappings across a concurrent remap.
 - **Native Linux x86-64 imports.** Sharing signal handlers during overlapping guest calls does not prove they can stay installed across host imports. Check nested calls, changes to host signal handlers, the alternate stack, wake mask and thread exit before extending their lifetime. Measure CPU time per crossing separately from frame time.
 
