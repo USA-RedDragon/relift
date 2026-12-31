@@ -1,5 +1,7 @@
 //! Conditional Wave64 register proof, not a launch, scheduling or memory proof.
 
+mod livein;
+
 use super::fast_graph::OrdinaryGraph;
 use crate::Inst;
 use crate::lower::Register::{Scalar, Scc, Vector};
@@ -392,5 +394,6 @@ pub fn analyze(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<Access>, &'s
             }
         }
     }
+    livein::refine(graph, &observations, &widths, &mut report);
     Ok(report)
 }
