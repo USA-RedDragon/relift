@@ -120,6 +120,145 @@ static uint64_t arm(void)
     return id;
 }
 
+#ifdef RL_ORBIS_COPY_READS
+static void *copy_alias_reader(void *arg)
+{
+    return rl_orbis_agc_read(ALIAS + PAGE - 1, arg, 1) ? arg : NULL;
+}
+
+TEST(orbis_copy_reads_alias)
+{
+    CHECK(setup());
+    uint8_t seed = 83, got = 0;
+    CHECK(rl_orbis_agc_write(META - 1, &seed, 1));
+    rl_orbis_versions_enable(true);
+    uint64_t version = rl_orbis_before_copy(BASE, 4 * PAGE);
+    CHECK(version);
+    uint64_t id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    CHECK(rl_orbis_agc_read(ALIAS + PAGE + 4096, &got, 1));
+    CHECK(rl_orbis_fragment_read_quiet(&color, id));
+    pthread_t thread;
+    void *result = NULL;
+    CHECK_EQ(pthread_create(&thread, NULL, copy_alias_reader, &got), 0);
+    bool current = rl_orbis_fragment_current(&color, id);
+    CHECK_EQ(pthread_join(thread, &result), 0);
+    CHECK(result == &got && current);
+    CHECK_EQ(got, seed);
+    CHECK(rl_orbis_unchanged(BASE, 4 * PAGE, version));
+    CHECK(rl_orbis_fragment_current(&color, id));
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+    rl_orbis_versions_enable(false);
+}
+
+TEST(orbis_copy_reads_metadata)
+{
+    CHECK(setup());
+    uint8_t seed = 91, got = 0;
+    CHECK(rl_orbis_agc_write(META + 4095, &seed, 1));
+    uint64_t id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    uint64_t start;
+    size_t size;
+    CHECK(!rl_orbis_compute_view_lock(ALIAS + PAGE, &start, &size));
+    bool ok = rl_orbis_compute_view_read_locked(ALIAS + PAGE + 4095, &got, 1);
+    rl_orbis_compute_view_unlock();
+    CHECK(ok && got == seed);
+    CHECK(rl_orbis_fragment_current(&color, id));
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+    uint64_t next = rl_orbis_fragment_arm(&color);
+    CHECK(next && next != id && rl_orbis_fragment_read_quiet(&color, next));
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+    rl_orbis_color other = color;
+    other.image.pipe_bank_xor = 1;
+    CHECK(!rl_orbis_fragment_read_quiet(&other, next));
+}
+
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+TEST(orbis_copy_reads_tile)
+{
+    CHECK(setup());
+    uint8_t *saved = malloc(65536), *dst = malloc(65536);
+    CHECK(saved && dst && rl_orbis_agc_read(BASE, saved, 65536));
+    CHECK_EQ(saved[0], 1);
+    uint64_t id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    bool equal = false;
+    CHECK(rl_orbis_agc_read_tile(BASE, dst, saved, &equal));
+    CHECK(equal || !memcmp(dst, saved, 65536));
+    free(saved);
+    free(dst);
+    CHECK(rl_orbis_fragment_current(&color, id));
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+}
+#endif
+
+TEST(orbis_copy_reads_label)
+{
+    uint64_t out = setup();
+    uint32_t seed = 123, got = 0;
+    CHECK(out && rl_orbis_write(out, &seed, sizeof seed));
+    uint64_t id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    CHECK(rl_orbis_queue_label(out, &got, NULL, sizeof got));
+    CHECK_EQ(got, seed);
+    CHECK(rl_orbis_fragment_current(&color, id));
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+    id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    CHECK(!rl_orbis_queue_label(ALIAS, &got, NULL, sizeof got));
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+}
+
+TEST(orbis_copy_reads_stale)
+{
+    CHECK(setup());
+    uint8_t old = 17, next = 42, got;
+    CHECK(rl_orbis_agc_write(ALIAS, &old, 1));
+    uint64_t id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    CHECK(!rl_orbis_draw_publish(BASE + 3 * PAGE, &old, &next, 1, false));
+    CHECK(rl_orbis_agc_read(ALIAS, &got, 1));
+    CHECK_EQ(got, next);
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+}
+
+TEST(orbis_copy_reads_remap)
+{
+    uint64_t out = setup();
+    CHECK(out);
+    uint8_t seed = 71, got;
+    CHECK(rl_orbis_agc_write(ALIAS, &seed, 1));
+    uint64_t id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    CHECK_EQ(rl_orbis_munmap(BASE + 2 * PAGE, 2 * PAGE), 0);
+    CHECK(!rl_orbis_agc_read(BASE + 3 * PAGE, &got, 1));
+    CHECK_EQ(attach(out, BASE + 2 * PAGE, 2, 5, 0x30), 0);
+    CHECK(rl_orbis_agc_read(BASE + 3 * PAGE, &got, 1));
+    CHECK_EQ(got, 0);
+    CHECK(rl_orbis_agc_read(ALIAS, &got, 1));
+    CHECK_EQ(got, seed);
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+}
+
+TEST(orbis_copy_reads_cpu)
+{
+    uint64_t out = setup(), cpu = ALIAS + 2 * PAGE;
+    CHECK(out);
+    uint8_t seed = 69;
+    CHECK(rl_orbis_agc_write(ALIAS, &seed, 1));
+    uint64_t id = rl_orbis_fragment_arm(&color);
+    CHECK(id && rl_orbis_fragment_read_quiet(&color, id));
+    CHECK_EQ(attach(out, cpu, 1, 1, 3), 0);
+    uint8_t seen = *(volatile uint8_t *)(rl_orbis_vm()->base + cpu);
+    CHECK_EQ(seen, seed);
+    CHECK_EQ(rl_orbis_munmap(cpu, PAGE), 0);
+    CHECK(!rl_orbis_fragment_read_quiet(&color, id));
+    CHECK_EQ(attach(out, cpu, 1, 1, 3), 0);
+    CHECK(!rl_orbis_fragment_arm(&color));
+}
+#endif
+
 TEST(orbis_fragcache_scope)
 {
     rl_fragment_region rows[] = {

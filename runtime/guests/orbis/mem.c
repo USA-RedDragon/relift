@@ -186,6 +186,9 @@ static pthread_cond_t g_pin_changed = PTHREAD_COND_INITIALIZER;
 
 static rl_fragment_vm_cache *g_fragment;
 static uint64_t g_fragment_serial, g_fragment_generation;
+#ifdef RL_ORBIS_COPY_READS
+static uint64_t g_fragment_read;
+#endif
 static bool g_versions, g_cpu_rollback_failed;
 static uint64_t g_versions_map;
 static uint64_t g_pixel_topology;
@@ -218,6 +221,10 @@ static void topology_locked(rl_shadow_kind kind)
     rl_shadow_stop(kind);
 }
 
+#ifdef RL_ORBIS_COPY_READS
+static void fragment_touch_locked(uint64_t addr, size_t bytes, bool write);
+#endif
+
 static void fragment_write_locked(uint64_t addr, size_t bytes)
 {
 #ifdef RL_ORBIS_TEST_LIVE_OWNER
@@ -225,6 +232,13 @@ static void fragment_write_locked(uint64_t addr, size_t bytes)
 #endif
     if (g_versions)
         rl_versions_write_locked(addr, bytes);
+#ifdef RL_ORBIS_COPY_READS
+    fragment_touch_locked(addr, bytes, true);
+}
+
+static void fragment_touch_locked(uint64_t addr, size_t bytes, bool write)
+{
+#endif
     if (!g_fragment_generation || !bytes)
         return;
     const rl_fragment_projection *p = &g_fragment->value;
@@ -239,6 +253,12 @@ static void fragment_write_locked(uint64_t addr, size_t bytes)
                 hi = mid;
         }
         if (bytes > UINT64_MAX - addr || (lo < p->count[k] && runs[lo].addr < addr + bytes)) {
+#ifdef RL_ORBIS_COPY_READS
+            if (!write) {
+                g_fragment_read = g_fragment_generation;
+                return;
+            }
+#endif
             g_fragment_generation = 0;
             return;
         }
@@ -3021,7 +3041,11 @@ uint64_t rl_orbis_fragment_arm(const rl_orbis_color *color)
     return generation;
 }
 
+#ifdef RL_ORBIS_COPY_READS
+static bool fragment_current(const rl_orbis_color *color, uint64_t generation, bool quiet)
+#else
 bool rl_orbis_fragment_current(const rl_orbis_color *color, uint64_t generation)
+#endif
 {
     bool clear = fragment_modes_clear();
     pthread_mutex_lock(&g_lock);
@@ -3029,9 +3053,25 @@ bool rl_orbis_fragment_current(const rl_orbis_color *color, uint64_t generation)
         fragment_drop_locked();
     bool current = generation && generation == g_fragment_generation && color &&
                    rl_fragment_lookup_vm(g_fragment, color, g_fragment->value.epoch);
+#ifdef RL_ORBIS_COPY_READS
+    if (quiet && generation == g_fragment_read)
+        current = false;
+#endif
     pthread_mutex_unlock(&g_lock);
     return current;
 }
+
+#ifdef RL_ORBIS_COPY_READS
+bool rl_orbis_fragment_current(const rl_orbis_color *color, uint64_t generation)
+{
+    return fragment_current(color, generation, false);
+}
+
+bool rl_orbis_fragment_read_quiet(const rl_orbis_color *color, uint64_t generation)
+{
+    return fragment_current(color, generation, true);
+}
+#endif
 
 bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need)
 {
@@ -3646,6 +3686,10 @@ static bool gpu_transfer_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t 
     if (dst)
         external_event(&external_reads);
 #endif
+#ifdef RL_ORBIS_COPY_READS
+    if (dst)
+        fragment_touch_locked(addr, n, false);
+#endif
     if (!perm || (perm & ~RL_VM_RW))
         return false;
     uint32_t need = 0;
@@ -3748,6 +3792,10 @@ bool rl_orbis_queue_label(uint64_t addr, void *dst, const void *src, size_t n)
 #ifdef RL_ORBIS_TEST_LIVE_OWNER
     else
         external_event(&external_reads);
+#endif
+#ifdef RL_ORBIS_COPY_READS
+    if (!src)
+        g_fragment_read = g_fragment_generation;
 #endif
     uint32_t need = src ? RL_ORBIS_PROT_GPU_WRITE : RL_ORBIS_PROT_GPU_READ;
     direct_view *v = direct_view_at(addr);

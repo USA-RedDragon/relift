@@ -23,4 +23,13 @@ rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, r
 uint64_t rl_orbis_fragment_arm(const rl_orbis_color *color);
 bool rl_orbis_fragment_current(const rl_orbis_color *color, uint64_t generation);
 
+#ifdef RL_ORBIS_COPY_READS
+/** @brief Diagnostic only. In addition to fragment_current, reject any attempted
+ * GPU transfer read overlapping either inverse plane and any well-formed queue
+ * label read since arm. No proof about raw loans, other signals, skipped memory
+ * accesses or device recovery. Never defer a publication based on this result.
+ */
+bool rl_orbis_fragment_read_quiet(const rl_orbis_color *color, uint64_t generation);
+#endif
+
 #endif
