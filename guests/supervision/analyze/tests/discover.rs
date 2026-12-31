@@ -154,6 +154,39 @@ fn unrelated_returns_do_not_exchange_window_banks() {
 }
 
 #[test]
+fn a_pulled_index_needs_the_boundary_of_a_parallel_table() {
+    for (parallel, clobber) in [(false, false), (true, false), (true, true)] {
+        let mut rom = cart(2);
+        let opcode = if parallel { 0xb9 } else { 0xad };
+        fixed(
+            &mut rom,
+            0xe000,
+            &[
+                0xad, 0x20, 0x20, 0x0a, 0x48, 0xa8, opcode, 4, 0xd0, 0xbe, 5, 0xd0, 0x20, 0, 0xe1,
+                0x7a, 0xb9, 0, 0xd0, 0x85, 0x42, 0xb9, 1, 0xd0, 0x85, 0x43, 0x20, 0, 0xe2, 0x4c, 0,
+                0xe0,
+            ],
+        );
+        if clobber {
+            fixed(&mut rom, 0xe00c, &[0xda, 0xea, 0xea]);
+        }
+        fixed(&mut rom, 0xe100, &[0x60]);
+        fixed(&mut rom, 0xe200, &[0x6c, 0x42, 0]);
+        fixed(
+            &mut rom,
+            0xd000,
+            &[0x10, 0xc5, 0x30, 0xe5, 0x40, 0xc6, 0, 0],
+        );
+        for addr in [0xc510, 0xe530, 0xc640] {
+            fixed(&mut rom, addr, &[0x60]);
+        }
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert_eq!(has(&r, FIXED_SOURCE, 0xe530), parallel && !clobber);
+        assert!(!has(&r, FIXED_SOURCE, 0xc640));
+    }
+}
+
+#[test]
 fn a_reloaded_selector_stops_at_the_next_referenced_routine() {
     let mut rom = cart(2);
     fixed(&mut rom, 0xe000, &[0x20, 4, 0xd1, 0x4c, 3, 0xe0]);

@@ -84,7 +84,17 @@ pub fn roots(
                 });
             }
         }
-        let indexed = Table::indexed(start.addr as u16, at, |p| p < 0x2000);
+        let boundary = |p| {
+            boundaries.contains(&(
+                if p >= FIXED {
+                    FIXED_SOURCE
+                } else {
+                    start.source
+                },
+                p,
+            ))
+        };
+        let indexed = Table::indexed(start.addr as u16, at, |p| p < 0x2000, boundary);
         let Some((table, jump)) = indexed.map(|(table, pc)| (table, Some(pc))).or_else(|| {
             Table::helper(
                 start.addr as u16,
@@ -114,17 +124,7 @@ pub fn roots(
             if let Some(targets) = table.targets(
                 |p| img.byte(p, bank.map(|b| b as u8)),
                 |p| p >= WINDOW && decode(p.into(), bank),
-                |p| {
-                    jump.is_some()
-                        && boundaries.contains(&(
-                            if p >= FIXED {
-                                FIXED_SOURCE
-                            } else {
-                                start.source
-                            },
-                            p,
-                        ))
-                },
+                |p| jump.is_some() && boundary(p),
             ) {
                 out.push(TableRoots {
                     site,

@@ -232,12 +232,59 @@ impl Table {
         ))
     }
 
+    fn parallel_last<'a>(
+        pc: u16,
+        low: u16,
+        at: impl Fn(u16) -> Option<&'a [u8]>,
+        boundary: impl Fn(u16) -> bool,
+    ) -> Option<u8> {
+        (10..=128)
+            .filter_map(|back| pc.checked_sub(back))
+            .find_map(|base| {
+                if at(base)? != [0x0a] || at(base + 1)? != [0x48] || at(base + 2)? != [0xa8] {
+                    return None;
+                }
+                let [0xb9, l, h] = *at(base + 3)? else {
+                    return None;
+                };
+                let [0xbe, x, y] = *at(base + 6)? else {
+                    return None;
+                };
+                let end = u16::from_le_bytes([l, h]);
+                let size = end.checked_sub(low)?;
+                if !boundary(end)
+                    || end.checked_add(1)? != u16::from_le_bytes([x, y])
+                    || size % 2 != 0
+                    || !(2..=256).contains(&size)
+                {
+                    return None;
+                }
+                let mut next = base + 9;
+                while next < pc - 1 {
+                    let ins = at(next)?;
+                    next = next.checked_add(ins.len() as u16)?;
+                    match *ins {
+                        [0x20 | 0xad | 0xae | 0xbd | 0xcd | 0xdd, _, _]
+                        | [0xa5 | 0xa6 | 0xc9, _] => (),
+                        [0x90 | 0xb0 | 0xd0 | 0xf0, delta]
+                            if next.checked_add_signed(i16::from(delta as i8)) == Some(pc - 1) =>
+                        {
+                            next = pc - 1
+                        }
+                        _ => return None,
+                    }
+                }
+                (next == pc - 1).then_some((size / 2 - 1) as u8)
+            })
+    }
+
     /// Follow a doubled index used by two adjacent ROM loads. Accept
     /// only the consuming transfer, not another user of the same slot.
     pub fn indexed<'a>(
         pc: u16,
         at: impl Fn(u16) -> Option<&'a [u8]>,
         ram: impl Fn(u16) -> bool,
+        boundary: impl Fn(u16) -> bool,
     ) -> Option<(Self, u16)> {
         let [op @ (0xbd | 0xb9), l, h] = *at(pc)? else {
             return None;
@@ -251,10 +298,16 @@ impl Table {
         let opcode = matches!(at(pc.checked_sub(4)?), Some([0xa9, 0x4c]))
             && matches!(at(pc.checked_sub(2)?), Some([0x85, _]));
         let index = if opcode { pc.checked_sub(4)? } else { pc };
-        if at(index.checked_sub(1)?)? != [transfer] || at(index.checked_sub(2)?)? != [0x0a] {
+        let previous = at(index.checked_sub(1)?)?;
+        let parallel = if previous == [0x7a] && op == 0xb9 && !opcode {
+            Some(Self::parallel_last(pc, low, &at, boundary)?)
+        } else if previous == [transfer] && at(index.checked_sub(2)?)? == [0x0a] {
+            None
+        } else {
             return None;
-        }
+        };
         let mask = match at(index.checked_sub(4)?) {
+            _ if parallel.is_some() => 127,
             Some([0x29, m]) => m & 127,
             _ => 127,
         };
@@ -304,7 +357,7 @@ impl Table {
                 slot,
                 low,
                 mask,
-                last,
+                last: parallel.unwrap_or(last),
             },
             jump,
         ))
