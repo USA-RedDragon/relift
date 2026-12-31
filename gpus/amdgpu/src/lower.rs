@@ -55,6 +55,7 @@ mod format;
 mod lds;
 mod mimg;
 mod ngg;
+pub mod ngg_vsharp;
 pub use ngg::ngg_offen;
 pub use ngg::ngg_smem;
 pub use ngg::{NggClipExports, NggClipWitness, ngg_wave64_clip_exports};
