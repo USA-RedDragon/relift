@@ -23,6 +23,8 @@ def plan(cases, groups, sdk):
                 job = 'emit'
             elif target == 'e2e_vita' and '_sample_' in name:
                 job = 'vita'
+            elif target == 'e2e_3ds_font' or (target == 'e2e_vita' and name == 'the_discovery_fixtures_import_as_vita_modules'):
+                job = 'rest-2'
             elif target == 'e2e_gb':
                 job = f'gb-{index % 2 + 1}'
             else:

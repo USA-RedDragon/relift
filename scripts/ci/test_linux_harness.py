@@ -33,6 +33,16 @@ class Harness(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'did not report'):
             verify('e2e', ['missing'], '')
 
+    def test_devkit_shard(self):
+        plan = runpy.run_path(Path(__file__).with_name('linux_harness.py'))['plan']
+        names = ['a_libctru_program_reads_relifts_own_shared_font',
+                 'a_libctru_program_reads_the_users_shared_font_named_in_relift_toml']
+        vita = 'the_discovery_fixtures_import_as_vita_modules'
+        cases = {'e2e_3ds_font': names, 'e2e_vita': [vita, 'other']}
+        jobs = plan(cases, dict.fromkeys(cases, 'rest'), 'sdk')
+        self.assertEqual(jobs['rest-2'], {'e2e_3ds_font': names, 'e2e_vita': [vita]})
+        self.assertEqual(sum(len(t) for job in jobs.values() for t in job.values()), 4)
+
     def test_partition(self):
         path = Path(__file__).with_name('linux_harness.py')
         self.assertTrue(path.exists())

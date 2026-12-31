@@ -771,6 +771,15 @@ jobs:
           if [[ '${{ matrix.part }}' == rest-* ]]; then packages+=(libclang-rt-dev); fi
           scripts/ci/apt-install.sh "${packages[@]}"
 
+      - name: Extract devkitARM, libctru and 3dsxtool for the 3DS and Vita fixtures
+        if: matrix.part == 'rest-2'
+        run: |
+          scripts/ci/apt-install.sh clang lld llvm
+          bash scripts/ci/devkitarm-tests.sh "$RUNNER_TEMP/devkitpro"
+          echo "DEVKITPRO=$RUNNER_TEMP/devkitpro" >> "$GITHUB_ENV"
+          echo "DEVKITARM=$RUNNER_TEMP/devkitpro/devkitARM" >> "$GITHUB_ENV"
+          echo "RELIFT_CI=1" >> "$GITHUB_ENV"
+
       - name: Build the pinned PICA shader assembler
         if: startsWith(matrix.part, 'rest-')
         uses: ./.github/actions/build-picasso

@@ -54,7 +54,7 @@ for line in sys.stdin:
   exit 0
 fi
 
-DEVKITARM_IMAGE=devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+. "$ROOT/scripts/ci/devkitarm-image.sh"
 OWNER="$(id -u):$(id -g)"
 export OWNER PART=$part
 
