@@ -685,7 +685,7 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
             words(0x800, &[0xff0000ff; 64 * 3]);
             words(0x904, &[0xff00ff00]);
             if filter {
-                words(0x900, &[0xff000000]);
+                words(0x900, &[0xff000001]);
             }
             packets.extend([
                 0xc00e7600,
@@ -2214,6 +2214,8 @@ fn ps4_gnm_texture() {
     show(Scene::Texture);
 }
 
+/// Filtering UNORM8 codes 255 and 1 halfway gives 128, not a half-code tie.
+/// The swizzled blue channel encodes to 187.845 in sRGB, rounding to 188.
 #[test]
 fn ps4_gnm_filter() {
     show(Scene::Filter);
