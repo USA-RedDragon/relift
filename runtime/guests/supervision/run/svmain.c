@@ -18,7 +18,12 @@
 #include <relift/pacing.h>
 #include <relift/post.h>
 #include <relift/settings.h>
+#if defined(__wasi__)
+#include "channel.h"
+#include "menu_host.h"
+#else
 #include <relift/window.h>
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,14 +50,16 @@ typedef struct host {
     size_t code_count;
     rl_device dev;
     rl_event ev;
+#if defined(__wasi__)
+    uint64_t last_picture;
+#else
     rl_audio_out *audio;
     rl_window *win;
-#ifndef __wasi__
     rl_frame_stats stats;
     rl_pacing_frame_clock clock;
     uint64_t paced_at, fields, last_present;
-#endif
     bool playing;
+#endif
     uint64_t frames, seen, stop_frames, hash;
     bool headless, want_audio, stop, quit;
     uint32_t picture[PIXELS];
@@ -60,6 +67,35 @@ typedef struct host {
 } host;
 
 static host H;
+
+#if defined(__wasi__)
+int relift_info_main(void) { return 2; }
+
+__attribute__((export_name("relift_width"))) uint32_t relift_width(void) { return SV_LCD_W; }
+__attribute__((export_name("relift_height"))) uint32_t relift_height(void) { return SV_LCD_H; }
+__attribute__((export_name("relift_frame_ms"))) double relift_frame_ms(void)
+{
+    return 2000.0 * (SV_LCD_W / 4u + 1u) * SV_SLOT_CLOCKS * SV_LCD_H / SV_CLOCK_HZ;
+}
+
+static bool next_pad(host *h)
+{
+    uint32_t keys;
+    do {
+        if (!rl_channel_keys(&keys))
+            return false;
+    } while (rl_wasm_menu_frame());
+    static const uint8_t buttons[] = {SV_PAD_A, SV_PAD_B, SV_PAD_SELECT, SV_PAD_START,
+                                      SV_PAD_RIGHT, SV_PAD_LEFT, SV_PAD_UP, SV_PAD_DOWN};
+    sv_poll_ports(&h->m);
+    uint8_t held = (uint8_t)~h->m.pad;
+    for (unsigned i = 0; i < sizeof buttons; i++)
+        if (keys & (1u << i))
+            held |= buttons[i];
+    sv_set_pad(&h->m, held);
+    return true;
+}
+#endif
 
 static uint64_t picture_hash(const host *h)
 {
@@ -76,8 +112,16 @@ static void drain_audio(host *h, uint64_t now)
     int16_t pcm[2 * AUDIO_CHUNK];
     size_t n;
     while ((n = sv_audio_take(&h->m, now, pcm, AUDIO_CHUNK)) > 0) {
+#if defined(__wasi__)
+        if (!h->headless && h->want_audio && !h->stop) {
+            rl_audio_scale(pcm, pcm, n * 2u, rl_audio_gain());
+            if (!rl_channel_audio(AUDIO_RATE, 2, pcm, n))
+                h->stop = true;
+        }
+#else
         if (h->audio)
             rl_audio_write(h->audio, pcm, (uint32_t)n);
+#endif
         if (n < AUDIO_CHUNK)
             break;
     }
@@ -88,14 +132,19 @@ static void frame(host *h, uint64_t now)
     sv_render(&h->m, h->picture, SV_LCD_W);
     drain_audio(h, now);
     rl_ports_script_frame(h->frames + 1u);
-    sv_poll_ports(&h->m);
+#if defined(__wasi__)
+    if (h->headless)
+#endif
+        sv_poll_ports(&h->m);
     sv_cpu_changed(&h->cpu);
     h->frames++;
-#ifndef __wasi__
+#if defined(__wasi__)
+    if (!h->headless && !h->stop) {
+#else
     rl_frame_stats_tick(&h->stats, h->frames);
     rl_frame_presented();
-#endif
     if (h->win) {
+#endif
         sv_present_rgb(&h->m, h->rgb);
 #ifndef __wasi__
         uint64_t picture_ns = 2 * sv_field_clocks(&h->m) * 1000000000ull / SV_CLOCK_HZ;
@@ -104,14 +153,26 @@ static void frame(host *h, uint64_t now)
             rl_sleep_ns(delay);
         h->last_present = rl_clock_ns();
 #endif
+#if defined(__wasi__)
+        uint32_t elapsed = (uint32_t)(now - h->last_picture);
+        h->last_picture = now;
+        if (!rl_channel_timing_ratio(SV_CLOCK_HZ, elapsed) || !rl_channel_video(SV_LCD_W, SV_LCD_H, h->rgb))
+            h->stop = true;
+#else
         rl_window_present_rgb(h->win, h->rgb, SV_LCD_W, SV_LCD_H);
+#endif
     }
     if (h->stop_frames && h->frames >= h->stop_frames) {
         h->hash = picture_hash(h);
         h->stop = true;
     }
+#if defined(__wasi__)
+    if (!h->headless && !h->stop && !next_pad(h))
+        h->stop = true;
+#else
     if (__atomic_load_n(&h->quit, __ATOMIC_ACQUIRE))
         h->stop = true;
+#endif
 }
 
 static void catch_up(host *h, uint64_t now)
@@ -162,6 +223,7 @@ static uint64_t irq_hook(rl_ctx *c, uint8_t *mem, uint64_t next)
     return rl_mos6502_irq_hook()(c, mem, next);
 }
 
+#if !defined(__wasi__)
 static void on_window(void *user, rl_window *w, int event)
 {
     (void)w;
@@ -169,6 +231,7 @@ static void on_window(void *user, rl_window *w, int event)
     if (event == RL_WINDOW_CLOSE)
         __atomic_store_n(&h->quit, true, __ATOMIC_RELEASE);
 }
+#endif
 
 static int code_table(host *h)
 {
@@ -213,8 +276,10 @@ static int start(host *h)
     if (rl_sched_add_device(h->cpu.sched, &h->dev) != 0)
         return -1;
     h->ev = (rl_event){.fire = fire, .dev = &h->dev, .opaque = h};
+#if !defined(__wasi__)
     if (h->want_audio && h->win)
         h->audio = rl_audio_open(AUDIO_RATE, 2);
+#endif
     rl_sched_post(h->cpu.sched, &h->ev, POLL_CLOCKS);
     return 0;
 }
@@ -222,27 +287,38 @@ static int start(host *h)
 static int run_body(void *arg)
 {
     host *h = arg;
+#if !defined(__wasi__)
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb && !h->headless)
         h->win = b->open(h->p->title && *h->p->title ? h->p->title : "relift", SV_LCD_W * SCALE, SV_LCD_H * SCALE);
+#endif
     if (start(h) != 0) {
         fprintf(stderr, "relift-supervision: the machine did not start\n");
         return 1;
     }
-    (void)sv_cpu_run(&h->cpu, RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET);
+#if defined(__wasi__)
+    if (!h->headless && !next_pad(h))
+        h->stop = true;
+#endif
+    if (!h->stop)
+        (void)sv_cpu_run(&h->cpu, RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET);
     rl_pending *pend = &rl_common(h->cpu.ctx)->pend;
     int code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 0;
     if (h->stop_frames && h->frames >= h->stop_frames) {
         printf("frames %llu hash %016llx\n", (unsigned long long)h->frames, (unsigned long long)h->hash);
         fflush(stdout);
     }
+#if !defined(__wasi__)
     if (h->audio)
         rl_audio_close(h->audio);
+#endif
     sv_cpu_free(&h->cpu);
     free(h->code);
     free(h->mem);
+#if !defined(__wasi__)
     if (h->win)
         b->close(h->win);
+#endif
     return code;
 }
 
@@ -254,7 +330,9 @@ int rl_sv_main(const rl_sv_program *p, int argc, char **argv)
     H.want_audio = true;
     if (!rl_ports_declare(sv_ports, sv_ports_count))
         return 1;
+#if !defined(__wasi__)
     rl_settings_args(argc, argv);
+#endif
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--headless"))
@@ -275,12 +353,27 @@ int rl_sv_main(const rl_sv_program *p, int argc, char **argv)
             return 2;
         }
     }
-    if (H.headless)
+    if (H.headless) {
+#if defined(__wasi__)
+        rl_settings_set_game("supervision");
+        rl_settings_args(argc, argv);
+#endif
         rl_settings_set("video", "headless");
+    }
+#if defined(__wasi__)
+    if (!H.headless) {
+        if (!rl_channel_open())
+            return 1;
+        rl_ports_bind_defaults();
+        rl_wasm_menu_start("supervision", p->title && *p->title ? p->title : "Supervision", argc, argv);
+    }
+    return run_body(&H);
+#else
     rl_window_set_events(on_window, &H);
     rl_post_set_pixel_art(true);
     int r = rl_window_main(run_body, &H);
     rl_post_set_pixel_art(false);
     rl_window_set_events(NULL, NULL);
     return r;
+#endif
 }

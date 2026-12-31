@@ -8,7 +8,7 @@ import { decodeAudio, RingWriter, createRing } from '../../../../launcher/web/au
 const html = readFileSync(process.env.VIEWER || new URL('../index.html', import.meta.url), 'utf8');
 const worker = html.match(/id="stream-worker">([\s\S]+?)<\/script>/)[1];
 const main = html.split('<script>').at(-1).split('</script>')[0];
-function page(AudioContext = Audio, events = {}) {
+function page(AudioContext = Audio, events = {}, clock = {}) {
     let w;
     const elements = new Map();
     const document = Object.assign(new EventTarget(), {querySelector(name) {
@@ -17,11 +17,12 @@ function page(AudioContext = Audio, events = {}) {
         })});
         return elements.get(name);
     }});
-    const host = { document, AudioContext, URL, Blob, navigator:{}, location:new URL('file:///viewer'), performance,
+    const host = { document, AudioContext, URL, Blob, clearInterval, setInterval, navigator:{}, location:new URL('file:///viewer'), performance,
         crossOriginIsolated:true, requestAnimationFrame() {}, cancelAnimationFrame() {}, addEventListener(type, callback) { (events[type] ??= []).push(callback); },
         resumeControls:{}, gameMenu:{}, noticePicker:{}, window:new EventTarget(), TextEncoder, console,
         Worker:class { constructor() { w=this; } postMessage(m) { this.sent=m; } terminate() {} },
     };
+    Object.assign(host, clock);
     runInNewContext(main, host);
     // Saving is orthogonal to PCM delivery; do not require IndexedDB in Node.
     host.programData = async () => undefined;
@@ -46,6 +47,19 @@ function packet(rate=32728) {
     [-32768, 16384, 32767, -8192].forEach((x,i) => d.setInt16(8 + 2*i, x, true));
     return body.buffer;
 }
+test('fractional timing can request input between display refreshes', async () => {
+    let tick;
+    const w = await page(Audio, {}, {requestAnimationFrame(f) { tick = f; }})();
+    const ctl = new Int32Array(w.sent.sab);
+    w.onmessage({data:{want:true, paced:true}});
+    assert.equal(Atomics.load(ctl, 0), 1);
+    tick(performance.now() + 100);
+    assert.equal(Atomics.load(ctl, 0), 1);
+    w.onmessage({data:{want:true}});
+    assert.equal(Atomics.load(ctl, 0), 1);
+    tick(performance.now() + 200);
+    assert.equal(Atomics.load(ctl, 0), 2);
+});
 test('page schedules signed stereo at guest rate with no gap', async () => {
     played.length = 0;
     const w = await page()();

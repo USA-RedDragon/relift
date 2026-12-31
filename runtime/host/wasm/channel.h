@@ -30,6 +30,8 @@ void rl_channel_on_flush(void (*fn)(void));
 void rl_channel_flush(void);
 /** @brief Sends the guest display cadence as a 'T' packet containing a u32 Hz value. */
 bool rl_channel_timing(uint32_t hz);
+/** @brief Sends a fractional cadence as two little-endian u32s: clocks per second and clocks per picture. */
+bool rl_channel_timing_ratio(uint32_t clock_hz, uint32_t clocks);
 /** @brief Sends player and both motor duties as a three-byte H packet. */
 bool rl_channel_rumble(uint8_t player, uint8_t low, uint8_t high);
 /** @brief Asks the browser to enable or release relative mouse routing. */

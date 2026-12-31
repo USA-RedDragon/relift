@@ -108,6 +108,16 @@ bool rl_channel_timing(uint32_t hz)
     return send('T', rate, sizeof rate, NULL, 0);
 }
 
+bool rl_channel_timing_ratio(uint32_t clock_hz, uint32_t clocks)
+{
+    uint8_t rate[8];
+    for (unsigned i = 0; i < 4; ++i) {
+        rate[i] = (uint8_t)(clock_hz >> (8 * i));
+        rate[4 + i] = (uint8_t)(clocks >> (8 * i));
+    }
+    return clock_hz && clocks && send('T', rate, sizeof rate, NULL, 0);
+}
+
 bool rl_channel_rumble(uint8_t player, uint8_t low, uint8_t high)
 {
     const uint8_t duty[3] = {player, low, high};

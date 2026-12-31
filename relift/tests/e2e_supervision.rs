@@ -175,6 +175,103 @@ fn assert_pad_bindings(root: &std::path::Path, host: &std::path::Path) {
 }
 
 #[test]
+fn wasi_cartridge_streams_the_lcd_and_samples_the_browser_pad() {
+    for tool in ["zig", "node"] {
+        if relift_build::find_tool(tool).is_none() {
+            relift_build::skip_test(&format!("no {tool} on PATH"));
+            return;
+        }
+    }
+    let root = tiny::scratch("e2e-supervision-wasi");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let image = root.join("cart.sv");
+    std::fs::write(&image, program()).unwrap();
+    let cache = root.join("cache").display().to_string();
+    let image = image.display().to_string();
+    for args in [
+        &["--cache-dir", &cache, "import", &image][..],
+        &["--cache-dir", &cache, "build", "--target", "wasm32-wasip1"],
+    ] {
+        let out = tiny::relift(&project, args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert!(project.join("index.html").is_file());
+    let channel = root.join("channel");
+    std::fs::create_dir_all(&channel).unwrap();
+    for (mask, held) in [(0, 0), (1, 0x20), (2, 0x10), (0x9c, 0xc5), (0x60, 0x0a)] {
+        let keys = [b'K', 0, 0, 0, 4, 0, 0, 0, mask, 0, 0, 0];
+        std::fs::write(channel.join("in"), keys.repeat(4)).unwrap();
+        std::fs::write(channel.join("out"), []).unwrap();
+        let out = relift_proc::command("node")
+            .arg("-e")
+            .arg(
+                r"const { WASI } = require('node:wasi');
+const wasi = new WASI({version: 'preview1', args: ['program.wasm'], preopens: {'/relift': process.argv[1]}});
+const moduleBytes = require('node:fs').readFileSync(process.argv[2]);
+const instance = new WebAssembly.Instance(new WebAssembly.Module(moduleBytes),
+    {wasi_snapshot_preview1: wasi.wasiImport});
+process.exitCode = wasi.start(instance);",
+            )
+            .arg(&channel)
+            .arg(project.join("program.wasm"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("the game names no id"));
+        let stream = std::fs::read(channel.join("out")).unwrap();
+        let mut packets = stream.as_slice();
+        let mut frames = Vec::new();
+        let mut samples = 0;
+        let mut clocks = 0;
+        while !packets.is_empty() {
+            let n = u32::from_le_bytes(packets[4..8].try_into().unwrap()) as usize;
+            let body = &packets[8..8 + n];
+            match packets[0] {
+                b'V' => {
+                    assert_eq!(&body[..4], &[160, 0, 160, 0]);
+                    assert_eq!(body.len(), 4 + 160 * 160 * 3);
+                    frames.push(&body[4..]);
+                }
+                b'A' => {
+                    assert_eq!(&body[..4], &44100u32.to_le_bytes());
+                    assert_eq!(&body[4..8], &[2, 0, 0, 0]);
+                    samples += (n - 8) / 4;
+                }
+                b'T' => {
+                    assert_eq!(&body[..4], &4_000_000u32.to_le_bytes());
+                    clocks += u32::from_le_bytes(body[4..].try_into().unwrap());
+                }
+                kind => panic!("unexpected packet {kind}"),
+            }
+            packets = &packets[8 + n..];
+        }
+        assert_eq!(frames.len(), 4);
+        let lcd = 4 * 2 * 41 * 6 * 160;
+        assert!((lcd..lcd + 4096).contains(&clocks), "{clocks} clocks");
+        assert_eq!(
+            samples,
+            (u64::from(clocks) * 44100).div_ceil(4_000_000) as usize
+        );
+        let mut hash = 1_469_598_103_934_665_603_u64;
+        for rgb in frames[3].as_chunks::<3>().0 {
+            let pixel = u32::from_be_bytes([0, rgb[0], rgb[1], rgb[2]]);
+            hash = (hash ^ u64::from(pixel)).wrapping_mul(1_099_511_628_211);
+        }
+        assert_eq!(format!("frames 4 hash {hash:016x}"), expected_frame(held));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn the_synthetic_cartridge_builds_through_the_cli_and_runs_headless() {
     if no_clang() {
         return;

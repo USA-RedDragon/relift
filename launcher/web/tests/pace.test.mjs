@@ -18,6 +18,13 @@ if (isMainThread) {
       assert.ok(Math.abs(drift) < 1e-6, `${drift} ms drift over ${frames} frames`);
     });
   }
+  test('live worker honors fractional clock ratios without rounding', async () => {
+    const worker = new Worker(new URL(import.meta.url), { workerData: { ratio: true } });
+    const [{ result, now, waits }] = await once(worker, 'message');
+    assert.deepEqual(result, { exit: 0 });
+    assert.equal(waits, frames);
+    assert.ok(Math.abs(now - frames * 78720 / 4000) < 1e-6, `${now} ms`);
+  });
   test('live worker honors PAL timing and sends one last F before EOF', async () => {
     const worker = new Worker(new URL(import.meta.url), { workerData: { period: 1000 / 60, pal: true } });
     const [{ result, now, waits }] = await once(worker, 'message');
@@ -50,12 +57,17 @@ if (isMainThread) {
       assert.equal(wasi.path_open(3, 0, 0, 2, 0, 0n, 0n, 0, 4), 0);
       const fd = view.getUint32(4, true);
       view.setUint32(8, 32, true);
-      if (workerData.pal) {
+      if (workerData.pal || workerData.ratio) {
         const bytes = new Uint8Array(memory.buffer);
         bytes.set([111, 117, 116]);
         assert.equal(wasi.path_open(3, 0, 0, 3, 0, 0n, 0n, 0, 4), 0);
         bytes.set([84, 0, 0, 0, 4, 0, 0, 0, 50, 0, 0, 0], 32);
-        view.setUint32(12, 12, true);
+        if (workerData.ratio) {
+          view.setUint32(36, 8, true);
+          view.setUint32(40, 4000000, true);
+          view.setUint32(44, 78720, true);
+        }
+        view.setUint32(12, workerData.ratio ? 16 : 12, true);
         assert.equal(wasi.fd_write(view.getUint32(4, true), 8, 1, 16), 0);
       }
       for (let i = 0; i < frames; i++) {

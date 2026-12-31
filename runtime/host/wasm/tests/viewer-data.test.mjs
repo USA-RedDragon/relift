@@ -178,7 +178,7 @@ function viewer(indexedDB) {
     const document = {hidden: false, querySelector: () => ({textContent: '', value: ''}),
         addEventListener: (name, fn) => { listeners[name] = fn; }};
     const context = {
-        indexedDB, crypto, crossOriginIsolated: true, window: {addEventListener: (name, fn) => { listeners[name] = fn; }}, performance, Map,
+        indexedDB, crypto, clearInterval, setInterval, crossOriginIsolated: true, window: {addEventListener: (name, fn) => { listeners[name] = fn; }}, performance, Map,
         Worker: class {
             postMessage(message) { this.message = message; }
             terminate() {}

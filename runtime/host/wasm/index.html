@@ -550,6 +550,7 @@ requestAnimationFrame(tickNoticeMenu);
 // answers). Shared memory: ctl[0] input sequence, ctl[1] key mask, ctl[2] stop; ctl[3] asks.
 onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
     const ctl = new Int32Array(sab);
+    let due, period = 0;
     let memory, seen = 0, inbuf = new Uint8Array(0), outbuf = new Uint8Array(0);
     const view = () => new DataView(memory.buffer), mem = () => new Uint8Array(memory.buffer);
     const exit = {};
@@ -630,14 +631,29 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
                 postMessage({audio: body.buffer}, [body.buffer]);
             } else if (kind === 'H' && n === 3 && body[0] < 4) {
                 postMessage({rumble: Array.from(body)});
-            } else if (kind === 'T' && n === 4) {
-                const hz = new DataView(body.buffer).getUint32(0, true);
-                if (hz >= 1 && hz <= 240) postMessage({hz});
+            } else if (kind === 'T' && (n === 4 || n === 8)) {
+                const rate = new DataView(body.buffer);
+                const hz = rate.getUint32(0, true) / (n === 8 ? rate.getUint32(4, true) : 1);
+                if (hz >= 1 && hz <= 240) {
+                    period = n === 8 ? 1000 / hz : 0;
+                    postMessage({hz});
+                }
             }
         }
     }
     function wait() {
-        postMessage({want: true});
+        if (period) {
+            const now = performance.now();
+            if (due === undefined || now - due > 250) due = now;
+            due += period;
+            for (;;) {
+                if (Atomics.load(ctl, 2)) return false;
+                const remaining = due - performance.now();
+                if (remaining <= 0) break;
+                Atomics.wait(ctl, 0, seen, Math.min(remaining, 50));
+            }
+        }
+        postMessage({want: true, paced: period > 0});
         for (;;) {
             if (Atomics.load(ctl, 2)) return false;
             if (Atomics.load(ctl, 0) !== seen) break;
@@ -1050,6 +1066,7 @@ async function stream(bytes, name, extra, exports = []) {
         } else if (data.want) {
             waiting = true;
             if (lifecyclePending) { lifecyclePending = false; release(true); }
+            else if (data.paced && !gameMenu.open && !document.hidden) release();
         } else if (data.saved) {
             return activeWrite = Promise.resolve().then(() => {
                 if (!storage) throw new Error('Program data unavailable');

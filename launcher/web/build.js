@@ -236,8 +236,9 @@ export async function runStream({ module, onExports, nextKeys, nextEvents = () =
         const p = new DataView(pending.buffer, pending.byteOffset + 8);
         onPicture({ x: p.getUint16(0, true), y: p.getUint16(2, true), w: p.getUint16(4, true), h: p.getUint16(6, true) });
       }
-      if (pending[0] === 84 && n === 4) {
-        const hz = new DataView(pending.buffer, pending.byteOffset + 8).getUint32(0, true);
+      if (pending[0] === 84 && (n === 4 || n === 8)) {
+        const rate = new DataView(pending.buffer, pending.byteOffset + 8, n);
+        const hz = rate.getUint32(0, true) / (n === 8 ? rate.getUint32(4, true) : 1);
         if (hz >= 1 && hz <= 240) onTiming(hz);
       }
       if (pending[0] === 65) {

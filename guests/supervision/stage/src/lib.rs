@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use relift_progress::{Line, Paint, duration, noun};
-use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui, WasiHost, WasiRuntime};
 use relift_supervision::program;
 use relift_supervision_analyze::{Config, Image};
 use relift_supervision_formats::Cartridge;
@@ -39,7 +39,7 @@ pub const STAGE: Stage = Stage {
     },
     run: |tk, args, ui| run(tk, args, ui),
     check_original: Some(|tk| check_original(tk)),
-    wasi: None,
+    wasi: Some(&WASI_RUNTIME),
     wasi_command: false,
     root_module: None,
     rom_patches: None,
@@ -76,6 +76,34 @@ const SV_LAYERS: Layers = Layers {
     lifted_opt: "-O1",
     cache: "supervision-runtime",
     ..Layers::BASE
+};
+
+const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
+    include: &[
+        "core/include",
+        "core",
+        "cpus/mos6502/include",
+        "cpus/mos6502",
+        "guests/supervision",
+        "guests/supervision/run",
+        "host/wasm",
+    ],
+    sources: &[
+        "core/desc.c",
+        "core/dispatch.c",
+        "core/ramcode.c",
+        "core/crash.c",
+        "core/sched.c",
+        "core/sync.c",
+        "core/finish.c",
+        "core/input_record.c",
+        "core/thread.c",
+        "cpus/mos6502/mos6502.c",
+        "guests/supervision/run/svmain.c",
+    ],
+    list: "",
+    globs: &["guests/supervision/*.c"],
+    external_includes: &[],
 };
 
 /// The extension of the cartridge images the import takes on its own.
@@ -175,11 +203,13 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
     let p = project(tk)?;
     let (name, host_out) = tk.project_out()?;
-    tk.prepare_cross(&name, 0)?;
-    let out = match tk.cross_name() {
-        Some(c) => host_out.with_file_name(c),
-        None => host_out,
+    let target = if tk.wasi() {
+        Some("wasm32-wasip1")
+    } else {
+        tk.prepare_cross(&name, 0)?;
+        tk.cross_name()
     };
+    let out = target.map_or_else(|| host_out.clone(), |c| host_out.with_file_name(c));
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     ui.title(&format!(
@@ -187,7 +217,7 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         p.title,
         p.rom.len(),
         p.banks,
-        tk.cross_name().map_or_else(
+        target.map_or_else(
             || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
             str::to_string
         )
@@ -268,18 +298,23 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     );
     doc.settings = tk.settings_section(game_settings.clone());
     let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
-    tk.stamp(&mut doc)?;
-    prog.push(tk.write_info(&cdir, &doc)?);
-    let label = doc.identity.title(&[]).unwrap_or(&p.title).to_string();
-    prog.extend(tk.winres(&cdir, &label, doc.identity.icon.as_ref())?);
     let settings_c = cdir.join("game_settings.c");
     relift_cache::write_if_changed(
         &settings_c,
         tk.settings_c(&game_settings, &defaults).as_bytes(),
     )?;
     prog.push(settings_c);
-    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &prog), &SV_LAYERS, release, ui)?;
-    let exe = out.join(tk.program());
+    let (exe, label, screenfx_llvm) = if tk.wasi() {
+        let exe = tk.compile_wasi((&out, &files, &prog), WasiHost::Console, &WASI_RUNTIME)?;
+        (exe.unwrap_or_default(), p.title, false)
+    } else {
+        tk.stamp(&mut doc)?;
+        prog.push(tk.write_info(&cdir, &doc)?);
+        let label = doc.identity.title(&[]).unwrap_or(&p.title).to_string();
+        prog.extend(tk.winres(&cdir, &label, doc.identity.icon.as_ref())?);
+        let screenfx = tk.compile((&out, &cdir), (&files, &prog), &SV_LAYERS, release, ui)?;
+        (out.join(tk.program()), label, screenfx)
+    };
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {} instructions, {} not lifted, {} transfers unresolved, {} in all",
         report.code.len(),
@@ -287,7 +322,11 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         report.unresolved.len(),
         duration(ui.elapsed())
     )));
-    ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
+    if exe.as_os_str().is_empty() {
+        ui.summary(&Line::new().text(relift_stage::stopped_at_c(&out)));
+    } else {
+        ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
+    }
     Ok(Built {
         exe,
         source: PathBuf::new(),
