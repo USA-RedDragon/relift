@@ -439,10 +439,12 @@ fn check_source(xlen: u8, name: &str, (ext, text): (&str, &str), stdout: &[u8], 
         super::link_freestanding(&clang, &lld, &source, &native, &[], &[]);
         let oracle_dir = root.join("oracle");
         std::fs::create_dir(&oracle_dir).unwrap();
+        let aio = (name == "basic-fd").then(|| super::aio_oracle_lock(name));
         let out = relift_proc::command(native)
             .current_dir(&oracle_dir)
             .output()
             .unwrap();
+        drop(aio);
         if name == "numa-policy" && out.status.code() == Some(169) {
             eprintln!("native NUMA calls unavailable");
         } else {

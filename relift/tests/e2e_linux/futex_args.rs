@@ -164,7 +164,9 @@ fn check_aio_wait_abi(name: &str, target: &str, flags: &[&str]) {
     let image = root.join("fixture");
     relift_cache::write_if_changed(&source, include_bytes!("aio-wait-abi.c")).unwrap();
     super::link_freestanding(&clang, &lld, &source, &native, &["-mno-sse"], &[]);
+    let aio = super::aio_oracle_lock(name);
     let oracle = relift_proc::command(&native).output().unwrap();
+    drop(aio);
     assert_eq!(oracle.status.code(), Some(0), "{name} native: {oracle:?}");
     let target = format!("--target={target}");
     let args: Vec<_> = std::iter::once(target.as_str())
@@ -442,7 +444,19 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
         || arg.starts_with("-DREMAP_CASE=");
     args.extend(no_sse.then_some("-mno-sse"));
     super::link_freestanding(&clang, &lld, &fixture, &image, &args, &[]);
+    let aio = name
+        .starts_with("aio")
+        .then(|| super::aio_oracle_lock(name));
+    let quota = (name == "aio-quota").then(|| super::aio_usage(name));
     let oracle = relift_proc::command(&image).output().unwrap();
+    if let Some((before, max)) = quota {
+        let (after, limit) = super::aio_usage(name);
+        assert!(
+            oracle.status.success() && before == after && max == limit,
+            "{name}: kernel oracle aio-nr={before}->{after} aio-max-nr={max}->{limit}: {oracle:?}"
+        );
+    }
+    drop(aio);
     assert_eq!(
         oracle.status.code(),
         Some(0),
@@ -522,7 +536,9 @@ fn check_aio_setup_abi(name: &str, target: &str, numbers: (u32, u32, u32), flags
         };
     for limits in [false, true] {
         build("x86_64-linux-gnu", (206, 207, 231), &["-mno-sse"], limits);
+        let aio = super::aio_oracle_lock(name);
         let oracle = relift_proc::command(&image).output().unwrap();
+        drop(aio);
         assert!(oracle.status.success(), "{name}: kernel oracle: {oracle:?}");
         build(target, numbers, flags, limits);
         let tag = if limits { "limits" } else { "contexts" };

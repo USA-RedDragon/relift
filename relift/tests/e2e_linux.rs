@@ -45,6 +45,41 @@ use std::path::Path;
 
 use relift_objfile::synth::{Builder, SegmentSpec};
 
+#[cfg(target_os = "linux")]
+fn aio_oracle_lock(name: &str) -> std::fs::File {
+    let dir = std::env::var_os("RUNNER_TEMP")
+        .or_else(|| std::env::var_os("CI_WORK"))
+        .or_else(|| std::env::var_os("RELIFT_TEST_TMP"))
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let lock = std::fs::File::open(&dir)
+        .unwrap_or_else(|e| panic!("{name}: AIO oracle directory {dir:?}: {e}"));
+    let start = std::time::Instant::now();
+    lock.lock()
+        .unwrap_or_else(|e| panic!("{name}: AIO oracle lock: {e}"));
+    let waited = start.elapsed().as_micros();
+    let (used, max) = aio_usage(name);
+    eprintln!("{name}: AIO oracle wait_us={waited} aio-nr={used} aio-max-nr={max}");
+    assert!(
+        name != "aio-quota" || ((14..0x400000).contains(&max) && max.saturating_sub(used) >= 12),
+        "{name}: insufficient or unsupported kernel quota: aio-nr={used} aio-max-nr={max}"
+    );
+    lock
+}
+
+#[cfg(target_os = "linux")]
+fn aio_usage(name: &str) -> (u64, u64) {
+    let read = |path| {
+        std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("{name}: AIO oracle {path}: {e}"))
+            .trim()
+            .parse::<u64>()
+            .unwrap_or_else(|e| panic!("{name}: AIO oracle {path}: {e}"))
+    };
+    let used = read("/proc/sys/fs/aio-nr");
+    let max = read("/proc/sys/fs/aio-max-nr");
+    (used, max)
+}
+
 const BASE: u64 = 0x40_0000;
 
 /// `write(1, "hello\n", 6); exit_group(7)`.
@@ -873,10 +908,12 @@ fn check_ppc32_c_fixture(name: &str, fixture: &[u8]) {
     link_freestanding(&clang, &lld, &source, &guest, &cross, &[]);
     let oracle_dir = root.join("oracle");
     std::fs::create_dir(&oracle_dir).unwrap();
+    let aio = (name == "linux-ppc-basic-fd").then(|| aio_oracle_lock(name));
     let oracle = relift_proc::command(native)
         .current_dir(&oracle_dir)
         .output()
         .unwrap();
+    drop(aio);
     if name == "linux-ppc-numa-policy" && oracle.status.code() == Some(169) {
         eprintln!("native NUMA calls unavailable");
     } else {

@@ -1004,12 +1004,15 @@ fn check_source(
     super::link_freestanding(&clang, &lld, &source, &image, &compile_args, &[]);
     let status = Some(code);
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{arch}")) {
+        let aio =
+            (source_bytes == include_bytes!("mips_aio.S")).then(|| super::aio_oracle_lock(arch));
         let oracle = run(relift_proc::command("timeout")
             .args(["-k", "10", "10"])
             .arg(qemu)
             .args(["-cpu", if hard { "24Kf" } else { "24Kc" }])
             .current_dir(&root)
             .arg(&image));
+        drop(aio);
         let qemu_trap = source_bytes == include_bytes!("mips_fault_signal.S")
             && exit_nr == 4246
             && oracle.stdout == b"Q";

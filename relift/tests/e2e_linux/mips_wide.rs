@@ -243,12 +243,14 @@ fn check_fixture(
     };
     super::link_freestanding(&clang, &lld, &source, &image, &compile_args, link_args);
     if let Some(qemu) = relift_build::find_tool(&format!("qemu-{emulator}")) {
+        let aio = (case == "file_aio").then(|| super::aio_oracle_lock(case));
         let oracle = run(relift_proc::command("timeout")
             .args(["-k", "10", "60"])
             .arg(qemu)
             .args(["-cpu", "MIPS64R2-generic"])
             .current_dir(&root)
             .arg(&image));
+        drop(aio);
         if case == "mlock_refused" {
             assert_eq!(oracle.stdout, b"Q", "{oracle:?}");
         } else if case == "file_aio" && oracle.stdout == b"Q" {
