@@ -3143,6 +3143,7 @@ static const char *ps_output_locked(uint64_t addr, size_t bytes, rl_orbis_direct
 }
 
 #include "ps_spans_impl.h"
+#include "pix1_sink_impl.h"
 
 static const char *ps_color_locked(const rl_ps_refill *r, rl_orbis_direct_run *run, uint8_t **guest)
 {
