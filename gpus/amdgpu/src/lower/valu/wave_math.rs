@@ -14,6 +14,13 @@ const UNARY: [(&str, Unary); 4] = [
     ("V_COS_F32", Unary::Trig),
 ];
 
+/// Some(true) requires an independently supplied ABI 3 graphics table.
+pub(in crate::lower) fn table_requirement(i: &Inst) -> Option<bool> {
+    let (_, kind) = UNARY.iter().find(|(name, _)| *name == i.name())?;
+    (i.encoding().name == "ENC_VOP1" && matches!(i.field("SRC0"), Some(256..=511)))
+        .then_some(*kind != Unary::Sqrt)
+}
+
 impl Tx {
     pub(in crate::lower) fn wave_float(&mut self, i: &Inst, bank: bool) -> Option<Res<()>> {
         if i.name() == "V_MUL_F32" && i.encoding().name == "VOP2_VOP_SDWA" {
@@ -28,7 +35,7 @@ impl Tx {
         }
         let (_, kind) = UNARY.iter().copied().find(|(name, _)| *name == i.name())?;
         let src = i.field("SRC0").unwrap_or(0);
-        if i.encoding().name != "ENC_VOP1" || !(256..512).contains(&src) {
+        if table_requirement(i).is_none() {
             return Some(unsupported(i, "wave math requires plain VOP1 VGPR"));
         }
         if kind != Unary::Sqrt {

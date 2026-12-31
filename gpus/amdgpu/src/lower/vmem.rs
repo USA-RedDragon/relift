@@ -825,13 +825,17 @@ impl Tx {
 
     /// RDNA 2 Table 31: a bound resource supplies the address and bounds,
     /// not the instruction's channel layout or selection.
-    pub(super) fn wave_mtbuf(&mut self, i: &Inst) -> Res<()> {
+    pub(super) fn mtbuf_shape(i: &Inst) -> Res<(u32, u32, BufferElement)> {
+        let field = |name: &str| match i.field(name) {
+            Some(value) => Ok(value),
+            None => unsupported(i, &format!("no {name} field")),
+        };
         let opcode = u32::from(i.op().opcode);
         if opcode > 3 {
             return unsupported(i, "MTBUF store or D16");
         }
         let n = opcode + 1;
-        let Some(element) = BufferElement::typed(self.mfield(i, "FORMAT")?) else {
+        let Some(element) = BufferElement::typed(field("FORMAT")?) else {
             return unsupported(i, "MTBUF instruction format");
         };
         if ["GLC", "DLC", "SLC"]
@@ -840,22 +844,27 @@ impl Tx {
         {
             return unsupported(i, "MTBUF cache controls");
         }
-        if self.mfield(i, "SOFFSET")? != 128 {
+        if field("TFE")? != 0 {
+            return unsupported(i, "TFE");
+        }
+        if field("SOFFSET")? != 128 {
             return unsupported(i, "MTBUF scalar offset");
         }
-        let q = self.mfield(i, "SRSRC")? * 4;
+        let q = field("SRSRC")? * 4;
         if q > 104 {
             return unsupported(i, "MTBUF descriptor range");
         }
-        if self.mfield(i, "VDATA")? + n > 256 {
+        if field("VDATA")? + n > 256 {
             return unsupported(i, "MTBUF destination range");
         }
-        if self.mfield(i, "VADDR")? == 255
-            && self.mfield(i, "IDXEN")? != 0
-            && self.mfield(i, "OFFEN")? != 0
-        {
+        if field("VADDR")? == 255 && field("IDXEN")? != 0 && field("OFFEN")? != 0 {
             return unsupported(i, "MTBUF address range");
         }
+        Ok((q, n, element))
+    }
+
+    pub(super) fn wave_mtbuf(&mut self, i: &Inst) -> Res<()> {
+        let (q, n, element) = Self::mtbuf_shape(i)?;
         let b = self.buffer(i)?;
         let hi = self.sreg(q + 1);
         let flags = self.opk(op::BITWISE_AND, hi, 1 << 30);

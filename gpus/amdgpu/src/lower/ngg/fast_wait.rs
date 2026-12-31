@@ -288,6 +288,7 @@ impl Effect {
         Ok(())
     }
 
+    /// RDNA 2 ISA §§3.3, 11.1–11.4: VM_CNT orders both MUBUF and MTBUF loads.
     fn buffer(&mut self, i: &Inst) -> Check {
         if i.field("TFE") != Some(0) || i.field("LDS") == Some(1) {
             return Err("bufferControls");
@@ -391,6 +392,7 @@ impl Effect {
             | "V_MAD_F32"
             | "V_MUL_LO_U32"
             | "V_RCP_IFLAG_F32" => {}
+            _ if crate::lower::valu::wave_math::table_requirement(i).is_some() => {}
             _ if mask || ngg::integer(name) || ngg::float(name) => {}
             _ if compare && matches!(name.rsplit('_').next(), Some("U32" | "I32" | "F32")) => {}
             _ => return Err(UNKNOWN),

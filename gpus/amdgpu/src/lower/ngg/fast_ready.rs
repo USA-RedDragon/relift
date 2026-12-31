@@ -247,6 +247,7 @@ fn destination(i: &Inst) -> Result<u8, &'static str> {
     let local = match enc {
         "ENC_DS" => matches!(name, "DS_READ_B32" | "DS_WRITE_B32"),
         "ENC_EXP" => true,
+        "ENC_MTBUF" => crate::lower::tx::Tx::mtbuf_shape(i).is_ok(),
         "ENC_MUBUF" => {
             name.starts_with("BUFFER_LOAD_DWORD") || name.starts_with("BUFFER_LOAD_FORMAT_X")
         }
@@ -266,7 +267,8 @@ fn destination(i: &Inst) -> Result<u8, &'static str> {
         | "VOP2_VOP_SDWA_SDST_ENC"
         | "VOPC_VOP_SDWA_SDST_ENC"
         | "VOP3_SDST_ENC" => {
-            crate::cfg::ngg::integer(name)
+            crate::lower::valu::wave_math::table_requirement(i).is_some()
+                || crate::cfg::ngg::integer(name)
                 || matches!(
                     name,
                     "V_ADD3_U32"

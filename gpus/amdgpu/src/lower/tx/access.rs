@@ -47,6 +47,23 @@ impl Tx {
 /// Neither ABI initialization nor storage outside the guest register
 /// file is an instruction access. No module is returned or executed.
 pub fn wave_access(program: &[Inst], options: &Options) -> Res<Vec<Option<RegisterAccess>>> {
+    observe(program, options, Variant::Default)
+}
+
+/// Inspect a conditional math variant. No table is bound and no resulting
+/// code escapes. The contract reports the table as an outstanding input.
+pub(in crate::lower) fn conditional(
+    program: &[Inst],
+    options: &Options,
+) -> Res<Vec<Option<RegisterAccess>>> {
+    observe(program, options, Variant::WaveMath(true))
+}
+
+fn observe(
+    program: &[Inst],
+    options: &Options,
+    variant: Variant,
+) -> Res<Vec<Option<RegisterAccess>>> {
     if options.stage != Stage::Compute || options.known_answer || options.workgroup.is_none() {
         return Err(LowerError::Unsupported("expected wave compute".into()));
     }
@@ -61,6 +78,6 @@ pub fn wave_access(program: &[Inst], options: &Options) -> Res<Vec<Option<Regist
     }
     crate::lower::validate_target(Isa::Ps5, program, options.stage)?;
     let mut rows = vec![None; program.len()];
-    translate_observed(program, options, Variant::Default, None, Some(&mut rows))?;
+    translate_observed(program, options, variant, None, Some(&mut rows))?;
     Ok(rows)
 }

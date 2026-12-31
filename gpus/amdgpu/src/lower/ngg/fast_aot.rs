@@ -3,7 +3,10 @@
 use crate::cfg::{Flow, Layout, WaveSize};
 use crate::lower::Register::{Scalar, Vector};
 use crate::lower::fast_graph::OrdinaryGraph;
-use crate::lower::{Options, Register, RegisterAccess, Stage, wave_access};
+use crate::lower::{
+    Options, Register, RegisterAccess, Stage, tx::access::conditional,
+    valu::wave_math::table_requirement,
+};
 use crate::{Decode, Inst, Isa};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,7 +51,7 @@ pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAcces
         opt.ieee = false;
         opt.float_mode = 0xc0;
         opt.workgroup.as_mut().expect("compute wave").lds_blocks = 1;
-        wave_access(&probe, &opt).map_err(|error| format!("FAST wave{waves} {error}"))
+        conditional(&probe, &opt).map_err(|error| format!("FAST wave{waves} {error}"))
     };
     let mut one = run(1)?;
     let two = run(2)?;
@@ -247,6 +250,8 @@ pub enum Obligation {
 /// until a separate path and lane proof narrows that requirement.
 #[derive(Debug)]
 pub struct Open {
+    /// Set 1 binding 2, immutable graphics math ABI 3. Not evidence of supply.
+    pub math_table_required: bool,
     pub entry: BTreeSet<Register>,
     pub request: usize,
     pub exports: Vec<Export>,
@@ -278,6 +283,11 @@ impl<'a> Contract<'a> {
         let rows = access(&graph, controls.users())?;
         let (request, exports) = slots(&graph, controls)?;
         let (limits, entry) = requirements(&graph, &rows, controls)?;
+        let math_table_required = graph
+            .graph()
+            .nodes
+            .iter()
+            .any(|node| table_requirement(&node.inst) == Some(true));
         Ok(Self {
             graph,
             controls,
@@ -285,6 +295,7 @@ impl<'a> Contract<'a> {
             limits,
             barrier,
             open: Open {
+                math_table_required,
                 entry,
                 request,
                 exports,

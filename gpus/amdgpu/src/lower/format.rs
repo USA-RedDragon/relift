@@ -191,6 +191,11 @@ impl Tx {
                 *word = self.window_load(index, ok);
             }
         }
+        self.decode_typed(element, words)
+    }
+
+    pub(super) fn decode_typed(&mut self, element: BufferElement, words: [u32; 4]) -> [u32; 4] {
+        let zero = self.cu(0);
         let one = self.cu(1);
         element.decode(zero, one, true, |offset, bits, signed, normalized| {
             let word = words[(offset / 32) as usize];
