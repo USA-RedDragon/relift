@@ -65,6 +65,15 @@ const char *rl_ps_inputs_add(rl_ps_inputs *set, rl_ps_input key, const void *obs
     return NULL;
 }
 
+#ifdef RL_ORBIS_TEST_PIX1_INPUTSET
+const char *rl_ps_inputs_append(rl_ps_inputs *set, rl_ps_input key, const void *observed, const void **borrow)
+{
+    const char *why = rl_ps_inputs_add(set, key, observed);
+    *borrow = why ? NULL : set->data + set->entries[set->count - 1].offset;
+    return why;
+}
+#endif
+
 const char *rl_ps_inputs_seal(rl_ps_inputs *set)
 {
     const char *stop = writable(set);

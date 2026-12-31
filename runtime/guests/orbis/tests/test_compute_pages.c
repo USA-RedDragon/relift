@@ -494,6 +494,9 @@ static void *ps_write_alias(void *arg)
 #endif
 #include "ps_refill_test.h"
 #include "ps_answer_test.h"
+#ifdef RL_ORBIS_TEST_PIX1_INPUTSET
+#include "pix1_inputset_test.h"
+#endif
 #include "ps_colors_test.h"
 
 TEST(orbis_ps_refill_epoch)

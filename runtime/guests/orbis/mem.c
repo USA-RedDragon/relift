@@ -3499,6 +3499,9 @@ static const char *ps_checked_copy_locked(uint64_t va, unsigned bytes, const rl_
 }
 
 #include "ps_answer_impl.h"
+#ifdef RL_ORBIS_TEST_PIX1_INPUTSET
+#include "pix1_inputset_impl.h"
+#endif
 
 static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
 {

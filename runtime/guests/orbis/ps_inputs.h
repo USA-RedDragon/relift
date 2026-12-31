@@ -31,6 +31,12 @@ void rl_ps_inputs_free(rl_ps_inputs *set);
 const char *rl_ps_inputs_add(rl_ps_inputs *set, rl_ps_input key, const void *observed);
 const char *rl_ps_inputs_seal(rl_ps_inputs *set);
 
+#ifdef RL_ORBIS_TEST_PIX1_INPUTSET
+/** @brief Builder only. Borrow the new private bytes for a dependent read.
+ * Never expose the borrow outside the builder until the set is sealed. */
+const char *rl_ps_inputs_append(rl_ps_inputs *set, rl_ps_input key, const void *observed, const void **borrow);
+#endif
+
 /** @brief Only exact sealed observations. Borrowed, possibly unaligned bytes live until free. */
 const char *rl_ps_inputs_get(const rl_ps_inputs *set, rl_ps_input key, const uint8_t **copy);
 
