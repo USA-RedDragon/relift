@@ -1,10 +1,12 @@
-//! Detached single-group POS0 identity, never a launch or a memory grant.
+//! Detached single-group identity, never a launch or a memory grant.
 
 use super::super::{
     Contract, Controls, Graph, Key, OrdinaryGraph, OrdinaryLaunch, ordinary_launch,
 };
 use super::{GeometryRecord, GeometryVariant, Obligation, check_header, graphics_reachable};
-use relift_gpu_amdgpu::lower::fast_body::{SlotKey, emit_unit_keyed};
+use relift_gpu_amdgpu::lower::fast_body::{Pixel, SlotKey, emit_unit_keyed};
+
+pub mod unitparam;
 
 /// Adapter 1, contract 2 denotes exactly this ordered obligation list.
 pub const UNIT_GROUP_DRAW: u32 = 2;
@@ -69,6 +71,16 @@ impl UnitPin {
         users: &[u8],
         slots: SlotKey,
     ) -> Result<Self, String> {
+        Self::emit(header, code, users, slots, None)
+    }
+
+    fn emit(
+        header: &[u8],
+        code: &[u8],
+        users: &[u8],
+        slots: SlotKey,
+        pixel: Option<Pixel<'_>>,
+    ) -> Result<Self, String> {
         let regs = check_header(header, code)?;
         let key = Key::from_tables(header, code, users, false, regs.sh, regs.context)?;
         let controls = Controls::unit_from_tables(2, Contract::WAVE, &key.sh, &key.context)?;
@@ -76,7 +88,7 @@ impl UnitPin {
         ordinary_launch(r1, r2)?;
         if header[91..93] != [6, 4]
             || [r1, r2] != [0x002c0007, 18]
-            || key.context[&0x1b1] != 128
+            || (pixel.is_none() && key.context[&0x1b1] != 128)
             || key.context[&0x1c3] != 4
             || key.context[&0x207] != 0
         {
@@ -93,11 +105,14 @@ impl UnitPin {
         let contract = Contract::check(graph, controls)?;
         if contract.graph().cyclic()
             || contract.requires_image_views()
-            || contract.open().exports.len() != 2
+            || (pixel.is_none() && contract.open().exports.len() != 2)
         {
             return Err("FAST unit POS0 profile".into());
         }
-        let emit = |waves| emit_unit_keyed(&contract, waves, users, false, None, None, slots);
+        let expected = pixel
+            .map(|ps| unitparam::link_key(&contract, ps))
+            .transpose()?;
+        let emit = |waves| emit_unit_keyed(&contract, waves, users, false, pixel, None, slots);
         let variants = [emit(1)?, emit(2)?];
         let [a, b] = &variants;
         for (m, waves) in variants.iter().zip([1, 2]) {
@@ -114,7 +129,7 @@ impl UnitPin {
                 || m.ranges.is_some()
                 || m.images != 0
                 || m.image_capacity != 0
-                || m.link_key.is_some()
+                || m.link_key != expected
                 || m.link_extension.is_some()
                 || m.compute.is_empty()
             {
@@ -159,7 +174,7 @@ impl UnitPin {
             ranges: a.ranges,
             images: a.images,
             image_capacity: a.image_capacity,
-            publication_abi: 1,
+            publication_abi: expected.map_or(1, |k| k[0]),
             link_key: a.link_key,
             link_extension: a.link_extension,
             scratch_words: a.scratch_words,
