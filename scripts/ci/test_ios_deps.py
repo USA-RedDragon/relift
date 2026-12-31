@@ -17,6 +17,27 @@ ios_deps = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ios_deps)
 
 
+class IosLoaderTest(unittest.TestCase):
+    def test_ninja_only_sets_flags_used_by_both_c_builds(self):
+        with patch.object(ios_deps.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            ios_deps.cmake("src", "build", "stage", "iphoneos", [])
+        command = run.call_args_list[0].args[0]
+        self.assertIn("-DCMAKE_C_FLAGS=-mcpu=generic", command)
+        for flag in ("CMAKE_CXX_FLAGS", "CMAKE_ASM_FLAGS", "CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED"):
+            self.assertFalse(any(arg.startswith(f"-D{flag}=") for arg in command), flag)
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs the iPhone SDK")
+    def test_ios_runtime_does_not_import_dlopen(self):
+        runtime = SOURCE.parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            obj = Path(tmp) / "hostlib.o"
+            subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-target", "arm64-apple-ios15.0",
+                            "-I", runtime / "core/include", "-I", runtime / "core", "-c",
+                            runtime / "core/hostlib.c", "-o", obj], check=True)
+            imports = subprocess.check_output(["nm", "-u", obj], text=True).split()
+            self.assertNotIn("_dlopen", imports)
+
+
 class MoltenVkTest(unittest.TestCase):
     def test_main_installs_the_pinned_archive_for_each_target(self):
         for target, sdk_dir, archive_name, digest, slice_name in (
@@ -46,6 +67,9 @@ class MoltenVkTest(unittest.TestCase):
 
                 def cmake(_src, _build, prefix, _sdk, _extra):
                     prefix = Path(prefix)
+                    if prefix.name == "sdl3":
+                        for feature in ("DLOPEN_IN_LIBC", "DLOPEN_IN_LIBDL", "PTHREAD_SETNAME_NP"):
+                            self.assertIn(f"-DHAVE_{feature}=OFF", _extra)
                     (prefix / "include").mkdir(parents=True)
                     (prefix / "lib").mkdir()
                     (prefix / "lib" / ("libSDL3.a" if prefix.name == "sdl3" else "libopus.a")).touch()

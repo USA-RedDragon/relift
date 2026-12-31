@@ -55,7 +55,7 @@ def unpack(tar, into):
 
 def cmake(src, build, prefix, sdk, extra):
     for cmd in (
-        ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_OSX_ARCHITECTURES=arm64", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MIN_IOS}", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_FLAGS=-mcpu=generic", "-DCMAKE_CXX_FLAGS=-mcpu=generic", "-DCMAKE_ASM_FLAGS=-mcpu=generic", f"-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO"] + extra,
+        ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_OSX_ARCHITECTURES=arm64", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MIN_IOS}", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_FLAGS=-mcpu=generic", f"-DCMAKE_INSTALL_PREFIX={prefix}"] + extra,
         ["ninja", "-C", build, "install"],
     ):
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -106,7 +106,8 @@ def main():
     stage = os.path.join(work, "stage", sdk_dir)
     shutil.rmtree(stage, ignore_errors=True)
     cmake(sdl_src, os.path.join(work, "sdl-build", sdk_dir), os.path.join(stage, "sdl3"), sdk,
-          ["-DSDL_SHARED=OFF", "-DSDL_STATIC=ON", "-DSDL_TESTS=OFF", "-DSDL_TEST_LIBRARY=OFF", "-DSDL_INSTALL_TESTS=OFF", "-DSDL_EXAMPLES=OFF", "-DSDL_CAMERA=OFF"])
+          ["-DSDL_SHARED=OFF", "-DSDL_STATIC=ON", "-DSDL_TESTS=OFF", "-DSDL_TEST_LIBRARY=OFF", "-DSDL_INSTALL_TESTS=OFF", "-DSDL_EXAMPLES=OFF", "-DSDL_CAMERA=OFF",
+           "-DHAVE_DLOPEN_IN_LIBC=OFF", "-DHAVE_DLOPEN_IN_LIBDL=OFF", "-DHAVE_PTHREAD_SETNAME_NP=OFF"])
     cmake(opus_src, os.path.join(work, "opus-build", sdk_dir), os.path.join(stage, "opus"), sdk,
           ["-DBUILD_SHARED_LIBS=OFF", "-DOPUS_BUILD_PROGRAMS=OFF", "-DOPUS_BUILD_TESTING=OFF"])
     sdl_out = os.path.join(args.cache, "sdk", "sdl3", sdk_dir)

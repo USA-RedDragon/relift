@@ -27,8 +27,8 @@ static void *loaded_one(const char *name) { return (void *)GetModuleHandleA(name
 static void *sym_one(void *lib, const char *name) { return (void *)(uintptr_t)GetProcAddress((HMODULE)lib, name); }
 
 static const char *const vulkan_names[] = { "vulkan-1.dll", NULL };
-#elif defined(__wasi__)
-/* WebAssembly has no dynamic loader: no host library can be opened, so every probe for one answers "not here". */
+#elif defined(__wasi__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+/** @brief WebAssembly has no dynamic loader and iOS links its libraries statically, so every probe returns nothing. */
 static void *open_one(const char *name)
 {
     (void)name;
