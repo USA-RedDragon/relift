@@ -234,7 +234,7 @@ impl Effect {
             };
             e.read.extend(row.read.into_iter().filter_map(word));
             e.write.extend(row.write.into_iter().filter_map(word));
-            if i.encoding().name == "ENC_MIMG" {
+            if i.encoding().name.contains("MIMG") {
                 e.issue = Issue::Vm;
             }
             return Ok(e);

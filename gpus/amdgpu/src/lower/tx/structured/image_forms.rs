@@ -41,8 +41,8 @@ pub(super) fn samplerless(name: &str) -> bool {
     matches!(name, "IMAGE_LOAD" | "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO")
 }
 
-pub(super) struct Form {
-    pub(super) regs: Vec<u32>,
+pub(in crate::lower::tx) struct Form {
+    pub(in crate::lower::tx) regs: Vec<u32>,
     dim: u32,
     lod: Lod,
     offset: bool,
@@ -96,7 +96,7 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     decode_form(i, false)
 }
 
-fn decode_form(i: &Inst, allow_line_fetch: bool) -> Res<Form> {
+pub(in crate::lower::tx) fn decode_form(i: &Inst, allow_line_fetch: bool) -> Res<Form> {
     let [w, z, ..] = i.raw;
     let refuse = |why: &str| stop(&format!("{} {why}", i.name()));
     let fetch = samplerless(i.name());
@@ -236,7 +236,7 @@ pub(super) fn bind(t: &mut Tx, sampled: u32) -> u32 {
 }
 
 impl Form {
-    pub(super) fn types(&self, t: &mut Tx, float: u32) -> (u32, u32) {
+    pub(in crate::lower::tx) fn types(&self, t: &mut Tx, float: u32) -> (u32, u32) {
         let view = views::SHAPES[self.dim as usize];
         if self.dim == 0 {
             relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[43]);
@@ -376,6 +376,17 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
     }
     let float = t.m.t_f32();
     let lane = t.cu(0);
+    emit_lane(t, i, previous, &form, float, lane)
+}
+
+pub(in crate::lower::tx) fn emit_lane(
+    t: &mut Tx,
+    i: &Inst,
+    previous: Option<&Inst>,
+    form: &Form,
+    float: u32,
+    lane: u32,
+) -> Res<()> {
     let (image, resource) = form.resource(t, float);
     if samplerless(i.name()) {
         return form.fetch(t, i, previous, image, resource, lane);

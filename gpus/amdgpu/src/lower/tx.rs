@@ -132,6 +132,7 @@ pub(super) struct Tx {
     plane_image: u32,
     shadow_words: u32,
     sampler_var: Option<u32>,
+    image_table: fast_images::Table,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
     lds_marks: Option<[u32; 3]>,
@@ -300,6 +301,7 @@ impl Tx {
             plane_image: 0,
             shadow_words: 128,
             sampler_var: None,
+            image_table: fast_images::Table::default(),
             waves: None,
             lds: None,
             lds_marks: None,
@@ -1538,6 +1540,13 @@ impl Tx {
                 }
                 self.sample_single_level(i)
             }
+            enc if enc.contains("MIMG")
+                && self.wave_forms
+                && self.access.is_some()
+                && i.name() != "IMAGE_GET_RESINFO" =>
+            {
+                fast_images::observe(self, i)
+            }
             "ENC_MIMG" | "MIMG_NSA1" if self.combined_sampler => self.sample_single_level(i),
             "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => self.mimg(i),
             _ => unsupported(i, &format!("encoding {enc}")),
@@ -2186,6 +2195,7 @@ mod fast_buffer;
 mod fast_commit;
 pub(super) mod fast_emit;
 mod fast_entry;
+pub(super) mod fast_images;
 mod fast_lds;
 mod fast_links;
 mod fast_ranges;

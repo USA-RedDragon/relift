@@ -37,6 +37,8 @@ pub(super) struct Hooks {
     pub(super) commit: Option<Step>,
     pub(super) linked: Option<Leader>,
     pub(super) ranges: Option<u32>,
+    pub(super) images: u32,
+    pub(super) image_capacity: u32,
 }
 
 pub(super) struct Plan {
@@ -195,7 +197,9 @@ impl Plan {
             }
             Some(_) => return Err(stop("range capacity")),
         };
-        let words = 48 + stride * self.waves + trailer;
+        let records = 48 + stride * self.waves;
+        let capacity = self.hooks.image_capacity;
+        let words = records + super::fast_images::words(self.hooks.images, capacity)? + trailer;
         let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[t.buf, 0]);
         let wrong = t.testk(op::I_NOT_EQUAL, len, words);
         wave.fail(t, wrong, HEADER);
@@ -212,6 +216,9 @@ impl Plan {
                 0xc0,
                 self.rows.len() as u32,
             ];
+            if self.hooks.images != 0 {
+                super::fast_images::init(t, wave, records, self.hooks.images, capacity);
+            }
             for (k, expected) in header.into_iter().enumerate() {
                 let value = t.load_word(42 + k as u32);
                 let bad = t.testk(op::I_NOT_EQUAL, value, expected);

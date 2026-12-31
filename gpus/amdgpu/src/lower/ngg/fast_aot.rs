@@ -369,6 +369,7 @@ impl<'a> Contract<'a> {
 pub(super) fn observed_form(i: &Inst) -> bool {
     match i.name() {
         "IMAGE_GET_RESINFO" => i.encoding().name == "ENC_MIMG",
+        _ if crate::lower::tx::fast_images::candidate(i) => true,
         "S_ANDN2_B64" => true,
         "V_RCP_F32" | "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2"
         | "V_CVT_F32_UBYTE3" | "V_MAX_F32" | "V_MIN_F32" | "V_MAD_F32" | "V_CMP_NEQ_F32" => {
@@ -391,6 +392,9 @@ pub(super) fn observe_form(i: &Inst) -> Option<RegisterAccess> {
 fn effect(i: &Inst) -> Result<(), &'static str> {
     let name = i.name();
     let enc = i.encoding().name;
+    if crate::lower::tx::fast_images::candidate(i) {
+        crate::lower::tx::fast_images::check(i)?;
+    }
     if enc.contains("MIMG") && !observed_form(i) {
         return Err("FAST image");
     }

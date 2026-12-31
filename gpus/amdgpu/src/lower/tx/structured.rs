@@ -13,7 +13,7 @@ mod exports;
 mod facts;
 mod frozen;
 mod half;
-mod image_forms;
+pub(super) mod image_forms;
 pub use image_forms::fast;
 mod image_regions;
 mod images;

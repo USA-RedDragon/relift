@@ -38,6 +38,17 @@ pub struct Conditional<'a> {
     pub publication_words: u32,
     /// None selects entry v1. Some(capacity) selects v2 with that exact trailer.
     pub ranges: Option<u32>,
+    /// Bit per checked view class. Zero leaves the old entry unchanged.
+    /// Otherwise insert version 1, this bitmap, and K 12-word records
+    /// per set bit after the last wave, before any ranges. Each record is
+    /// eight T# words and four sampler words (zero for LOAD). Set 1 binding
+    /// 3+4*class+slot must be a corresponding compute-visible combined view;
+    /// unused slots are all zero with legal inert views. Class 0/1: DIM 0/1
+    /// LOAD, identity single-level RGBA8. Host retains immutable records,
+    /// authorized backing, layout, residency and exact views through completion.
+    pub images: u32,
+    /// K for each present class, or zero if there are none.
+    pub image_capacity: u32,
     pub compute: Vec<u32>,
     pub reader: Vec<u32>,
 }
@@ -189,6 +200,28 @@ pub fn emit_keyed<'a>(
     pixel: Option<Pixel<'_>>,
     ranges: Option<u32>,
 ) -> Result<Conditional<'a>, String> {
+    emit_with_images(
+        contract,
+        waves,
+        users,
+        math_bank,
+        pixel,
+        ranges,
+        super::fast_images::MAX,
+    )
+}
+
+/// Select the image capacity separately from immutable linear ranges.
+/// The host must choose enough slots for every live key or refuse.
+pub fn emit_with_images<'a>(
+    contract: &'a Contract<'_>,
+    waves: u32,
+    users: &[u8],
+    math_bank: bool,
+    pixel: Option<Pixel<'_>>,
+    ranges: Option<u32>,
+    capacity: u32,
+) -> Result<Conditional<'a>, String> {
     let open = contract.open();
     let pos1 = open.exports.iter().any(|e| e.target == 13);
     let params = open.exports.iter().filter(|e| e.target >= 32).count() as u32;
@@ -239,6 +272,8 @@ pub fn emit_keyed<'a>(
             mask
         })
         .collect();
+    let images = super::fast_images::key(&code);
+    let image_capacity = if images == 0 { 0 } else { capacity };
     let hooks = Hooks {
         scalar_reads: Some(scalar_reads),
         init: Some(if math_bank {
@@ -252,6 +287,8 @@ pub fn emit_keyed<'a>(
         commit: links.is_none().then_some(fast_commit::commit),
         linked: links.as_ref().map(Links::leader),
         ranges,
+        images,
+        image_capacity,
         ..Hooks::default()
     };
     let compute = fast_entry::lower(&code, waves, &entry_users, &key.rows, hooks)
@@ -270,6 +307,8 @@ pub fn emit_keyed<'a>(
         link_key: links.as_ref().map(Links::key),
         publication_words: links.as_ref().map_or(901, Links::words),
         ranges,
+        images,
+        image_capacity,
         compute,
         reader,
     })
@@ -357,6 +396,7 @@ fn issue(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
     match (i.name(), i.encoding().name) {
         ("S_WAITCNT", _) => Ok(()),
         ("EXP" | "S_SENDMSG", _) => slots(t, wave, i),
+        ("IMAGE_LOAD", _) => super::fast_images::emit(t, wave, i),
         ("IMAGE_GET_RESINFO", "ENC_MIMG") => {
             let ok = wave.ok(t);
             t.when(ok, |t| t.wave_resinfo(i, Some(wave.fault)))
