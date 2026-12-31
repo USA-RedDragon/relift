@@ -242,6 +242,9 @@ impl State {
 /// Masked vector writes are limited to the lane-local family. In particular
 /// an accessor trace cannot distinguish DPP, write-lane or a relative bank.
 fn destination(i: &Inst) -> Result<u8, &'static str> {
+    if crate::lower::valu::wave_half::handles(i) {
+        return crate::lower::valu::wave_half::written_bytes(i).ok_or("effect");
+    }
     let name = i.name();
     let enc = i.encoding().name;
     let local = match enc {

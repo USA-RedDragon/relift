@@ -34,6 +34,18 @@ impl RegisterAccess {
 }
 
 impl Tx {
+    /// The conditional observer discards the module. Never substitute its
+    /// private variable for the executable wave's sticky failure channel.
+    pub(super) fn observe_half_stop(&mut self, i: &Inst) {
+        use crate::lower::valu::wave_half::{MixStop, nan_select};
+        if let Some(select) = nan_select(i) {
+            self.mix_stop = Some(MixStop {
+                fault: self.var(0),
+                select,
+            });
+        }
+    }
+
     pub(super) fn observe(&mut self, reg: Register, write: bool) {
         if let Some(row) = &mut self.access {
             row.record(reg, write);

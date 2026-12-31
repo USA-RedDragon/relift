@@ -55,6 +55,35 @@ pub(in crate::lower) fn handles(i: &Inst) -> bool {
     form(i).is_some()
 }
 
+pub(in crate::lower) fn nan_select(i: &Inst) -> Option<u32> {
+    match form(i)? {
+        Form::Mix(select @ (4 | 5)) if i.field("CLAMP") == Some(0) => Some(select),
+        _ => None,
+    }
+}
+
+/// Full or partial writes for the accepted forms. The observer separately
+/// checks emission; an unknown sibling cannot be made defined by this mask.
+pub(in crate::lower) fn written_bytes(i: &Inst) -> Option<u8> {
+    match form(i)? {
+        Form::Expand | Form::Pack | Form::Mix(6) => Some(15),
+        Form::Mix(4) => Some(3),
+        Form::Mix(5) => Some(12),
+        Form::Narrow if i.encoding().name == "VOP1_VOP_SDWA" => {
+            match (i.field("DST_SEL"), i.field("DST_UNUSED")) {
+                (Some(4), Some(2)) => Some(3),
+                (Some(5), Some(2)) => Some(12),
+                _ => None,
+            }
+        }
+        Form::Narrow if half::convert::accepts(i) => {
+            Some(if i.field("OP_SEL")? & 8 == 0 { 3 } else { 12 })
+        }
+        Form::Max if half::accepts(i) => Some(3),
+        _ => None,
+    }
+}
+
 impl Tx {
     pub(in crate::lower) fn wave_half(&mut self, i: &Inst) -> Option<Res<()>> {
         let kind = form(i)?;

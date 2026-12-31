@@ -377,7 +377,11 @@ impl Effect {
         let compare = name.starts_with("V_CMP");
         let carry = name == "V_ADD_CO_CI_U32";
         let mask = carry || name == "V_CNDMASK_B32";
-        if enc.contains("DPP") || enc.contains("VOP3P") || carry && sdwa && i.field("SD") != Some(0)
+        let half = crate::lower::valu::wave_half::handles(i);
+        let partial = half && crate::lower::valu::wave_half::written_bytes(i).ok_or(UNKNOWN)? != 15;
+        if enc.contains("DPP")
+            || enc.contains("VOP3P") && !half
+            || carry && sdwa && i.field("SD") != Some(0)
         {
             return Err(UNKNOWN);
         }
@@ -393,7 +397,7 @@ impl Effect {
             | "V_MUL_LO_U32"
             | "V_RCP_IFLAG_F32" => {}
             _ if crate::lower::valu::wave_math::table_requirement(i).is_some() => {}
-            _ if mask || ngg::integer(name) || ngg::float(name) => {}
+            _ if half || mask || ngg::integer(name) || ngg::float(name) => {}
             _ if compare && matches!(name.rsplit('_').next(), Some("U32" | "I32" | "F32")) => {}
             _ => return Err(UNKNOWN),
         }
@@ -439,7 +443,7 @@ impl Effect {
             if name == "V_READFIRSTLANE_B32" {
                 self.write.push(S(d));
             } else {
-                if name == "V_MAC_F32" || sdwa && i.field("DST_UNUSED") == Some(2) {
+                if partial || name == "V_MAC_F32" || sdwa && i.field("DST_UNUSED") == Some(2) {
                     self.read.push(V(d));
                 }
                 self.write.push(V(d));

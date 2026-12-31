@@ -572,3 +572,46 @@ fn measured_depth_transaction() {
     let module = emit(&c, 1, &USERS, true).unwrap();
     Case::default().check("measured", &module);
 }
+
+#[test]
+fn half_observer_has_no_publication_authority() {
+    let src = 258 | 259 << 9 | 260 << 18;
+    for (op, flags, required) in [
+        (33, 0, true),
+        (34, 0, true),
+        (33, 0x8000, false),
+        (32, 0, false),
+    ] {
+        let mix = 0xcc00_0004 | op << 16 | flags;
+        let words = [
+            ONE, 0xd8340000, 0x00000504, LG0, BARRIER, 0xd8d80000, 0x06000004, LG0, mix, src,
+            0x887c1110, ALLOC, PRIM, 7, POS, 0x03020100, END,
+        ];
+        let c = contract(&words);
+        assert_eq!(c.open().runtime_nan_stop_required, required);
+        assert!(!c.open().math_table_required);
+        let accesses = analyze(c.graph(), 9).unwrap();
+        assert!(
+            accesses
+                .iter()
+                .any(|a| a.word == 8 && a.register == Vector(4))
+        );
+        prove(c.graph()).unwrap();
+    }
+    for [op, src] in [
+        [0xcc21_0004, 258 | 259 << 9 | 128 << 18],
+        [0xcc22_0004, 258 | 259 << 9 | 128 << 18],
+        [0x7e08_14f9, 0x00061402],
+    ] {
+        let words = [ONE, op, src, END];
+        let uses = analyze(&graph(&words), 9).unwrap();
+        assert!(
+            uses.iter()
+                .any(|a| a.word == 1 && a.register == Vector(4) && a.verdict == Verdict::Entry(1))
+        );
+        assert_eq!(
+            prove(&graph(&[TYPED, DATA, op, src, VM0, END])),
+            Err("vmRead")
+        );
+    }
+}

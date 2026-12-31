@@ -191,9 +191,7 @@ pub(super) fn layout(code: &[Inst], waves: u32) -> Res<Option<fast_slots::Layout
 fn init<const BANK: bool>(t: &mut Tx, wave: Wave) -> Res<()> {
     t.dx10_clamp = Some(Contract::DX10_CLAMP);
     t.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
-    if BANK {
-        t.wave_math = Some(true);
-    }
+    t.wave_math = Some(BANK);
     fast_lds::init(t, wave)
 }
 

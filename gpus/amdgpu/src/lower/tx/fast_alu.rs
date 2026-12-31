@@ -37,10 +37,19 @@ fn arithmetic(i: &Inst) -> Res<()> {
     Ok(())
 }
 
+enum Payload {
+    Full(u32),
+    Half(u32),
+}
+
 /// Arithmetic NaN payloads are not defined by ordinary float lowering. Test
-/// only active full-word results, not masks, integer data or exact bit paths.
-fn payload_dst(i: &Inst) -> Res<Option<u32>> {
+/// active results, not masks, integer data or exact bit paths. For MIXLO/HI
+/// the emitter checks only the new half before the sibling merge.
+fn payload_dst(i: &Inst) -> Res<Option<Payload>> {
     let name = i.name();
+    if let Some(select) = crate::lower::valu::wave_half::nan_select(i) {
+        return Ok(Some(Payload::Half(select)));
+    }
     if !i
         .op()
         .operands
@@ -72,7 +81,7 @@ fn payload_dst(i: &Inst) -> Res<Option<u32>> {
         return unsupported(i, "FAST partial NaN payload");
     }
     match i.field("VDST") {
-        Some(d) => Ok(Some(d)),
+        Some(d) => Ok(Some(Payload::Full(d))),
         None => unsupported(i, "FAST unknown NaN payload destination"),
     }
 }
@@ -95,14 +104,24 @@ pub(super) fn emit(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
     }
     let ok = wave.ok(t);
     t.when(ok, |t| {
+        let payload = payload_dst(i)?;
+        if let Some(Payload::Half(select)) = payload {
+            t.mix_stop = Some(crate::lower::valu::wave_half::MixStop {
+                fault: wave.fault,
+                select,
+            });
+        }
         t.inst(i)?;
+        if t.mix_stop.is_some() {
+            return unsupported(i, "FAST half guard not consumed");
+        }
         if t.tables.contains_key("ps5-math") {
             return unsupported(
                 i,
                 "FAST requires graphics math ABI 3, not the compute table",
             );
         }
-        if let Some(dst) = payload_dst(i)? {
+        if let Some(Payload::Full(dst)) = payload {
             let exec = t.sreg(EXEC_LO);
             t.lanes(exec, |t, lane| {
                 let value = t.vreg(dst, lane);
@@ -148,6 +167,7 @@ impl Options {
                 if t.waves != Some(wave.waves) {
                     return Err(LowerError::Unsupported(MODE.into()));
                 }
+                t.wave_math = Some(false);
                 t.dx10_clamp = Some(true);
                 t.compute_sdwa_dx10_clamp = Some(true);
                 Ok(())

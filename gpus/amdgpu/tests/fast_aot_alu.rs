@@ -258,3 +258,27 @@ fn sticky_fault_precedes_register_writes() {
         check(name, &code, &abi, &want);
     }
 }
+
+#[test]
+fn mix_nan_checks_only_the_active_written_half() {
+    for (op, shift) in [(33, 0), (34, 16)] {
+        let words = [0xcc00_0000 | op << 16, 259 | 242 << 9 | 128 << 18 | 4 << 29];
+        let code = options().fast_alu_audit(&words, 1).unwrap();
+        let (mut abi, mut want) = fixture(1, 23);
+        let dst = 48 + 32 + 2;
+        abi[dst..dst + 64].fill(0x7e017e02);
+        want[32..96].fill(0x7e017e02);
+        for (lane, half) in ACTIVE.into_iter().zip([0x3c00, 0x8000, 0, 0x4000]) {
+            want[32 + lane] = (0x7e017e02 & !(0xffff << shift)) | half << shift;
+        }
+        check(&format!("mix-{op}"), &code, &abi, &want);
+        want[0] = 1 << 11;
+        want[2] = 0;
+        want[16..].fill(0);
+        for lane in [2, 63] {
+            let mut nan = abi.clone();
+            nan[dst + 3 * 66 + lane] = 0x7f800001;
+            check(&format!("mix-{op}-nan-{lane}"), &code, &nan, &want);
+        }
+    }
+}

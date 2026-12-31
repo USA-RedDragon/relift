@@ -49,6 +49,7 @@ pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAcces
         let mut opt = Options::compute_wave(users, [waves * 64, 1, 1], 0, 0);
         opt.wave64 = true;
         opt.ieee = false;
+        opt.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
         opt.float_mode = 0xc0;
         opt.workgroup.as_mut().expect("compute wave").lds_blocks = 1;
         conditional(&probe, &opt).map_err(|error| format!("FAST wave{waves} {error}"))
@@ -252,6 +253,8 @@ pub enum Obligation {
 pub struct Open {
     /// Set 1 binding 2, immutable graphics math ABI 3. Not evidence of supply.
     pub math_table_required: bool,
+    /// Run-time NaN stop required; the observer does not discharge this.
+    pub runtime_nan_stop_required: bool,
     pub entry: BTreeSet<Register>,
     pub request: usize,
     pub exports: Vec<Export>,
@@ -283,6 +286,11 @@ impl<'a> Contract<'a> {
         let rows = access(&graph, controls.users())?;
         let (request, exports) = slots(&graph, controls)?;
         let (limits, entry) = requirements(&graph, &rows, controls)?;
+        let runtime_nan_stop_required = graph
+            .graph()
+            .nodes
+            .iter()
+            .any(|node| crate::lower::valu::wave_half::nan_select(&node.inst).is_some());
         let math_table_required = graph
             .graph()
             .nodes
@@ -296,6 +304,7 @@ impl<'a> Contract<'a> {
             barrier,
             open: Open {
                 math_table_required,
+                runtime_nan_stop_required,
                 entry,
                 request,
                 exports,

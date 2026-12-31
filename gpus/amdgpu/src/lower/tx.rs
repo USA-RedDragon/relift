@@ -3019,7 +3019,9 @@ fn translate_observed(
             if !matches!(i.name(), "S_BRANCH" | "S_ENDPGM" | "S_TRAP") {
                 todo.push(k + 1);
             }
-            if matches!(variant, Variant::WaveMath(_)) && super::valu::wave_half::handles(i) {
+            if matches!(variant, Variant::WaveMath(_) | Variant::FastEntry(_))
+                && super::valu::wave_half::handles(i)
+            {
                 continue;
             }
             if i.name() == "S_CODE_END"
@@ -3484,6 +3486,9 @@ fn translate_observed(
             }
             if rows.is_some() {
                 t.access = Some(RegisterAccess::default());
+                if t.wave_math.is_some() {
+                    t.observe_half_stop(i);
+                }
             }
             end = match name {
                 "S_ENDPGM" => End::Stop,
