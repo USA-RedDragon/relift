@@ -1929,11 +1929,7 @@ impl Tx {
             && !modified_sdwa
             && (unused == 3
                 || (get("OMOD") != 0 && !half_scale && !sdwa_double)
-                || (get("CLAMP") != 0
-                    && !saturating_add
-                    && !sdwa_clamp
-                    && !pixel_sdwa
-                    && !wave_extrema))
+                || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp && !pixel_sdwa))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }

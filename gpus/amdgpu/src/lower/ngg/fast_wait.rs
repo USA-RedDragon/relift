@@ -457,7 +457,7 @@ impl Effect {
             if name == "V_READFIRSTLANE_B32" {
                 self.write.push(S(d));
             } else {
-                if partial || name == "V_MAC_F32" || sdwa && i.field("DST_UNUSED") == Some(2) {
+                if name == "V_MAC_F32" || sdwa && i.field("DST_UNUSED") == Some(2) {
                     self.read.push(V(d));
                 }
                 self.write.push(V(d));
