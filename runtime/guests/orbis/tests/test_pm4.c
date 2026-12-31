@@ -1241,6 +1241,7 @@ static void triangle_mip_pixels(bool lifted)
     rl_orbis_pm4_free(p);
 }
 
+#include "test_ps_desc_image.h"
 #include "inline_surface_test.inc"
 #include "vsharp_sampler_test.inc"
 #include "indexed_bc1_test.inc"

@@ -1,6 +1,4 @@
-#include "ps_desc.h"
-
-#include <string.h>
+#include "ps_desc_image.h"
 
 static bool copy_slice(const rl_ps_refill *r, rl_ps_desc_slice src, unsigned n, uint32_t *out)
 {
@@ -25,6 +23,8 @@ static bool copy_slice(const rl_ps_refill *r, rl_ps_desc_slice src, unsigned n, 
 
 static const char *unsupported(rl_ps_desc_op op, const uint32_t *t)
 {
+    if (op != RL_PS_SAMPLE_2D && op != RL_PS_LOAD_2D)
+        return "PS descriptor needs prepared image";
     if (((t[1] >> 20) & 511) != 56)
         return "PS descriptor format";
     if ((t[1] & 0x200fff00u) || (t[2] & 0xf0003000u) != 0x80000000u ||
@@ -41,35 +41,48 @@ static const char *unsupported(rl_ps_desc_op op, const uint32_t *t)
     return NULL;
 }
 
+static bool snapshot(const rl_ps_desc_plan *p, const rl_ps_desc_use *use, uint32_t *words)
+{
+    return copy_slice(p->bytes, use->image, 8, words) &&
+           (rl_ps_desc_load(use->op) || copy_slice(p->bytes, use->sampler, 4, words + 8));
+}
+
 static const char *resolve(const rl_ps_desc_plan *p, const rl_ps_desc_use *use, rl_ps_desc_row *row)
 {
     uint32_t *words = row->record + 6;
-    if (!copy_slice(p->bytes, use->image, 8, words) ||
-        (use->op == RL_PS_SAMPLE_2D && !copy_slice(p->bytes, use->sampler, 4, words + 8)))
+    if (!snapshot(p, use, words))
         return "PS descriptor bytes";
-    row->invalid = unsupported(use->op, words);
     uint64_t epoch = p->bytes->epoch;
+    const rl_ps_desc_pin *match = NULL;
+    bool prepared = false;
+    for (unsigned i = 0; i < p->pin_count; ++i) {
+        const rl_ps_desc_pin *pin = &p->pins[i];
+        prepared |= pin->image != NULL;
+        if (pin->epoch != epoch || pin->attempt != p->attempt || pin->version != p->version ||
+            pin->op != use->op || memcmp(pin->words, words, sizeof pin->words))
+            continue;
+        if (match || !pin->pair.view || !pin->pair.sampler || pin->pair.view == p->inert.view)
+            return "PS descriptor pin";
+        if (pin->image && !rl_ps_desc_prepared(pin))
+            return "PS descriptor stale image";
+        match = pin;
+    }
+    if (!match && prepared)
+        return "PS descriptor pin";
+    if (!match || !match->image)
+        row->invalid = unsupported(use->op, words);
     if (!row->invalid) {
-        const rl_ps_desc_pin *match = NULL;
-        for (unsigned i = 0; i < p->pin_count; ++i) {
-            const rl_ps_desc_pin *pin = &p->pins[i];
-            if (pin->epoch != epoch || pin->attempt != p->attempt || pin->version != p->version ||
-                pin->op != use->op || memcmp(pin->words, words, sizeof pin->words))
-                continue;
-            if (match || !pin->pair.view || !pin->pair.sampler || pin->pair.view == p->inert.view)
-                return "PS descriptor pin";
-            match = pin;
-        }
         if (!match)
             return "PS descriptor pin";
         row->pair = match->pair;
+        row->image = match->image;
     }
     rl_ps_desc_write(row->record, row->invalid ? RL_PS_DESC_INVALID : RL_PS_DESC_READY,
                      epoch, p->attempt, use->node, p->version);
     return NULL;
 }
 
-static const char *build(const rl_ps_desc_plan *p, rl_ps_desc_table *out)
+static const char *demands(const rl_ps_desc_plan *p, unsigned *slots)
 {
     if (!p || !p->bytes || !p->uses || (!p->requests && p->request_count) || (!p->pins && p->pin_count))
         return "PS descriptor inputs";
@@ -86,11 +99,10 @@ static const char *build(const rl_ps_desc_plan *p, rl_ps_desc_table *out)
     for (unsigned i = 0; i < p->use_count; ++i) {
         const rl_ps_desc_use *use = &p->uses[i];
         if ((i && use->node <= p->uses[i - 1].node) || use->binding != 3 + i + (i >= 4) ||
-            (use->op != RL_PS_SAMPLE_2D && use->op != RL_PS_LOAD_2D))
+            !rl_ps_desc_valid_op(use->op))
             return "PS descriptor metadata";
-        out->rows[i].binding = use->binding;
-        out->rows[i].pair = p->inert;
     }
+    bool seen[RL_PS_DESC_LIMIT] = { false };
     for (unsigned i = 0; i < p->request_count; ++i) {
         const rl_ps_request *q = &p->requests[i];
         if (q->claimed != 1 || q->kind != RL_PS_NEED_DESCRIPTOR || q->root || q->version ||
@@ -105,9 +117,40 @@ static const char *build(const rl_ps_desc_plan *p, rl_ps_desc_table *out)
             ++slot;
         if (slot == p->use_count)
             return "PS descriptor node";
-        if (out->rows[slot].record[0])
+        if (seen[slot])
             return "PS descriptor duplicate";
-        const char *stop = resolve(p, &p->uses[slot], &out->rows[slot]);
+        seen[slot] = true;
+        slots[i] = slot;
+    }
+    return NULL;
+}
+
+const char *rl_ps_desc_source(const rl_ps_desc_plan *p, unsigned request, rl_ps_desc_pin *source)
+{
+    unsigned slots[RL_PS_REPEATS];
+    const char *stop = demands(p, slots);
+    if (stop)
+        return stop;
+    if (!source || request >= p->request_count)
+        return "PS descriptor demand";
+    const rl_ps_desc_use *use = &p->uses[slots[request]];
+    *source = (rl_ps_desc_pin){ .epoch = p->bytes->epoch, .attempt = p->attempt, .version = p->version, .op = use->op };
+    return snapshot(p, use, source->words) ? NULL : "PS descriptor bytes";
+}
+
+static const char *build(const rl_ps_desc_plan *p, rl_ps_desc_table *out)
+{
+    unsigned slots[RL_PS_REPEATS];
+    const char *stop = demands(p, slots);
+    if (stop)
+        return stop;
+    for (unsigned i = 0; i < p->use_count; ++i) {
+        out->rows[i].binding = p->uses[i].binding;
+        out->rows[i].pair = p->inert;
+    }
+    for (unsigned i = 0; i < p->request_count; ++i) {
+        unsigned slot = slots[i];
+        stop = resolve(p, &p->uses[slot], &out->rows[slot]);
         if (stop)
             return stop;
     }

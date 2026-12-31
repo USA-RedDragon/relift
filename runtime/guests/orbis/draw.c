@@ -4,6 +4,7 @@
  * memory pointer survives a completed submission.
  */
 #include "draw.h"
+#include "ps_desc_image.h"
 #include "pixel_vm.h"
 #include "color_format.h"
 #include "pm4_shadow.h"
@@ -3409,6 +3410,32 @@ static bool ordered_sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
     return true;
 }
 
+static inline bool multi_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                               uint32_t *t, rl_orbis_texture *sample)
+{
+    uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
+    uint32_t h = 1 + ((t[2] >> 14) & 16383);
+    if ((t[1] & 0x200FFF00u) || (t[2] & 0x70003000u) || t[4] || (t[5] & ~0x700000u) || t[6] || t[7])
+        return rl_orbis_pm4_fail(p, k, "unsupported multi-image texture level, pitch, reserved or compression controls");
+    const uint32_t format = (t[1] >> 20) & 511u;
+    if (sample->volume) {
+        if (format != 56 || t[3] != ((10u << 28) | (5u << 20) | 0xFACu) || w != 1 || h != 1)
+            return rl_orbis_pm4_fail(p, k, "unsupported multi-image 3D texture; requires one RGBA8 tile-5 texel");
+        t[3] &= ~(31u << 20);
+    /** @brief Mesa MIT d31140da gfx10addrlib.cpp:5075–5077 aligns
+     * LINEAR pitch to 256 / elementBytes; sampled_image uses one byte for R8. */
+    } else if (format != 1 || t[3] != ((9u << 28) | 0x204u)) {
+        return rl_orbis_pm4_fail(p, k, "unsupported multi-image 2D texture; requires linear R8 and DST_SEL 0x204");
+    }
+    t[2] |= 1u << 31;
+    sampled_image(p, k, t, d, sample, true, false);
+    if (p->error[0])
+        return false;
+    if (sample->volume)
+        sample->image.pitch = 4;
+    return true;
+}
+
 /** @brief Version three keeps loaded words in instruction order. Raw SGPR
  * state is tracked separately for the waited scalar roots and comparisons. */
 static bool multi_sample(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -3470,26 +3497,8 @@ static bool multi_sample(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl
         uint32_t t[36] = { 0 };
         memcpy(t, flat + base, 32);
         memcpy(t + 8, record->samples[i].inline_sampler, 16);
-        uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
-        uint32_t h = 1 + ((t[2] >> 14) & 16383);
-        if ((t[1] & 0x200FFF00u) || (t[2] & 0x70003000u) || t[4] || (t[5] & ~0x700000u) || t[6] || t[7])
-            return rl_orbis_pm4_fail(p, k, "unsupported multi-image texture level, pitch, reserved or compression controls");
-        const uint32_t format = (t[1] >> 20) & 511u;
-        if (sample->volume) {
-            if (format != 56 || t[3] != ((10u << 28) | (5u << 20) | 0xFACu) || w != 1 || h != 1)
-                return rl_orbis_pm4_fail(p, k, "unsupported multi-image 3D texture; requires one RGBA8 tile-5 texel");
-            t[3] &= ~(31u << 20);
-        /** @brief Mesa MIT d31140da gfx10addrlib.cpp:5075–5077 aligns
-         * LINEAR pitch to 256 / elementBytes; sampled_image uses one byte for R8. */
-        } else if (format != 1 || t[3] != ((9u << 28) | 0x204u)) {
-            return rl_orbis_pm4_fail(p, k, "unsupported multi-image 2D texture; requires linear R8 and DST_SEL 0x204");
-        }
-        t[2] |= 1u << 31;
-        sampled_image(p, k, t, d, sample, true, false);
-        if (p->error[0])
+        if (!multi_image(p, k, d, t, sample))
             return false;
-        if (sample->volume)
-            sample->image.pitch = 4;
     }
     return volumes == 1 || rl_orbis_pm4_fail(p, k, "multi-image draw requires three 2D textures and one 3D texture");
 }
@@ -3768,6 +3777,101 @@ static bool read_cube_faces(const rl_orbis_pm4 *p, const rl_orbis_texture *textu
     return true;
 }
 
+static inline bool line_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const uint32_t *t,
+                              rl_orbis_texture *texture)
+{
+    if ((t[1] & 0x3fffff00u) != (56u << 20) || (t[2] & ~4095u) != 0x80000000u ||
+        t[3] != 0x80000facu || t[4] || (t[5] & ~0x700000u) || t[6] || t[7])
+        return rl_orbis_pm4_fail(p, k, "1D requires linear single-level TYPE 8 RGBA8 identity");
+    if (t[8] != ((1u << 27) | 18) || t[9] || t[10] || t[11])
+        return rl_orbis_pm4_fail(p, k, "1D requires normalized clamp-edge point sampling");
+    texture->line = true;
+    return true;
+}
+
+static bool descriptor_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                             const rl_ps_desc_pin *source, rl_orbis_texture *texture)
+{
+    uint32_t t[36] = { 0 };
+    memcpy(t, source->words, sizeof source->words);
+    rl_ps_desc_op op = source->op;
+    if (t[8] & (1u << 15))
+        return rl_orbis_pm4_fail(p, k, "PS descriptor coordinates require normalized sampling");
+    texture->combined = true;
+    texture->array = op == RL_PS_SAMPLE_ARRAY;
+    texture->volume = op == RL_PS_SAMPLE_3D || op == RL_PS_SAMPLE_VOLUME_TEXEL;
+    texture->depth_compare = op == RL_PS_COMPARE_2D_LZ;
+    if (op == RL_PS_SAMPLE_VOLUME_TEXEL || op == RL_PS_SAMPLE_MULTI_R8)
+        return multi_image(p, k, d, t, texture);
+    if (op == RL_PS_SAMPLE_CUBE)
+        return cube_image(p, k, d, t, texture);
+    if (op == RL_PS_SAMPLE_1D && !line_image(p, k, t, texture))
+        return false;
+    if (op == RL_PS_LOAD_ARRAY)
+        return layered_array(p, k, d, t, texture);
+    if (op == RL_PS_SAMPLE_LAYERED)
+        return layered_color(p, k, d, t, texture);
+    if (op == RL_PS_LOAD_2D) {
+        if (((t[1] >> 20) & 511u) != 56u || (t[3] & 0xfffffu) != 0xfacu || (t[5] & 0xf0u))
+            return rl_orbis_pm4_fail(p, k, "PS descriptor load requires identity single-level RGBA8");
+        t[8] = (1u << 27) | 18;
+    }
+    if (op == RL_PS_QUERY_LOD && ((t[3] & 0xf000u) || ((t[10] >> 26) & 3u) != 2u))
+        return rl_orbis_pm4_fail(p, k, "PS descriptor query requires base zero and linear mip filtering");
+    unsigned base = (t[3] >> 12) & 15, last = (t[3] >> 16) & 15;
+    if (op == RL_PS_SAMPLE_2D_LZ && level_zero_anisotropy(t)) {
+        t[2] |= 1u << 31;
+        sampled_image(p, k, t, d, texture, true, true);
+        return !p->error[0];
+    }
+    if (op == RL_PS_SAMPLE_2D || op == RL_PS_SAMPLE_2D_LOD || op == RL_PS_SAMPLE_2D_LZ) {
+        if (!indexed_image(p, k, d, t, texture))
+            return false;
+    } else {
+        normalize_inline_image(t);
+        if (!ordered_sampled_image(p, k, t, d, texture))
+            return false;
+    }
+    if (last > base && texture->mip_levels != last - base + 1)
+        return rl_orbis_pm4_fail(p, k, "PS descriptor mip chain");
+    if (texture->anisotropy > 1 && op != RL_PS_SAMPLE_2D)
+        return rl_orbis_pm4_fail(p, k, "PS descriptor anisotropy requires implicit sampling");
+    return true;
+}
+
+bool rl_ps_desc_prepare(const rl_ps_desc_plan *plan, unsigned request, rl_orbis_pm4 *p,
+                        const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, rl_ps_desc_image *out)
+{
+    if (!out)
+        return false;
+    *out = (rl_ps_desc_image){ 0 };
+    if (!p || !p->profile || p->error[0])
+        return false;
+    if (!d || p->profile != &rl_orbis_pm4_gfx10 || !p->ordered_memory)
+        return rl_orbis_pm4_fail(p, k, "PS descriptor requires ordered GFX10 targets");
+    rl_ps_desc_image image = { 0 };
+    const char *stop = rl_ps_desc_source(plan, request, &image.source);
+    if (stop)
+        return rl_orbis_pm4_fail(p, k, "%s", stop);
+    rl_orbis_texture *texture = &image.texture;
+    if (!descriptor_image(p, k, d, &image.source, texture) || p->error[0])
+        return false;
+    for (unsigned level = 0; !level || level < texture->mip_levels; ++level) {
+        const rl_orbis_attachment *a = level ? &texture->extra_mips[level - 1] : &texture->image;
+        uint64_t size = (uint64_t)a->pitch * a->storage_rows;
+        if (!a->address || !size || size > SIZE_MAX || !rl_orbis_agc_accessible(a->address, (size_t)size, RL_VM_R))
+            return rl_orbis_pm4_fail(p, k, "PS descriptor backing unreadable at level %u", level);
+        for (unsigned i = 0; i < 8; ++i) {
+            const rl_orbis_color *c = &d->color[i];
+            rl_orbis_attachment meta = { .address = c->dcc_base, .pitch = c->dcc_bytes, .storage_rows = 1 };
+            if (c->dcc_bytes && overlaps(a, &meta))
+                return rl_orbis_pm4_fail(p, k, "PS descriptor overlaps color metadata");
+        }
+    }
+    *out = image;
+    return true;
+}
+
 bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,
                              uint32_t *flat, uint32_t *texture_count)
@@ -3886,14 +3990,8 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         if (query && ((t[3] & 0xF000u) || (t[8] & (1u << 15)) || ((t[10] >> 26) & 3u) != 2u))
             return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");
         texture[i].combined = true;
-        if (projected && !cube) {
-            if ((t[1] & 0x3fffff00u) != (56u << 20) || (t[2] & ~4095u) != 0x80000000u ||
-                t[3] != 0x80000facu || t[4] || (t[5] & ~0x700000u) || t[6] || t[7])
-                return rl_orbis_pm4_fail(p, k, "1D requires linear single-level TYPE 8 RGBA8 identity");
-            if (t[8] != ((1u << 27) | 18) || t[9] || t[10] || t[11])
-                return rl_orbis_pm4_fail(p, k, "1D requires normalized clamp-edge point sampling");
-            texture[i].line = true;
-        }
+        if (projected && !cube && !line_image(p, k, t, &texture[i]))
+            return false;
         if (cube) {
             if (!cube_image(p, k, d, t, &texture[i]))
                 return false;

@@ -6,14 +6,28 @@
 
 enum { RL_PS_DESC_LIMIT = 128 };
 
-typedef enum rl_ps_desc_op { RL_PS_SAMPLE_2D = 1, RL_PS_LOAD_2D } rl_ps_desc_op;
+typedef enum rl_ps_desc_op {
+    RL_PS_SAMPLE_2D = 1, RL_PS_LOAD_2D, RL_PS_SAMPLE_1D, RL_PS_SAMPLE_3D, RL_PS_SAMPLE_ARRAY,
+    RL_PS_SAMPLE_CUBE, RL_PS_COMPARE_2D_LZ, RL_PS_SAMPLE_2D_LZ, RL_PS_SAMPLE_2D_LOD,
+    RL_PS_LOAD_ARRAY, RL_PS_SAMPLE_LAYERED, RL_PS_SAMPLE_VOLUME_TEXEL, RL_PS_SAMPLE_MULTI_R8, RL_PS_QUERY_LOD
+} rl_ps_desc_op;
+
+static inline bool rl_ps_desc_load(rl_ps_desc_op op)
+{
+    return op == RL_PS_LOAD_2D || op == RL_PS_LOAD_ARRAY;
+}
+
+static inline bool rl_ps_desc_valid_op(rl_ps_desc_op op)
+{
+    return op >= RL_PS_SAMPLE_2D && op <= RL_PS_QUERY_LOD;
+}
 
 typedef struct rl_ps_desc_slice {
     uint32_t site, first;
 } rl_ps_desc_slice;
 
-/** @brief Frozen checked module metadata. Only ordinary 2D sample or load;
- * the load has no sampler slice. Do not project other operations onto these. */
+/** @brief Frozen module operation and view. SAMPLE_2D is implicit; LZ is
+ * proven literal zero. Loads have no sampler slice. Never infer from T#. */
 typedef struct rl_ps_desc_use {
     uint32_t node, binding;
     rl_ps_desc_op op;
@@ -33,6 +47,7 @@ typedef struct rl_ps_desc_pin {
     rl_ps_desc_op op;
     uint32_t words[12];
     rl_ps_desc_pair pair;
+    const struct rl_ps_desc_image *image;
 } rl_ps_desc_pin;
 
 typedef struct rl_ps_desc_plan {
@@ -51,6 +66,7 @@ typedef struct rl_ps_desc_row {
     uint32_t binding, record[18];
     rl_ps_desc_pair pair;
     const char *invalid;
+    const struct rl_ps_desc_image *image;
 } rl_ps_desc_row;
 
 typedef struct rl_ps_desc_table {
