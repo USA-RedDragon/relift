@@ -28,8 +28,8 @@ mod smem;
 mod typed;
 mod valu;
 mod vertex_batch;
-mod wave_math;
 mod vmem;
+mod wave_math;
 
 #[test]
 fn float_controls_follow_the_emitted_types() {
