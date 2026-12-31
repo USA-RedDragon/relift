@@ -198,6 +198,14 @@ static uint64_t miss(rl_ctx *c, uint8_t *mem)
     return (uint64_t)missed(h, c, mem);
 }
 
+static bool no_report_bytes(uint64_t addr, void *out, size_t n)
+{
+    (void)addr;
+    (void)out;
+    (void)n;
+    return false;
+}
+
 int sv_cpu_init(sv_cpu *h, sv_machine *m, const rl_unit *const *units, uint32_t unit_count, const sv_code *code,
                 size_t code_count, const rl_rc_table *ram)
 {
@@ -242,6 +250,8 @@ int sv_cpu_init(sv_cpu *h, sv_machine *m, const rl_unit *const *units, uint32_t 
         goto fail;
     h->wake = (rl_event){.fire = wake, .opaque = h};
     rl_mos6502_set_miss(miss);
+    static const rl_report_guest report = {.peek = no_report_bytes};
+    rl_report_set_guest(&report);
     rl_dispatch_view(h->ctx);
     return 0;
 fail:
@@ -285,6 +295,7 @@ void sv_cpu_changed(sv_cpu *h)
 
 void sv_cpu_free(sv_cpu *h)
 {
+    rl_report_set_guest(NULL);
     rl_mos6502_set_miss(NULL);
     if (h->sched)
         rl_sched_destroy(h->sched);

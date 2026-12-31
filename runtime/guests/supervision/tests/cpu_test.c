@@ -215,6 +215,27 @@ TEST(sv_cpu_lcd_dma_defers_irq_and_nmi_with_display_on)
     sv_cpu_free(&h);
 }
 
+static bool read_machine(uint64_t addr, void *out, size_t n)
+{
+    if (addr >= sizeof mem || n > sizeof mem - addr)
+        return false;
+    memcpy(out, mem + addr, n);
+    return true;
+}
+
+TEST(sv_stop_report_never_reads_cartridge_bytes)
+{
+    static const rl_report_guest prior = {.peek = read_machine};
+    rl_report_set_guest(&prior);
+    uint8_t byte;
+    CHECK(rl_report_peek(0x8123, &byte, 1));
+    boot();
+    CHECK(!rl_report_peek(0x8123, &byte, 1));
+    CHECK(!rl_report_peek(0xC123, &byte, 1));
+    sv_cpu_free(&h);
+    rl_report_set_guest(NULL);
+}
+
 TEST(sv_cpu_dispatch_follows_the_bank)
 {
     boot();
