@@ -38,6 +38,7 @@ pub(super) struct Hooks {
     pub(super) inspect: Option<Inspect>,
     pub(super) commit: Option<Step>,
     pub(super) linked: Option<Leader>,
+    pub(super) scratch_words: u32,
     pub(super) ranges: Option<u32>,
     pub(super) images: u32,
     pub(super) image_capacity: u32,
@@ -266,7 +267,8 @@ impl Plan {
         let wrong = t.testk(op::I_NOT_EQUAL, len, words);
         wave.fail(t, wrong, HEADER);
         let cap = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[wave.scratch, 0]);
-        let short = t.testk(op::U_LESS_THAN, cap, SCRATCH_WORDS);
+        let required = self.hooks.scratch_words.max(SCRATCH_WORDS);
+        let short = t.testk(op::U_LESS_THAN, cap, required);
         wave.fail(t, short, SCRATCH);
         let ok = wave.ok(t);
         t.when(ok, |t| {

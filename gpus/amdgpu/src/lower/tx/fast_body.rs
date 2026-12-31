@@ -15,8 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Code plus unresolved requirements, not a pipeline. Match the original
 /// words, controls, all `open` predicates and the exact entry key. Reserve
-/// disjoint bindings: immutable records and authorised window, 901-word
-/// publication and cleared 7696-word scratch. Dispatch exactly one group.
+/// disjoint bindings: immutable records and authorised window, publication_words
+/// and cleared scratch_words. Dispatch exactly one group. Require reader_for_device
+/// before creating the pipeline; match link_key and link_extension together.
 /// Check worker faults (including arithmetic NaN bit 11), group word 10
 /// and success word 11 before synchronizing and consuming the reader.
 #[derive(Debug)]
@@ -38,6 +39,8 @@ pub struct Conditional<'a> {
     pub rows: Vec<(u8, u64)>,
     pub math_bank: bool,
     pub link_key: Option<[u32; 9]>,
+    pub link_extension: Option<[u32; 4]>,
+    pub scratch_words: u32,
     pub publication_words: u32,
     /// None selects v1/v3. Some(capacity) selects v2/v4 with that exact trailer.
     pub ranges: Option<u32>,
@@ -56,6 +59,26 @@ pub struct Conditional<'a> {
     pub image_capacity: u32,
     pub compute: Vec<u32>,
     pub reader: Vec<u32>,
+}
+
+impl Conditional<'_> {
+    /// Vulkan, Shader Input and Output Locations: each declared PARAM uses
+    /// one vec4 Location on both sides. Built-ins use no user Locations.
+    /// ClipDistance feature and distance limits remain separate requirements.
+    pub fn reader_for_device(
+        &self,
+        max_vertex_output_components: u32,
+        max_fragment_input_components: u32,
+    ) -> Result<&[u32], &'static str> {
+        let components = self.link_key.map_or(0, |key| key[5] * 4);
+        if components > max_vertex_output_components {
+            return Err("FAST maxVertexOutputComponents");
+        }
+        if components > max_fragment_input_components {
+            return Err("FAST maxFragmentInputComponents");
+        }
+        Ok(&self.reader)
+    }
 }
 
 /// Physical user registers and live-in vector lanes, not their values or
@@ -241,7 +264,7 @@ pub fn emit_with_images<'a>(
                 })
                 .collect();
             Options::fast_links(
-                Links::VERSION,
+                Links::version(params),
                 contract.controls().geometry(),
                 &exports,
                 ps.channels,
@@ -280,7 +303,9 @@ pub fn emit_with_images<'a>(
         .collect();
     let images = super::fast_images::key(&code);
     let image_capacity = if images == 0 { 0 } else { capacity };
+    let scratch_words = fast_slots::scratch_words(params);
     let hooks = Hooks {
+        scratch_words,
         scalar_reads: Some(scalar_reads),
         init: Some(if math_bank {
             init::<true>
@@ -313,6 +338,8 @@ pub fn emit_with_images<'a>(
         rows: key.rows,
         math_bank,
         link_key: links.as_ref().map(Links::key),
+        link_extension: links.as_ref().and_then(Links::extension),
+        scratch_words,
         publication_words: links.as_ref().map_or(901, Links::words),
         ranges,
         images,

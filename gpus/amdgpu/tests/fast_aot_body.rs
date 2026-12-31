@@ -19,6 +19,9 @@ mod global;
 #[path = "fast_aot_body/modes.rs"]
 mod modes;
 
+#[path = "fast_aot_body/wide.rs"]
+mod wide;
+
 const END: u32 = 0xbf810000;
 const VM0: u32 = 0xbf8c3f70;
 const LG0: u32 = 0xbf8cc07f;
@@ -49,10 +52,18 @@ fn controls_for(linked: bool) -> Controls {
 }
 
 fn configured(count: u32, linked: bool) -> Controls {
-    clip_controls(count, if linked { 15 } else { 0 })
+    output_controls(count, linked, if linked { 4 } else { 128 })
+}
+
+fn output_controls(count: u32, linked: bool, config: u32) -> Controls {
+    export_controls(count, if linked { 15 } else { 0 }, config)
 }
 
 fn clip_controls(count: u32, mask: u32) -> Controls {
+    export_controls(count, mask, if mask == 0 { 128 } else { 4 })
+}
+
+fn export_controls(count: u32, mask: u32, config: u32) -> Controls {
     let linked = mask != 0;
     let sh = [
         (0xc8, 0),
@@ -62,7 +73,7 @@ fn clip_controls(count: u32, mask: u32) -> Controls {
     ]
     .into();
     let ctx = [
-        (0x1b1, if linked { 4 } else { 128 }),
+        (0x1b1, config),
         (0x1c3, if linked { 0x44 } else { 4 }),
         (0x207, if linked { 0x400000 | mask } else { 0 }),
         (0x1c2, 1),
@@ -190,7 +201,7 @@ fn measured_unary_keeps_the_bank_obligation() {
     }
 }
 const USERS: [u8; 9] = [0, 1, 2, 4, 5, 6, 7, 8, 9];
-const BASE: [u64; 4] = [0x10000, 0x20000, 0x30000, 0x40000];
+const BASE: [u64; 4] = [0x10000, 0x20000, 0x30000, 0x50000];
 const CANARY: u32 = 0xdec0_adde;
 const SCRATCH: usize = 7696;
 const X: [f32; 4] = [-1.0, 0.0, -1.0, 0.0];
@@ -327,6 +338,7 @@ struct Case {
     mul_nan: bool,
     clip_x: bool,
     modes: bool,
+    wide: bool,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -427,8 +439,8 @@ fn run(
             .collect(),
     };
     if let Some(data) = table {
-        env.uniforms.insert((1, 2), 0x50000);
-        memory.regions.push((0x50000, data.to_vec()));
+        env.uniforms.insert((1, 2), 0x70000);
+        memory.regions.push((0x70000, data.to_vec()));
     }
     let done = run_workgroup(
         code,
@@ -595,7 +607,9 @@ impl Case {
                 }
             }
         }
-        let mut want = vec![0; SCRATCH];
+        let scratch = if self.wide { 16 + 35 * 640 } else { SCRATCH };
+        assert_eq!(module.scratch_words as usize, scratch);
+        let mut want = vec![0; scratch];
         let capacity = module.publication_words as usize;
         let mut publication = vec![CANARY; capacity];
         let mut reason = 0;
@@ -629,6 +643,9 @@ impl Case {
             }
             if !self.empty {
                 publication[512..518].copy_from_slice(&[0, 1, 2, 2, 1, 3]);
+            }
+            if self.wide {
+                wide::expected(module, &mut want, &mut publication);
             }
             if self.extra == Extra::Linked || self.clip_x {
                 let clip = if self.clip_x { 1 } else { 15 };
@@ -676,7 +693,10 @@ impl Case {
         }
         want[10] = reason;
         want[11] = if reason == 0 { 1 } else { 2 };
-        let inputs = [abi, data, vec![CANARY; capacity], vec![0; SCRATCH]];
+        let inputs = [abi, data, vec![CANARY; capacity], vec![0; scratch]];
+        if self.wide {
+            wide::short_buffers(module, &inputs);
+        }
         let done = run(&module.compute, &inputs, waves, table.as_deref());
         if reason != 0 {
             assert!(

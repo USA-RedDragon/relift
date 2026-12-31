@@ -2,7 +2,7 @@
 
 use super::fast_commit::{audit_site, load, plane, reject, store, transaction, version_check};
 use super::fast_entry::{Hooks, Leader, Wave, lower};
-use super::{LowerError, Options, Res, Tx, inst, op, str_words};
+use super::{LowerError, Options, Res, Tx, fast_slots, inst, op, str_words};
 use crate::{Decode, Isa};
 use relift_gpu_nv::spirv::Module;
 
@@ -16,6 +16,7 @@ const PLANE: u32 = 4 * 128;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Links {
     key: [u32; 9],
+    extension: Option<[u32; 4]>,
 }
 
 fn stop(reason: &str) -> LowerError {
@@ -25,6 +26,7 @@ fn stop(reason: &str) -> LowerError {
 impl Options {
     /// Unpacked triangle link. Geometry controls are SPI_SHADER_IDX_FORMAT,
     /// SPI_SHADER_POS_FORMAT, PA_CL_VS_OUT_CNTL and SPI_VS_OUT_CONFIG.
+    /// Version 2 covers up to nine parameters; version 3 covers ten through 32.
     /// Pixel masks are the four packed param_channels words; flat includes
     /// every flat location, controls are all declared SPI_PS_INPUT_CNTL_i.
     pub fn fast_links(
@@ -36,7 +38,6 @@ impl Options {
         controls: &[u32],
         provoking_last: bool,
     ) -> Res<Links> {
-        version_check(version, true)?;
         if provoking_last {
             return Err(stop("last provoking vertex"));
         }
@@ -65,15 +66,16 @@ impl Options {
             }
             _ => return Err(stop("PRIM/POS sequence")),
         };
-        if params.len() > 9 || (params.is_empty() && clip == 0) {
+        if params.len() > crate::lower::fast_aot::MAX_PARAMS || (params.is_empty() && clip == 0) {
             return Err(stop("PARAM count"));
         }
         let count = params.len() as u32;
+        version_check(version, Links::version(count))?;
         let expected = if count == 0 { 0x80 } else { 2 * (count - 1) };
         if config != expected {
             return Err(stop("SPI_VS_OUT_CONFIG"));
         }
-        let mut writes = [0; 2];
+        let mut writes = [0; 4];
         for (n, [word, ..]) in params.iter().copied().enumerate() {
             let en = word & 15;
             if word & !15 != (0xf8000200 | ((n as u32) << 4)) || en == 0 {
@@ -122,48 +124,84 @@ impl Options {
                 pixel[0],
                 pixel[1],
             ],
+            extension: (count > fast_slots::LEGACY_PARAMS)
+                .then_some([writes[2], writes[3], pixel[2], pixel[3]]),
         })
     }
 }
 
 impl Links {
-    pub(super) const VERSION: u32 = 2;
+    pub(super) fn version(count: u32) -> u32 {
+        if count > fast_slots::LEGACY_PARAMS {
+            3
+        } else {
+            2
+        }
+    }
 
-    /// Exact module-key suffix and committed words 901..910.
+    /// Committed words 901..910. Key this together with extension().
     pub fn key(&self) -> [u32; 9] {
         self.key
     }
 
+    /// Committed v3 words 910..914: writer then reader masks for PARAM16..31.
+    pub fn extension(&self) -> Option<[u32; 4]> {
+        self.extension
+    }
+
+    fn data(&self) -> u32 {
+        DATA + if self.extension.is_some() { 4 } else { 0 }
+    }
+
+    pub fn scratch_words(&self) -> u32 {
+        fast_slots::scratch_words(self.key[2])
+    }
+
+    fn channels(&self, n: u32, reader: bool) -> u32 {
+        let group = (n / 8) as usize;
+        let word = if group < 2 {
+            self.key[if reader { 7 } else { 3 } + group]
+        } else {
+            self.extension.expect("high PARAM requires v3")[if reader { group } else { group - 2 }]
+        };
+        (word >> (4 * (n % 8))) & 15
+    }
+
     /// Required binding 2 capacity, in u32 words.
     pub fn words(&self) -> u32 {
-        DATA + PLANE * (self.key[2] + u32::from(self.key[1] != 0))
+        self.data() + PLANE * (self.key[2] + u32::from(self.key[1] != 0))
     }
 
     fn planes(&self) -> impl Iterator<Item = (u32, u32)> {
-        std::iter::once((2, self.key[1])).chain((0..9).map(move |n| {
-            let mask = (self.key[3 + n / 8] >> (4 * (n % 8))) & 15;
-            (3 + n as u32, mask)
-        }))
+        let count = self.key[2].max(fast_slots::LEGACY_PARAMS);
+        std::iter::once((2, self.key[1]))
+            .chain((0..count).map(move |n| (3 + n, self.channels(n, false))))
     }
 
     fn active(&self) -> impl Iterator<Item = (u32, u32, u32)> {
         self.planes()
             .filter(|&(_, en)| en != 0)
             .enumerate()
-            .map(|(n, (id, en))| (id, en, DATA + PLANE * n as u32))
+            .map(|(n, (id, en))| (id, en, self.data() + PLANE * n as u32))
     }
 
+    /// PARAM22..31 share the high fault bit. No coverage failure is discarded.
     pub(super) fn check(&self, t: &mut Tx, wave: Wave, faults: u32, base: u32, vertex: u32) {
         for (id, en) in self.planes() {
             let actual = load(t, wave, base, plane(id));
             let expected = t.selk(vertex, en, 0);
             let bad = t.test(op::I_NOT_EQUAL, actual, expected);
-            reject(t, faults, bad, 1 << (id + 6));
+            reject(t, faults, bad, 1 << (id + 6).min(31));
         }
     }
 
     pub(super) fn header(&self, t: &mut Tx, output: u32) {
-        for (n, value) in self.key.into_iter().enumerate() {
+        for (n, value) in self
+            .key
+            .into_iter()
+            .chain(self.extension.into_iter().flatten())
+            .enumerate()
+        {
             let index = t.cu(KEY + n as u32);
             let word = t.cu(value);
             store(t, output, index, word);
@@ -196,6 +234,7 @@ impl Links {
         let hooks = Hooks {
             emit: Some(audit_site),
             linked: Some(self.leader()),
+            scratch_words: self.scratch_words(),
             ..Hooks::default()
         };
         lower(
@@ -249,7 +288,7 @@ impl Links {
                 if self.key[6] & (1 << n) != 0 {
                     m.deco(var, 14, &[]);
                 }
-                let read = (self.key[7 + n as usize / 8] >> (4 * (n % 8))) & 15;
+                let read = self.channels(n, true);
                 outputs.push((var, vec4, offset, read, 4));
             }
         }

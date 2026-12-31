@@ -291,9 +291,10 @@ fn missing_exchange_and_slot_limits() {
         "FAST export before allocation"
     );
     let mut words = BODY[..13].to_vec();
-    for n in 0..10 {
+    for n in 0..32 {
         words.extend([0xf800020f | (n << 4), 0x03020100]);
     }
+    words.extend([0xf80003ff, 0x03020100]);
     words.push(END);
     assert_eq!(contract(&words).unwrap_err(), "FAST PARAM capacity");
 }

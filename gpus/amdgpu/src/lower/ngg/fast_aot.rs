@@ -13,6 +13,8 @@ use crate::{Decode, Inst, Isa};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_WORDS: usize = 65536;
+/// RDNA 2 ISA §11: EXP targets 32 through 63 are PARAM0 through PARAM31.
+pub(in crate::lower) const MAX_PARAMS: usize = 32;
 /// RDNA 2 ISA §3.12.2, Geometry Shader (ES+GS), not a placement rule.
 pub(crate) const MAX_USERS: u32 = 32;
 
@@ -519,7 +521,7 @@ fn slots(
         return Err("FAST POS1");
     }
     let params = &exports[2 + usize::from(clip)..];
-    if params.len() > 9 {
+    if params.len() > MAX_PARAMS {
         return Err("FAST PARAM capacity");
     }
     for (index, e) in params.iter().enumerate() {

@@ -16,6 +16,12 @@ const PRIMITIVES: u32 = 8;
 const HEADER: u32 = 16;
 const STRIDE: u32 = 5;
 const PLANE: u32 = 128 * STRIDE;
+pub(super) const LEGACY_PARAMS: u32 = 9;
+
+/// V1 and v2 always reserve twelve planes, including the POS1 gap.
+pub(super) fn scratch_words(params: u32) -> u32 {
+    HEADER + (3 + params.max(LEGACY_PARAMS)) * PLANE
+}
 
 #[derive(Clone, Copy)]
 struct Plane {
@@ -61,7 +67,7 @@ impl Options {
             ] => (rest, 3),
             _ => return Err(bad),
         };
-        if parameters.len() > 9 {
+        if parameters.len() > crate::lower::fast_aot::MAX_PARAMS {
             return Err(bad);
         }
         for (n, [word, ..]) in parameters.iter().copied().enumerate() {
@@ -95,7 +101,7 @@ impl Layout {
         let physical = match target {
             20 => 0,
             12 | 13 => target - 11,
-            32..=40 => target - 29,
+            32..=63 => target - 29,
             _ => return None,
         };
         self.planes
@@ -105,7 +111,10 @@ impl Layout {
 
     /// Minimum zero-initialized binding 3 length in u32 words.
     pub fn words(&self) -> u32 {
-        HEADER + 12 * PLANE
+        self.planes
+            .last()
+            .map_or(0, |p| p.base + PLANE)
+            .max(scratch_words(0))
     }
 
     /// Bind validated entry IDs: disjoint scratch SSBO, logical wave index

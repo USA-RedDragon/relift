@@ -367,6 +367,42 @@ fn single_clip_key_requires_matching_controls() {
 }
 
 #[test]
+fn wide_masks_require_the_extended_record() {
+    let mut exp = exports(&[15; 32], true);
+    let geometry = [1, 0x44, 0x0040000f, 62];
+    let controls: Vec<u32> = (0..32).collect();
+    let link = |version: u32, stream: &[[u32; 2]], high: u32| {
+        Options::fast_links(
+            version,
+            geometry,
+            stream,
+            [u32::MAX, u32::MAX, u32::MAX, high],
+            0,
+            &controls,
+            false,
+        )
+    };
+    let old = link(2, &exp, u32::MAX).unwrap_err();
+    assert!(old.to_string().contains("publication version"));
+    let full = link(3, &exp, u32::MAX).unwrap();
+    let narrow = link(3, &exp, 0x7fffffff).unwrap();
+    assert_eq!(full.words(), 914 + 33 * 512);
+    assert_eq!(full.scratch_words(), 16 + 35 * 640);
+    assert_ne!(full.extension(), narrow.extension());
+    assert_ne!(full.reader(), narrow.reader());
+    let slots = Options::fast_slots(2, [128; 2], [128; 2], [0x887c6a10, 0xbf900009], &exp).unwrap();
+    assert_eq!(slots.words(), full.scratch_words());
+    exp.push([0xf80003ff, 0]);
+    assert!(
+        link(3, &exp, u32::MAX)
+            .unwrap_err()
+            .to_string()
+            .contains("PARAM count")
+    );
+    assert!(Options::fast_slots(2, [128; 2], [128; 2], [0x887c6a10, 0xbf900009], &exp).is_err());
+}
+
+#[test]
 fn distinct_link_keys() {
     let exp = exports(&[5], false);
     let make = |read, flat| {

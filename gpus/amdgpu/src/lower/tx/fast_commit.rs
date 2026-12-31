@@ -240,7 +240,8 @@ pub(super) fn transaction(t: &mut Tx, wave: Wave, links: Option<&Links>) -> Res<
     let required = links.map_or(DRAW + 5, Links::words);
     let short = t.testk(op::U_LESS_THAN, words, required);
     reject(t, faults, short, SHORT);
-    let missing = t.testk(op::U_LESS_THAN, scratch, plane(*V1.params.end() + 1));
+    let minimum = links.map_or(plane(*V1.params.end() + 1), Links::scratch_words);
+    let missing = t.testk(op::U_LESS_THAN, scratch, minimum);
     reject(t, faults, missing, SHORT);
     let ready = t.not_b(missing);
     t.guarded(ready, |t| {
@@ -286,8 +287,8 @@ pub(super) fn audit_site(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> 
     Ok(())
 }
 
-pub(super) fn version_check(version: u32, linked: bool) -> Res<()> {
-    if version != if linked { Links::VERSION } else { V1.version } {
+pub(super) fn version_check(version: u32, expected: u32) -> Res<()> {
+    if version != expected {
         return Err(LowerError::Unsupported("FAST publication version".into()));
     }
     Ok(())
@@ -311,7 +312,7 @@ impl Options {
     /// Read exactly the positions written by one successful v1 commit.
     /// Use its uint32 index list, zero vertex offset and indexed arguments.
     pub fn fast_commit_reader(version: u32, pos1: bool, params: u32) -> Res<Vec<u32>> {
-        version_check(version, false)?;
+        version_check(version, V1.version)?;
         if pos1 {
             return Err(LowerError::Unsupported("FAST POS1 reader".into()));
         }
