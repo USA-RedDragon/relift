@@ -87,6 +87,9 @@ class CorpusArtifacts(unittest.TestCase):
             block = re.split(r'^  [a-z]', WORKFLOW.split(f'\n  {job}:\n', 1)[1], maxsplit=1, flags=re.M)[0]
             self.assertIn('tests-i386-corpus.sh ${{ matrix.part }} ' + str(len(matrix)), block)
             self.assertEqual(matrix, [str(i + 1) for i in range(8 if arch == 'i386' else 4)])
+            local = (CI / 'all.sh').read_text()
+            self.assertEqual(re.findall(fr'{job}-([0-9]+)\b', local), matrix)
+            self.assertIn('"${1#' + job + '-}" ' + str(len(matrix)), local)
             cases = []
             for folder in (ROOT / 'guests/linux/guest/corpus').iterdir():
                 if not any(folder.glob('main.*')):
