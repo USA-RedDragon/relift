@@ -97,7 +97,8 @@ impl Pending {
 
     fn step(&mut self, i: &Inst, row: &RegisterAccess) -> Res<()> {
         let mut i = *i;
-        if waits::normalize_pixel_wait(&mut i).map_err(stop)? {
+        waits::normalize_pixel_wait(&mut i).map_err(stop)?;
+        if i.name() == "S_WAITCNT" {
             self.vm.wait(&i);
             if i.raw[0] & 0x3f00 == 0 {
                 self.scalar = 0;
