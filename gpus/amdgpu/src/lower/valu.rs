@@ -1838,14 +1838,27 @@ impl Tx {
         if vop3 && !half_result && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
-        let sampled_ternary = self.stage == super::Stage::Pixel
-            && i.isa == crate::Isa::Ps5
-            && self.combined_sampler
-            && self.projected_masks
-            && self.flush
-            && !self.ieee
-            && !self.output_denorm
-            && sampled_float_ternary(i);
+        if self.wave_forms && name == "V_MUL_F32" && get("OMOD") | get("CLAMP") != 0 {
+            return unsupported(i, "modified MUL needs pre-round underflow proof");
+        }
+        let wave_mad = self.wave_forms
+            && name == "V_MAD_F32"
+            && abs == 0
+            && matches!(
+                (enc, neg, get("CLAMP"), get("OMOD")),
+                ("VOP3_INST_LITERAL", 0, 1, 0)
+                    | ("ENC_VOP3", 0 | 1 | 4, 1, 0)
+                    | ("ENC_VOP3", 0, 0, 3)
+            );
+        let sampled_ternary = wave_mad
+            || self.stage == super::Stage::Pixel
+                && i.isa == crate::Isa::Ps5
+                && self.combined_sampler
+                && self.projected_masks
+                && self.flush
+                && !self.ieee
+                && !self.output_denorm
+                && sampled_float_ternary(i);
         let mad_double = vop3
             && matches!(name, "V_MAD_F32" | "V_MAC_F32")
             && get("OMOD") == 1
@@ -1867,6 +1880,10 @@ impl Tx {
             return unsupported(i, "VOP3 OMOD");
         }
         let saturating_add = name == "V_ADD_NC_U32" && get("CLAMP") != 0;
+        let wave_extrema = self.wave_forms
+            && enc == "VOP2_VOP_SDWA"
+            && matches!(name, "V_MAX_F32" | "V_MIN_F32")
+            && bits & 0x7f7f_ff00 == 0x0606_2600;
         let sdwa_clamp = super::ps5_compute_sdwa_clamp(i)
             && self.stage == super::Stage::Compute
             && self.flush
@@ -1912,7 +1929,11 @@ impl Tx {
             && !modified_sdwa
             && (unused == 3
                 || (get("OMOD") != 0 && !half_scale && !sdwa_double)
-                || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp && !pixel_sdwa))
+                || (get("CLAMP") != 0
+                    && !saturating_add
+                    && !sdwa_clamp
+                    && !pixel_sdwa
+                    && !wave_extrema))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }
@@ -1941,7 +1962,8 @@ impl Tx {
             && self.dx10_clamp.is_some();
         let mac_neg =
             pixel_clamp && self.combined_sampler && self.projected_masks && sampled_negated_mac(i);
-        let unit_clamp = mad_clamp || sampled_clamp || mac_neg;
+        let wave_clamp = wave_extrema || wave_mad && get("CLAMP") != 0;
+        let unit_clamp = mad_clamp || sampled_clamp || mac_neg || wave_clamp;
         if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack && !unit_clamp {
             return unsupported(i, "CLAMP");
         }
@@ -2129,7 +2151,13 @@ impl Tx {
                 && self.flush
                 && !self.ieee
                 && pixel_eq_alias(i);
-            if alias && !sdwa_vcc && !pixel_eq && !measured_alias(i, d, &scalar_inputs, &args) {
+            let wave_neq = self.wave_forms && sampled_sdwa_alias(i, d, self.wave64).is_ok();
+            if alias
+                && !sdwa_vcc
+                && !pixel_eq
+                && !wave_neq
+                && !measured_alias(i, d, &scalar_inputs, &args)
+            {
                 return unsupported(i, "wave64 overlap between scalar source and mask output");
             }
         }
@@ -2277,7 +2305,7 @@ impl Tx {
                     }
                     if unit_clamp || sdwa_clamp || pixel_sdwa || modified_sdwa && get("CLAMP") != 0
                     {
-                        let dx10 = if sdwa_clamp {
+                        let dx10 = if sdwa_clamp || wave_clamp {
                             t.compute_sdwa_dx10_clamp
                         } else {
                             t.dx10_clamp

@@ -160,6 +160,7 @@ pub(super) struct Tx {
     pub distance: Option<Distance>,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
+    pub(super) wave_forms: bool,
     pub(super) ngg_arithmetic: bool,
     pub(super) wide_snapshot: Option<u32>,
     pub(super) depth_center: bool,
@@ -322,6 +323,7 @@ impl Tx {
             flat_params: 0,
             distance: None,
             sample_rate: false,
+            wave_forms: false,
             ngg_arithmetic: false,
             wide_snapshot: None,
             depth_center: false,
@@ -2207,6 +2209,26 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Default)
 }
 
+/// Ordinary compute ABI for individually checked PS5 Wave64 forms. Callers
+/// must prove operand readiness and launch state; this is not a draw path.
+pub fn lower_ps5_wave_forms(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    if o.stage != Stage::Compute
+        || o.workgroup.is_none()
+        || !o.wave64
+        || o.known_answer
+        || o.float_mode != 0xc0
+        || o.ieee
+        || o.native_f32_flush
+        || o.compute_sdwa_dx10_clamp != Some(true)
+    {
+        return Err(LowerError::Unsupported(
+            "PS5 forms require ordinary compute Wave64 c0 IEEE off DX10 on".into(),
+        ));
+    }
+    super::validate_target(crate::Isa::Ps5, p, o.stage)?;
+    translate(p, o, Variant::WaveForms)
+}
+
 #[test]
 fn narrow_requires_a_fresh_high_half_read_proof() {
     use super::valu::wave_half::{HalfUse, NarrowTracking};
@@ -2861,6 +2883,7 @@ enum Variant {
     Point,
     Joined,
     InlineTexture,
+    WaveForms,
     IndexedPair,
     InlineCurve,
     PlaneSnapshot,
@@ -3173,6 +3196,7 @@ fn translate_observed(
     }
     t.projected_masks = projected;
     t.position_discard = position_discard;
+    t.wave_forms = matches!(variant, Variant::WaveForms);
     t.distance = distance;
     t.param1_xy = matches!(
         variant,

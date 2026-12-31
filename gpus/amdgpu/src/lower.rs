@@ -101,6 +101,7 @@ pub(crate) use tx::ci::compute_wave;
 pub use tx::fast_body;
 pub use tx::fast_emit::lower_ps5_fast_wave64;
 pub use tx::lower_mixed_center_wave;
+pub use tx::lower_ps5_wave_forms;
 pub use tx::lower_ps5_wave_math;
 pub use tx::{
     CheckedBuffer, CheckedDescriptor, CheckedPixel, CheckedRead, CheckedSite, CheckedSlice,
