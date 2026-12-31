@@ -168,3 +168,37 @@ fn store_refusals() {
             .contains("scalarRead")
     );
 }
+
+#[test]
+fn keyed_single_store() {
+    use relift_gpu_amdgpu::lower::fast_body::{SlotKey, emit_unit_keyed};
+
+    let words = guarded();
+    let c = Contract::check_store_log(graph(&words), tables(0, 1).unwrap(), 1).unwrap();
+    let key = SlotKey {
+        declared: [4, 3],
+        reserved: [5, 2],
+    };
+    for waves in [1, 2] {
+        let m = emit_unit_keyed(&c, waves, &USERS, false, None, None, key).unwrap();
+        let default = emit(&c, waves, &USERS, false).unwrap();
+        assert_eq!(m.slot_key, key);
+        assert_eq!(m.store_capacity, Some(1));
+        assert!(m.compute != default.compute, "store lost its slot key");
+        assert_eq!(m.reader, default.reader);
+        for (suffix, bad_index) in [("ok", false), ("late", true)] {
+            let name = format!("joined_{suffix}{waves}");
+            fixture(&name, "reader", &m.reader);
+            Case {
+                bad_index,
+                stores: Some(Issues {
+                    active: [1 << 35, 0],
+                    capacity: 1,
+                    skip: false,
+                }),
+                ..Case::default()
+            }
+            .check(&name, &m);
+        }
+    }
+}
