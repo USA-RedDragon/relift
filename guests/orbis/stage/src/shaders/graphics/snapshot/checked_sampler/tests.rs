@@ -120,6 +120,34 @@ fn checked_sampler_arithmetic() {
     }
 }
 
+const VCC_LOAD: [u32; 2] = [0xf404_1a80, 0xfa00_0020];
+
+#[test]
+fn checked_sampler_unrelated_vcc_preserves_sites() {
+    let code = [&VCC_LOAD[..], &LOAD, &SAMPLE].concat();
+    let plan = checked_sampler(&code, &options(), 3, 0).expect("unrelated VCC load");
+    assert_eq!(plan.sites.len(), 2);
+    assert_eq!((plan.sites[0].offset, plan.sites[0].words), (32, 2));
+    assert_eq!((plan.sites[1].offset, plan.sites[1].words), (64, 4));
+    for n in 0..4 {
+        let read = format!("read_word(data, {}u, &words[{n}])", 49 + n);
+        assert!(plan.callback.contains(&read), "{read}");
+    }
+}
+
+#[test]
+fn checked_sampler_vcc_dependencies_and_pending_writes_refused() {
+    for src in [106, 107] {
+        let code = [&VCC_LOAD[..], &LOAD, &[0x8804_0004 | (src << 8)], &SAMPLE].concat();
+        let error = checked_sampler(&code, &options(), 4, 0).err().unwrap();
+        assert!(error.contains("wave or special operand"), "{error}");
+        let overwrite = [0xf400_0000 | (src << 6), 0xfa00_0030];
+        let code = [&VCC_LOAD[..], &overwrite, &LOAD, &SAMPLE].concat();
+        let error = checked_sampler(&code, &options(), 4, 0).err().unwrap();
+        assert!(error.contains("pending overwrite"), "{error}");
+    }
+}
+
 #[test]
 fn checked_sampler_refusals() {
     for (code, node, reason) in [

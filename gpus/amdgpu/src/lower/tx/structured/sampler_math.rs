@@ -199,9 +199,6 @@ impl SamplerRecipe {
             let name = i.name();
             nodes[n].writes = if i.encoding().name == "ENC_SMEM" {
                 let (dst, words) = Tx::pixel_snapshot_span(i)?;
-                if dst + words > 106 || words > 16 {
-                    return Err(stop("checked sampler load span"));
-                }
                 nodes[n].load = Some((loads.len() as u32, dst));
                 loads.push(i);
                 ((1u128 << words) - 1) << dst
