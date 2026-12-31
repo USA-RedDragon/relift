@@ -246,7 +246,8 @@ TEST(orbis_fast_unit_remap)
     CHECK_EQ(rl_orbis_map_fixed(UM_DCB, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
     CHECK(rl_orbis_write(UM_DCB, um_commands, sizeof um_commands));
     CHECK(um_replay(&f));
-    CHECK(f.stop && !strcmp(f.stop, "unit mapping generation"));
+    CHECK(f.input.prefix.mapping != f.input.prepared.mapping);
+    CHECK(f.stop && !strcmp(f.stop, "FAST overwritten command"));
     CHECK(!memcmp(f.stream[0], f.stream[1], sizeof um_commands));
     um_end(&f);
 }
@@ -258,7 +259,9 @@ TEST(orbis_fast_unit_reordered)
     const uint32_t swapped[] = { 0xc0017900, 0x262, 0, 0xc0017900, 0x25f, 0 };
     CHECK(rl_orbis_write(UM_DCB + (UM_WORDS - 9) * 4, swapped, sizeof swapped));
     CHECK(um_replay(&f));
-    CHECK(f.stop && !strcmp(f.stop, "unit command bytes"));
+    CHECK(!memcmp(f.stream[1] + UM_WORDS - 9, swapped, sizeof swapped));
+    CHECK(memcmp(f.stream[0], f.stream[1], sizeof um_commands));
+    CHECK(f.stop && !strcmp(f.stop, "FAST overwritten command"));
     um_end(&f);
 }
 
