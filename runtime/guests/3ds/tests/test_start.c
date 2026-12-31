@@ -4,6 +4,7 @@
 #include "runner.h"
 
 #include <relift/window.h>
+#include <stdlib.h>
 #include <time.h>
 
 static rl_window window;
@@ -75,6 +76,7 @@ TEST(failed_main_thread_start_closes_the_window_and_stops_the_process)
     char arg0[] = "3ds-startup-fixture", option[] = "--relift-set=video=sdl3";
     char *argv[] = { arg0, option, NULL };
     opened = closed = presented = 0;
+    CHECK_EQ(unsetenv(RL_WINDOW_ENV), 0);
     window.b = &backend;
     rl_window_set_backend(&backend);
     int rc = rl_3ds_main(&program, 2, argv);
@@ -144,6 +146,7 @@ static void run_display_exit(bool through_svc)
     watch_close = true;
     normal_exit = through_svc;
     saw_exit = closed_after_exit = false;
+    CHECK_EQ(unsetenv(RL_WINDOW_ENV), 0);
     window.b = &backend;
     rl_window_set_backend(&backend);
     int rc = rl_3ds_main(&program, 2, argv);
