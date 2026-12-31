@@ -89,7 +89,11 @@ fn linked_reader() {
     }
     fixture("dispatch1", "meta", &meta);
     fixture("dispatch1", "spv", &m.compute);
-    let mut reader = m.reader_for_device(4, 4).unwrap().to_vec();
+    assert_eq!(
+        m.reader_for_device(4, 4),
+        Err("FAST maxVertexOutputComponents")
+    );
+    let mut reader = m.reader_for_device(8, 4).unwrap().to_vec();
     let mut rest = &mut reader[5..];
     let mut bindings = 0;
     while let Some(&head) = rest.first() {
