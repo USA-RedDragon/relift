@@ -2196,6 +2196,8 @@ Each of the 229 partial opcodes appears once. The letters list requirements that
 
 ### PlayStation 5 (`ps5`)
 
+- **PIX1 device limits.** Private draw preflight covers only the isolated zero-parameter triangle. Detached typed tables are not pipeline admission: a future owner must combine actual stage interfaces, colors, math bank, other descriptors, format tuples and remaining allocation budgets before creating resources.
+
 - **PIX1 private graphics.** Diagnostic-only, one descriptor-free vertex triangle, zero parameters, linear RGBA8 or RGBA16F and sealed copies. The authored RGBA8 nearest level-zero view and queue isolation are assumptions, not a live owner, descriptor decoder, coherent draw seal or proof of console behavior. The authored MRTZ case requires late ALWAYS writes, a separate exact linear D32 witness, no discard and no data sites. No game activation, retries, mesh, other depth tests or extra colors.
 
 - **Yield scheduling.** Native imports still use the host scheduler. Compare equal-priority peers pinned to one core and timestamp an independent publisher against the next guest poll on hardware before assuming a wake bound or adding idle delays. Guest access checks do not pin mappings across a concurrent remap.

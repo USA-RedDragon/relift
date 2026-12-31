@@ -4,6 +4,12 @@
 #include "pix_typed.h"
 
 static const VkPhysicalDeviceLimits typed_limits = {
+    .maxBoundDescriptorSets = 2, .maxColorAttachments = 1,
+    .maxPerStageDescriptorSampledImages = 16, .maxPerStageDescriptorSamplers = 16,
+    .maxDescriptorSetSampledImages = 16, .maxDescriptorSetSamplers = 16, .maxSamplerAllocationCount = 16,
+    .maxPerStageDescriptorStorageBuffers = 4, .maxDescriptorSetStorageBuffers = 4,
+    .maxPerStageResources = 21, .maxFragmentCombinedOutputResources = 5, .maxStorageBufferRange = 4096,
+    .sampledImageColorSampleCounts = VK_SAMPLE_COUNT_1_BIT, .sampledImageDepthSampleCounts = VK_SAMPLE_COUNT_1_BIT,
     .maxImageDimension1D = 64, .maxImageDimension2D = 64, .maxImageDimension3D = 64, .maxImageArrayLayers = 32,
 };
 
@@ -209,6 +215,24 @@ TEST(orbis_pix_typed_wire)
     CHECK_EQ(bindings[1].pin->image->texture.first_layer, 2);
     CHECK_EQ(bindings[3].pin->image->texture.first_layer, 6);
     CHECK_EQ(bindings[3].pin->image->texture.face_stride, 4096);
+    VkPhysicalDeviceLimits limits = typed_limits;
+    rl_pix1_context ctx = typed_ctx;
+    ctx.limits = &limits;
+    limits.maxPerStageDescriptorSamplers = 10;
+    limits.maxStorageBufferRange = 560;
+    CHECK(!rl_pix1_pack_typed(&s, &views, &ctx, pins, &memory, 4, &packed, bindings));
+#define TYPED_SHORT(field) do { \
+        --limits.field; \
+        memory = 99; \
+        const char *stop = rl_pix1_pack_typed(&s, &views, &ctx, pins, &memory, 4, &packed, bindings); \
+        CHECK(stop && !strcmp(stop, "PIX1 " #field) && memory == 99); \
+        ++limits.field; \
+    } while (0)
+    TYPED_SHORT(maxPerStageDescriptorSamplers);
+    TYPED_SHORT(maxStorageBufferRange);
+    TYPED_SHORT(sampledImageDepthSampleCounts);
+    TYPED_SHORT(sampledImageColorSampleCounts);
+#undef TYPED_SHORT
     typed_byte_fixture(&f);
     rl_orbis_pm4_free(f.p);
 }

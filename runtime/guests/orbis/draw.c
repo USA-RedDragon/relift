@@ -6,6 +6,7 @@
 #include "draw.h"
 #ifdef RL_ORBIS_PIX1_DIAGNOSTIC
 #include "pix1_vk.h"
+#include "pix1_limits.h"
 #endif
 #include "checked_sampler_bind.h"
 #include "fast_images.h"
@@ -597,17 +598,7 @@ static bool enable_draw_features(void *user, rl_vkdev_build *b)
 #ifdef RL_ORBIS_PIX1_DIAGNOSTIC
 const char *rl_pix1_draw_features(void)
 {
-    if (!(draw_features & RL_DRAW_VK12))
-        return "PIX1 Vulkan 1.2";
-    if (!shader_int64)
-        return "PIX1 shaderInt64";
-    if (!writable_stages)
-        return "PIX1 fragmentStoresAndAtomics not enabled";
-    if (!(draw_features & RL_DRAW_RTE))
-        return "PIX1 shaderRoundingModeRTEFloat32";
-    if (!(draw_features & RL_DRAW_PRESERVE))
-        return "PIX1 shaderSignedZeroInfNanPreserveFloat32";
-    return NULL;
+    return pix1_enabled(draw_features, shader_int64, writable_stages);
 }
 #endif
 

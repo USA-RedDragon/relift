@@ -265,6 +265,7 @@ TEST(orbis_pixhost_mixed)
     PIXHOST_LIMIT(maxPerStageResources);
     PIXHOST_LIMIT(maxFragmentCombinedOutputResources);
     PIXHOST_LIMIT(maxFragmentOutputAttachments);
+    PIXHOST_LIMIT(maxColorAttachments);
     PIXHOST_LIMIT(maxStorageBufferRange);
     m.other_images = UINT32_MAX;
     PIXHOST_REFUSE("PIX1 maxDescriptorSetSampledImages");

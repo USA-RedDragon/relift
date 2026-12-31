@@ -400,6 +400,8 @@ static void failure(bool texture, const char *expected, unsigned queues, unsigne
 #include "pix1_issue_test.h"
 #endif
 
+#include "pix1_limits_test.h"
+
 TEST(orbis_pixvk_column) { success(false); }
 TEST(orbis_pixvk_material) { success(true); }
 TEST(orbis_pixvk_late_fault) { injection = MISSING; failure(false, "PIX1 fragment fault", 1, 1, 1); }

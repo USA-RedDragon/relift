@@ -1,6 +1,7 @@
 /** @file pix_typed.c
  * @brief Narrow ordinary prepared MIMG views to the PIX1 static classes. */
 #include "pix_typed.h"
+#include "pix1_limits.h"
 #include "draw_sampler.h"
 #include "surface_gfx10.h"
 
@@ -102,6 +103,9 @@ static const char *objects(const rl_pix1_context *ctx, const shape *kind,
     if ((flags & need) != need)
         return "PIX1 format features";
     const VkPhysicalDeviceLimits *limits = ctx->limits;
+    const char *why = pix1_sample_limits(limits, depth);
+    if (why)
+        return why;
     uint32_t max = kind->id == VOLUME ? limits->maxImageDimension3D :
                    kind->id == LINE ? limits->maxImageDimension1D : limits->maxImageDimension2D;
     VkExtent3D extent = { t->image.width, t->image.height, kind->id == VOLUME ? t->depth : 1 };
@@ -177,12 +181,16 @@ const char *rl_pix1_pack_typed(const rl_pix1_source *s, const rl_pix1_views *vie
                                const rl_pix1_context *ctx, const rl_ps_desc_pin *pins,
                                void *memory, size_t capacity, rl_pix1_packed *out, rl_pix1_binding *bindings)
 {
-    if (!s || !views || !ctx || !out || !bindings || (s->pair_count && (!pins || !s->pairs)))
+    if (!s || !views || !ctx || !ctx->limits || !out || !bindings || (s->pair_count && (!pins || !s->pairs)))
         return "PIX1 typed input";
     const char *why = profile(s, views);
     if (why)
         return why;
     uint32_t k = views->slot_count;
+    pix1_layout_need need = { .slots = k, .samplers = k, .storage = 4 };
+    why = pix1_layout_limits(ctx->limits, need);
+    if (why)
+        return why;
     rl_pix1_binding plan[RL_PIX1_SLOTS];
     for (uint32_t j = 0; j < k; ++j) {
         why = rl_pix1_inert(ctx, views->slot_views[j], plan + j);
@@ -224,9 +232,12 @@ const char *rl_pix1_pack_typed(const rl_pix1_source *s, const rl_pix1_views *vie
         destinations[count++] = free_slot;
     }
     rl_pix1_packed dense = { 0 };
-    why = rl_pix1_pack(s, memory, capacity, &dense);
+    rl_pix1_source bounded = *s;
+    if (bounded.max_storage_bytes > ctx->limits->maxStorageBufferRange)
+        bounded.max_storage_bytes = ctx->limits->maxStorageBufferRange;
+    why = rl_pix1_pack(&bounded, memory, capacity, &dense);
     if (why)
-        return why;
+        return !strcmp(why, "PIX1 device limit") ? "PIX1 maxStorageBufferRange" : why;
     *out = dense;
     memset(out->directory, 0, sizeof out->directory);
     memset(out->slots, 0, sizeof out->slots);
@@ -242,29 +253,14 @@ const char *rl_pix1_pack_typed(const rl_pix1_source *s, const rl_pix1_views *vie
 
 static const char *device(const rl_pix1_exact_layout *m, const VkPhysicalDeviceLimits *l)
 {
-    uint64_t k = m->views.slot_count, buffers = 4 + (m->math_bytes != 0);
-    if (m->colors > 8 || m->colors > l->maxFragmentOutputAttachments)
+    uint32_t k = m->views.slot_count;
+    if (m->colors > 8)
         return "PIX1 maxFragmentOutputAttachments";
-    if (k > l->maxSamplerAllocationCount)
-        return "PIX1 maxSamplerAllocationCount";
-    if (l->maxBoundDescriptorSets < 2)
-        return "PIX1 maxBoundDescriptorSets";
-    if (k > l->maxPerStageDescriptorSamplers)
-        return "PIX1 maxPerStageDescriptorSamplers";
-    if (k > l->maxPerStageDescriptorSampledImages)
-        return "PIX1 maxPerStageDescriptorSampledImages";
-    if (k + m->other_samplers > l->maxDescriptorSetSamplers)
-        return "PIX1 maxDescriptorSetSamplers";
-    if (k + m->other_images > l->maxDescriptorSetSampledImages)
-        return "PIX1 maxDescriptorSetSampledImages";
-    if (buffers > l->maxPerStageDescriptorStorageBuffers)
-        return "PIX1 maxPerStageDescriptorStorageBuffers";
-    if (buffers + m->other_buffers > l->maxDescriptorSetStorageBuffers)
-        return "PIX1 maxDescriptorSetStorageBuffers";
-    if (k + buffers + m->colors > l->maxPerStageResources)
-        return "PIX1 maxPerStageResources";
-    if (buffers + m->colors > l->maxFragmentCombinedOutputResources)
-        return "PIX1 maxFragmentCombinedOutputResources";
+    pix1_layout_need need = { .slots = k, .samplers = k, .storage = 4u + (m->math_bytes != 0), .colors = m->colors,
+        .other_samplers = m->other_samplers, .other_images = m->other_images, .other_buffers = m->other_buffers };
+    const char *why = pix1_layout_limits(l, need);
+    if (why)
+        return why;
     if (m->math_bytes > l->maxStorageBufferRange || 4 * RL_PIX1_PAIR_WORDS * k > l->maxStorageBufferRange)
         return "PIX1 maxStorageBufferRange";
     return NULL;

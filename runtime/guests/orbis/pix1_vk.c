@@ -4,6 +4,7 @@
 #ifdef RL_ORBIS_PIX1_DIAGNOSTIC
 #include "draw.h"
 #include "pix1_depth.h"
+#include "pix1_limits.h"
 #include "resident_budget.h"
 #include "draw_procs.h"
 #include <relift/hwprofile.h>
@@ -18,6 +19,10 @@ typedef struct {
     VkImageView view;
     rlvk_buf upload;
     rlvk_buffer_image_copy region;
+    VkFormat format;
+    VkImageUsageFlags usage;
+    uint64_t max_resource;
+    size_t bytes;
 } plane;
 
 typedef struct {
@@ -33,7 +38,7 @@ typedef struct {
     VkFramebuffer fb;
     /** @brief Slot zero is color. Depth excludes sampled slots and uses index one. */
     plane images[1 + RL_PIX1_SLOTS];
-    uint32_t slots, storage;
+    uint32_t slots, storage, inputs, memory_bytes;
     VkExtent2D extent;
     VkFormat color_format;
     size_t bytes, color_bytes;
@@ -93,13 +98,14 @@ static unsigned slot_binding(unsigned i)
 }
 
 /** @brief Cross-check the pinned compiler modules, not arbitrary SPIR-V. */
-static const char *module(const pix_job *j, rl_pix1_words code, bool ps)
+static const char *module(pix_job *j, rl_pix1_words code, bool ps)
 {
     if (!code.data || code.count < 5 || code.count > SIZE_MAX / 4 || code.data[0] != 0x07230203)
         return "PIX1 module";
     uint32_t ids[BUFFERS + RL_PIX1_SLOTS] = { 0 };
     unsigned count = ps ? j->storage + j->slots : 0;
-    bool entry = false, replacing = false, frag_depth = false;
+    uint32_t color_id = 0;
+    bool entry = false, replacing = false, frag_depth = false, color_output = false;
     for (size_t i = 5; i < code.count;) {
         const uint32_t *p = code.data + i;
         unsigned n = p[0] >> 16, op = p[0] & 65535;
@@ -118,8 +124,23 @@ static const char *module(const pix_job *j, rl_pix1_words code, bool ps)
             if (p[2] == 12)
                 replacing = true;
         }
-        if (ps && op == 71 && n == 4 && p[2] == 11 && p[3] == 22)
-            frag_depth = true;
+        if (ps && op == 71 && n == 4 && p[2] == 11) {
+            if (p[3] == 22)
+                frag_depth = true;
+            else if (p[3] == 15 || p[3] == 23)
+                j->inputs += p[3] == 15 ? 4u : 1u;
+            else
+                return "PIX1 fragment built-in";
+        }
+        if (op == 71 && n == 4 && p[2] == 30) {
+            if (!ps || p[3] || color_id || !p[1])
+                return "PIX1 private location";
+            color_id = p[1];
+        }
+        if (op == 59 && n >= 4 && p[2] == color_id && p[3] == 3)
+            color_output = true;
+        if (op == 17 && n == 2 && p[1] == 5379)
+            return "PIX1 shaderDemoteToHelperInvocation";
         if (op == 17 && (n != 2 || (p[1] != 1 && p[1] != 11 && p[1] != 4466 && p[1] != 4467)))
             return "PIX1 shader capability";
         if (op == 71 && n >= 3 && p[2] == 34 && (!ps || n != 4 || p[3] != 1))
@@ -141,6 +162,8 @@ static const char *module(const pix_job *j, rl_pix1_words code, bool ps)
             return "PIX1 missing binding";
     if (ps && (j->depth != replacing || j->depth != frag_depth))
         return "PIX1 depth module";
+    if (ps && !color_output)
+        return "PIX1 private location";
     return entry ? NULL : "PIX1 entry point";
 }
 
@@ -221,7 +244,39 @@ static const char *shape(pix_job *j, const rl_pix1_fixture *f, rl_pix1_source *s
     return why ? why : module(j, r->fragment, true);
 }
 
-static const char *support(pix_job *j, rl_pix1_source *src)
+static const char *plan_image(pix_job *j, unsigned index, uint32_t w, uint32_t h)
+{
+    plane *p = &j->images[index];
+    const rlvk_dev *v = j->v;
+    bool depth = index && j->depth;
+    VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : index ? VK_FORMAT_R8G8B8A8_UNORM : j->color_format;
+    VkImageAspectFlags aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (depth)
+        usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    else
+        usage |= index ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    VkImageFormatProperties caps;
+    if (rl_vkdev_result(j->formats((VkPhysicalDevice)(uintptr_t)v->phys, format, VK_IMAGE_TYPE_2D,
+                                   VK_IMAGE_TILING_OPTIMAL, usage, 0, &caps)))
+        return depth ? "PIX1 D32 usage" : index ? "PIX1 sampled RGBA8 usage" :
+               format == VK_FORMAT_R8G8B8A8_UNORM ? "PIX1 RGBA8 usage" : "PIX1 RGBA16F usage";
+    uint64_t bytes = index ? (uint64_t)w * h * 4 : j->color_bytes;
+    const char *why = pix1_image_limits(&caps, w, h, bytes);
+    if (why)
+        return why;
+    if (bytes > j->budget.item)
+        return "PIX1 image size";
+    p->bytes = (size_t)bytes;
+    p->format = format;
+    p->usage = usage;
+    p->max_resource = caps.maxResourceSize;
+    p->region = (rlvk_buffer_image_copy){ .imageExtent = { w, h, 1 },
+        .imageSubresource = { .aspectMask = aspect, .layerCount = 1 } };
+    return NULL;
+}
+
+static const char *support(pix_job *j, const rl_pix1_fixture *f, rl_pix1_source *src)
 {
     const rlvk_dev *v = j->v;
     if (!v || rl_vkdev_lost())
@@ -242,30 +297,37 @@ static const char *support(pix_job *j, rl_pix1_source *src)
     VkPhysicalDeviceProperties info;
     props((VkPhysicalDevice)(uintptr_t)v->phys, &info);
     const VkPhysicalDeviceLimits *l = &info.limits;
-#define LIMIT(name, need) if (l->name < (need)) return "PIX1 " #name
-    LIMIT(maxBoundDescriptorSets, 2u);
-    LIMIT(maxPerStageDescriptorStorageBuffers, j->storage);
-    LIMIT(maxDescriptorSetStorageBuffers, j->storage);
-    LIMIT(maxPerStageDescriptorSampledImages, j->slots);
-    LIMIT(maxDescriptorSetSampledImages, j->slots);
-    LIMIT(maxPerStageDescriptorSamplers, j->slots);
-    LIMIT(maxDescriptorSetSamplers, j->slots);
-    LIMIT(maxPerStageResources, j->storage + j->slots + 1);
-    LIMIT(maxFragmentCombinedOutputResources, j->storage + 1);
-    LIMIT(maxFramebufferWidth, j->extent.width);
-    LIMIT(maxFramebufferHeight, j->extent.height);
-    LIMIT(maxViewportDimensions[0], j->extent.width);
-    LIMIT(maxViewportDimensions[1], j->extent.height);
-    LIMIT(maxFragmentOutputAttachments, 1u);
-    LIMIT(maxColorAttachments, 1u);
-    if (j->depth && !(l->framebufferDepthSampleCounts & VK_SAMPLE_COUNT_1_BIT))
-        return "PIX1 framebufferDepthSampleCounts";
-#undef LIMIT
+    pix1_layout_need need = { .slots = j->slots, .samplers = !!j->slots, .storage = j->storage, .colors = 1 };
+    why = pix1_private_limits(l, need, j->extent, j->inputs, j->depth);
+    if (why)
+        return why;
     if (src->max_storage_bytes > l->maxStorageBufferRange)
         src->max_storage_bytes = l->maxStorageBufferRange;
+    size_t bytes = src->range_count ? 0 : 4;
+    for (unsigned i = 0; i < src->range_count; i++) {
+        if (src->ranges[i].bytes > UINT32_MAX - bytes)
+            return "PIX1 range size";
+        bytes += (size_t)src->ranges[i].bytes;
+    }
+    if (bytes > src->max_storage_bytes || 4 * (RL_PIX1_PREFIX + RL_PIX1_ROW_WORDS * src->range_capacity) > src->max_storage_bytes ||
+        4 * RL_PIX1_PAIR_WORDS * j->slots > src->max_storage_bytes)
+        return "PIX1 maxStorageBufferRange";
+    j->memory_bytes = (uint32_t)bytes;
     rl_hw hw = { 0 };
     bool known = rl_hwprofile_get(&hw);
     j->budget = rl_orbis_target_limits(&v->mem, known ? hw.ram_mb : 0, !known || hw.shared_memory);
+    for (unsigned i = 0; i <= j->slots + j->depth; ++i) {
+        uint32_t w = j->extent.width, h = j->extent.height;
+        if (i && !j->depth) {
+            w = i <= src->pair_count ? f->copies[i - 1].width : 1;
+            h = i <= src->pair_count ? f->copies[i - 1].height : 1;
+        }
+        if (w > l->maxImageDimension2D || h > l->maxImageDimension2D)
+            return "PIX1 maxImageDimension2D";
+        why = plan_image(j, i, w, h);
+        if (why)
+            return why;
+    }
     return NULL;
 }
 
@@ -289,46 +351,27 @@ static const char *flush(const pix_job *j, const rlvk_buf *b)
     return NULL;
 }
 
-static const char *image(pix_job *j, unsigned index, uint32_t w, uint32_t h, const void *pixels)
+static const char *image(pix_job *j, unsigned index, const void *pixels)
 {
     plane *p = &j->images[index];
     const rlvk_dev *v = j->v;
-    bool depth = index && j->depth;
-    VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : index ? VK_FORMAT_R8G8B8A8_UNORM : j->color_format;
-    VkImageAspectFlags aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (depth)
-        usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    else
-        usage |= index ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    VkImageFormatProperties caps;
-    if (rl_vkdev_result(j->formats((VkPhysicalDevice)(uintptr_t)v->phys, format, VK_IMAGE_TYPE_2D,
-                                   VK_IMAGE_TILING_OPTIMAL, usage, 0, &caps)))
-        return depth ? "PIX1 D32 usage" : format == VK_FORMAT_R8G8B8A8_UNORM ? "PIX1 RGBA8 usage" : "PIX1 RGBA16F usage";
-    if (w > caps.maxExtent.width || h > caps.maxExtent.height || !(caps.sampleCounts & VK_SAMPLE_COUNT_1_BIT))
-        return "PIX1 image extent or sample count";
-    uint64_t bytes = index ? (uint64_t)w * h * 4 : j->color_bytes;
-    if (bytes > caps.maxResourceSize || bytes > j->budget.item)
-        return "PIX1 image size";
-    const char *why = buffer(j, &p->upload, (size_t)bytes, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    const char *why = buffer(j, &p->upload, p->bytes, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT);
     if (why)
         return why;
-    memcpy(p->upload.map, pixels, (size_t)bytes);
+    memcpy(p->upload.map, pixels, p->bytes);
     why = flush(j, &p->upload);
     if (why)
         return why;
-    p->region = (rlvk_buffer_image_copy){ .imageExtent = { w, h, 1 },
-        .imageSubresource = { .aspectMask = aspect, .layerCount = 1 } };
     rlvk_image_create_info info = { .sType = RLVK_ST_IMAGE_CREATE_INFO, .imageType = RLVK_IMAGE_TYPE_2D,
-        .format = format, .extent = p->region.imageExtent, .mipLevels = 1, .arrayLayers = 1,
-        .samples = RLVK_SAMPLE_COUNT_1_BIT, .tiling = RLVK_IMAGE_TILING_OPTIMAL, .usage = usage };
+        .format = p->format, .extent = p->region.imageExtent, .mipLevels = 1, .arrayLayers = 1,
+        .samples = RLVK_SAMPLE_COUNT_1_BIT, .tiling = RLVK_IMAGE_TILING_OPTIMAL, .usage = p->usage };
     rlvk_handle handle;
     if (rl_vkdev_result(v->vkCreateImage(v->device, &info, NULL, &handle)))
         return "PIX1 image";
     p->image = handle;
     rlvk_memory_requirements req;
     v->vkGetImageMemoryRequirements(v->device, p->image, &req);
-    if (req.size > j->budget.device || req.size > j->budget.item || req.size > caps.maxResourceSize)
+    if (req.size > j->budget.device || req.size > j->budget.item || req.size > p->max_resource)
         return "PIX1 image budget";
     j->budget.device -= (size_t)req.size;
     int type = rl_vkdev_memory_type(v, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
@@ -342,7 +385,8 @@ static const char *image(pix_job *j, unsigned index, uint32_t w, uint32_t h, con
     if (rl_vkdev_result(v->vkBindImageMemory(v->device, p->image, p->memory, 0)))
         return "PIX1 image bind";
     VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = (VkImage)p->image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format, .subresourceRange = { aspect, 0, 1, 0, 1 } };
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = p->format,
+        .subresourceRange = { p->region.imageSubresource.aspectMask, 0, 1, 0, 1 } };
     VkImageView result;
     if (rl_vkdev_result(j->CreateImageView(j->dev, &view, NULL, &result)))
         return "PIX1 view";
@@ -352,15 +396,7 @@ static const char *image(pix_job *j, unsigned index, uint32_t w, uint32_t h, con
 
 static const char *upload(pix_job *j, const rl_pix1_fixture *f, const rl_pix1_source *src, const uint8_t *seed)
 {
-    size_t bytes = src->range_count ? 0 : 4;
-    for (unsigned i = 0; i < src->range_count; i++) {
-        if (src->ranges[i].bytes > UINT32_MAX - bytes)
-            return "PIX1 range size";
-        bytes += (size_t)src->ranges[i].bytes;
-    }
-    if (bytes > src->max_storage_bytes || 4 * (RL_PIX1_PREFIX + RL_PIX1_ROW_WORDS * src->range_capacity) > src->max_storage_bytes ||
-        4 * RL_PIX1_PAIR_WORDS * j->slots > src->max_storage_bytes)
-        return "PIX1 maxStorageBufferRange";
+    size_t bytes = j->memory_bytes;
     const char *why = buffer(j, &j->buffers[MEMORY], bytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     if (why)
         return why;
@@ -386,9 +422,9 @@ static const char *upload(pix_job *j, const rl_pix1_fixture *f, const rl_pix1_so
     }
     why = buffer(j, &j->result, j->bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT);
     if (!why)
-        why = image(j, 0, j->extent.width, j->extent.height, seed);
+        why = image(j, 0, seed);
     if (!why && j->depth)
-        why = image(j, 1, j->extent.width, j->extent.height, seed + j->color_bytes);
+        why = image(j, 1, seed + j->color_bytes);
     if (why || !j->slots)
         return why;
     VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -402,11 +438,11 @@ static const char *upload(pix_job *j, const rl_pix1_fixture *f, const rl_pix1_so
     for (unsigned i = 0; i < j->slots; i++) {
         const rl_pix1_rgba8 *copy = &f->copies[i];
         if (i >= packed.slot_count)
-            why = image(j, i + 1, 1, 1, &(uint32_t){ 0 });
+            why = image(j, i + 1, &(uint32_t){ 0 });
         else if (packed.slots[i].view != copy->view || packed.slots[i].version != copy->version)
             return "PIX1 slot identity";
         else
-            why = image(j, i + 1, copy->width, copy->height, copy->texels);
+            why = image(j, i + 1, copy->texels);
         if (why)
             return why;
     }
@@ -636,9 +672,8 @@ const char *rl_pix1_vk(rl_pix1_fixture *f)
 {
     if (!f || atomic_exchange(&f->consumed, true))
         return "PIX1 consumed";
-    pix_job *j = calloc(1, sizeof *j);
-    if (!j)
-        return "PIX1 job";
+    pix_job plan = { 0 };
+    pix_job *j = &plan;
     rl_pix1_source src;
     const char *why = shape(j, f, &src);
     if (!why && atomic_load(f->cancelled))
@@ -647,14 +682,16 @@ const char *rl_pix1_vk(rl_pix1_fixture *f)
         why = "PIX1 draw registration";
     if (!why) {
         j->v = rl_vkdev();
-        why = support(j, &src);
+        why = support(j, f, &src);
     }
     if (!why && j->bytes > j->budget.item)
         why = "PIX1 seed budget";
-    if (why) {
-        free(j);
+    if (why)
         return why;
-    }
+    j = malloc(sizeof *j);
+    if (!j)
+        return "PIX1 job";
+    *j = plan;
     size_t bytes = j->bytes;
     uint8_t *pixels = malloc(bytes);
     rl_pix1_sink *sink = NULL;
