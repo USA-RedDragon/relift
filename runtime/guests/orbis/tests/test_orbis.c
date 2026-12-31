@@ -18508,6 +18508,8 @@ TEST(orbis_ps5_agc_create_prim_state_refuses_unmeasured_inputs)
 }
 #endif
 
+#include "fast_relocation_test.inc"
+
 TEST(orbis_ps5_agc_create_shader_relocates_self_relative_header)
 {
     g_c = boot(NULL);

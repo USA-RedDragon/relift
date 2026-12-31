@@ -4,6 +4,7 @@
 #include "wave_report.h"
 #include "videoout.h"
 #include "agc_flip.h"
+#include "agc_shader_layout.h"
 
 #include "fault_exit.h"
 #include "agc_defaults.inc"
@@ -198,21 +199,6 @@ uint64_t h_sceAgcGetRegisterDefaults2Internal(rl_orbis_call *k)
 {
     return get_defaults(k, 1, "sceAgcGetRegisterDefaults2Internal");
 }
-
-typedef struct agc_shader_header {
-    uint32_t magic, version;
-    uint64_t user, code, cx, sh, specials, inputs, outputs;
-    uint32_t size, length, constants, target, input_count;
-    uint16_t scratch, output_count, special_size;
-    uint8_t stage, cx_count, sh_count, padding[3];
-} agc_shader_header;
-
-typedef struct agc_shader_user {
-    uint64_t tables[5];
-    uint16_t eud, srt, counts[5], padding;
-} agc_shader_user;
-
-_Static_assert(sizeof(agc_shader_header) == 96 && sizeof(agc_shader_user) == 56, "AGC header layout");
 
 static bool interpolant_header(uint64_t base, unsigned stage, agc_shader_header *h)
 {
