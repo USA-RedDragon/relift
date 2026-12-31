@@ -1,6 +1,7 @@
 /** @file fast_run.c
  * @brief Detached consumer of fast_entry, fast_ranges, fast_slots and fast_commit. */
 #include "fast_draw_internal.h"
+#include "fast_unit_run_internal.h"
 #include "compute.h"
 #include "orbis_int.h"
 #include "unchanged.h"
@@ -18,6 +19,16 @@ typedef struct {
     uint32_t bytes[5], count;
     rlvk_handle sets[2], layout, pipeline, descriptors, commands, fence;
 } fast_job;
+
+/** @brief Borrow either a point match or the checked unit projection.
+ * A non-null group always comes from the unit preflight. */
+typedef struct {
+    const rl_fast_candidate *candidate;
+    const rl_fast_variant *variant;
+    const rl_orbis_fast_launch *launch;
+    const rl_fast_wave *const *wave;
+    const rl_fast_unit_group *unit;
+} fast_request;
 
 static const char *publication(const rl_fast_candidate *c)
 {
@@ -49,7 +60,7 @@ static const char *publication(const rl_fast_candidate *c)
     return NULL;
 }
 
-static const char *shape(fast_job *j, const rl_fast_match *m, const rl_fast_inputs *in)
+static const char *shape(fast_job *j, const fast_request *m, const rl_fast_inputs *in)
 {
     if (!m || !m->candidate || !m->variant || !in || !in->cancelled)
         return "FAST request";
@@ -58,11 +69,12 @@ static const char *shape(fast_job *j, const rl_fast_match *m, const rl_fast_inpu
         return "FAST variant";
     uint32_t waves = m->variant->waves;
     if (!waves || waves > 2 || m->variant != &c->variants[waves - 1] || c->version != 1 || c->stage != 2 ||
-        c->wave_size != 64 || m->launch.wave_size != 64 || m->launch.count != 1 || m->launch.instances != 1)
+        c->wave_size != 64 || m->launch->wave_size != 64 ||
+        m->launch->count != (m->unit ? 3u : 1u) || m->launch->instances != 1)
         return "FAST variant";
     if (c->images || c->image_capacity)
         return "FAST image bindings";
-    if (c->user_count > 32 || c->user_count != m->launch.user_count || c->entry_count > c->user_count ||
+    if (c->user_count > 32 || c->user_count != m->launch->user_count || c->entry_count > c->user_count ||
         c->omitted_count != c->user_count - c->entry_count || !c->rows || !c->row_count || c->row_count > 256)
         return "FAST entry counts";
     if (c->ranges > 64 || !in->count || in->count > (c->ranges ? c->ranges : 1))
@@ -98,7 +110,7 @@ static const char *shape(fast_job *j, const rl_fast_match *m, const rl_fast_inpu
     return NULL;
 }
 
-static const char *pack(uint32_t *p, const rl_fast_match *m, const rl_fast_inputs *in)
+static const char *pack(uint32_t *p, const fast_request *m, const rl_fast_inputs *in)
 {
     const rl_fast_candidate *c = m->candidate;
     const rl_fast_layout *e = &m->variant->entry;
@@ -140,7 +152,7 @@ static const char *pack(uint32_t *p, const rl_fast_match *m, const rl_fast_input
             seen[reg] = true;
             if (used < n && reg == c->entry_users[used]) {
                 base[e->indices + used] = reg;
-                base[e->values + used++] = m->launch.user[k];
+                base[e->values + used++] = m->launch->user[k];
             } else if (omitted >= c->omitted_count || c->omitted_users[omitted++] != reg) {
                 return "FAST user placement";
             }
@@ -155,7 +167,7 @@ static const char *pack(uint32_t *p, const rl_fast_match *m, const rl_fast_input
             d[0] = (uint32_t)row.mask;
             d[1] = (uint32_t)(row.mask >> 32);
             for (unsigned lane = 0; lane < 64; ++lane)
-                if (row.mask & (UINT64_C(1) << lane))
+                if (m->unit || (row.mask & (UINT64_C(1) << lane)))
                     d[2 + lane] = v->value[lane];
         }
     }
@@ -364,7 +376,7 @@ static void release_job(rlvk_retired *entry)
     free(j);
 }
 
-static const char *prepare(fast_job *j, const rl_fast_match *m, const rl_fast_inputs *in, rl_fast_token *token)
+static const char *prepare(fast_job *j, const fast_request *m, const rl_fast_inputs *in, rl_fast_token *token)
 {
     const rlvk_dev *v = j->v;
     for (unsigned i = 0; i < j->count; ++i) {
@@ -495,12 +507,15 @@ const char *rl_fast_check_command(rl_fast_words record, uint32_t vertices, uint3
     return NULL;
 }
 
-static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geometry *geometry)
+static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geometry *geometry,
+                           const rl_fast_unit_group *unit)
 {
     uint32_t h[12];
     if (rl_vkdev_read_begin(j->v, &j->buf[3]))
         return "FAST scratch read";
     memcpy(h, j->buf[3].map, sizeof h);
+    uint32_t position[12];
+    const char *unit_stop = unit ? rl_fast_unit_scratch(unit, j->buf[3].map, position) : NULL;
     rl_vkdev_read_end();
     uint32_t waves = token->variant->waves, limit = 64 * waves;
     uint32_t sent = 0, vertices = 0, triangles = 0;
@@ -519,6 +534,8 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
         return "FAST group status";
     if (sent != 1 || vertices > limit || triangles > limit || !!vertices != !!triangles)
         return "FAST allocation counts";
+    if (unit_stop)
+        return unit_stop;
     token->data = malloc(j->bytes[2]);
     if (!token->data)
         return "FAST private copy";
@@ -528,6 +545,8 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
     rl_vkdev_read_end();
     const uint32_t *p = token->data;
     const char *why = rl_fast_check_command((rl_fast_words){ p, j->bytes[2] / 4 }, vertices, triangles, limit);
+    if (!why && unit)
+        why = rl_fast_unit_record(unit, position, p);
     if (why)
         return why;
     const rl_fast_candidate *c = token->candidate;
@@ -542,8 +561,8 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
     return NULL;
 }
 
-const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out,
-                            rl_fast_geometry *geometry)
+static const char *compute(const fast_request *match, const rl_fast_inputs *in, rl_fast_token *out,
+                           rl_fast_geometry *geometry)
 {
     if (!out)
         return "FAST result";
@@ -574,7 +593,7 @@ const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in
             rl_vkdev_retire(&j->retired, release_job);
             return "FAST fence";
         }
-        why = collect(j, &pending, geometry);
+        why = collect(j, &pending, geometry, match->unit);
     }
     const rlvk_dev *device = j->v;
     rlvk_buf output = { 0 };
@@ -594,6 +613,31 @@ const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in
         geometry->buffer = output;
     }
     return why;
+}
+
+const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out,
+                            rl_fast_geometry *geometry)
+{
+    if (!match || !out)
+        return compute(NULL, in, out, geometry);
+    const fast_request request = { .candidate = match->candidate, .variant = match->variant,
+        .launch = &match->launch, .wave = match->wave };
+    return compute(&request, in, out, geometry);
+}
+
+const char *rl_fast_unit_run(const rl_fast_unit_match *match, const rl_fast_inputs *in, rl_fast_token *out)
+{
+    if (!out)
+        return "FAST result";
+    *out = (rl_fast_token){ 0 };
+    rl_fast_wave wave;
+    const char *why = rl_fast_unit_preflight(match, in, &wave);
+    if (why)
+        return why;
+    const rl_fast_wave *waves[] = { &wave };
+    const fast_request request = { .candidate = &match->pin->candidate, .variant = match->variant,
+        .launch = &match->snapshot.launch, .wave = waves, .unit = &match->snapshot.group };
+    return compute(&request, in, out, NULL);
 }
 
 const char *rl_fast_run(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out)
