@@ -464,7 +464,7 @@ impl Effect {
                 } else {
                     sdwa && i.field("DST_UNUSED") == Some(2)
                 };
-                if name == "V_MAC_F32" || preserve {
+                if partial || name == "V_MAC_F32" || preserve {
                     self.read.push(V(d));
                 }
                 self.write.push(V(d));

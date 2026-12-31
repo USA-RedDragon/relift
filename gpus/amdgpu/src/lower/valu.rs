@@ -1968,7 +1968,11 @@ impl Tx {
         if destination
             && !modified_sdwa
             && ((get("OMOD") != 0 && !half_scale && !sdwa_double)
-                || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp && !pixel_sdwa))
+                || (get("CLAMP") != 0
+                    && !saturating_add
+                    && !sdwa_clamp
+                    && !pixel_sdwa
+                    && !wave_extrema))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }
