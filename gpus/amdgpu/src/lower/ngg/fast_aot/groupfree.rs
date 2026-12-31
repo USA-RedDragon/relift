@@ -13,7 +13,9 @@
 //! Require identical deterministic arithmetic, immutable authorized total
 //! reads with identical bounds and nonfetch behavior for each key (including
 //! v5-indexed loads), no lane addressing, derivatives or observable fetch counts,
-//! no faults, no observers of invocation multiplicity, and all existing
+//! and no writers through aliases. Every SMEM load additionally requires
+//! DrawWideScalarSnapshot across all waves and splits, even for dead data.
+//! Require no faults, no observers of multiplicity, and all existing
 //! contract obligations. No draw, profile, placement or publication follows.
 //! This certificate rests on those named premises. No production path calls it,
 //! no obligation is cleared, and it translates no shader.
@@ -25,6 +27,16 @@ use crate::lower::Register::{Scalar, Scc, Vector};
 use crate::lower::{Register, RegisterAccess, fast_ready, fast_wait};
 use std::collections::BTreeSet;
 
+/// Additional open evidence for the exact draw, not a verified property.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScalarReadObligation {
+    /// All waves in every split see one synchronized, immutable snapshot
+    /// through completion. Each reached SMEM site resolves the same mapping,
+    /// bounds, descriptor policy, fetch decision and defined result bits.
+    /// Exclude writers through aliases and observers of read multiplicity.
+    DrawWideScalarSnapshot,
+}
+
 /// For this exact borrowed contract, each ordered corner has the same
 /// enabled POS and PARAM bits under the module premises. Local slot indices
 /// themselves need not agree. Re-establish the premises for every delivery.
@@ -35,9 +47,15 @@ pub struct Certificate<'a> {
     uniform: Vec<u8>,
     vertex: bool,
     instance: bool,
+    scalar_reads: Option<ScalarReadObligation>,
 }
 
 impl<'a> Certificate<'a> {
+    /// Still open for every reached SMEM load, even with no live result.
+    #[must_use]
+    pub fn scalar_read_obligation(&self) -> Option<ScalarReadObligation> {
+        self.scalar_reads
+    }
     pub fn contract(&self) -> &'a Contract<'a> {
         self.contract
     }
@@ -379,11 +397,15 @@ pub fn prove<'a>(c: &'a Contract<'a>) -> Check<Certificate<'a>> {
         return Err("domain");
     }
     let mut state = State::new();
+    let mut scalar_reads = None;
     for (node, row) in graph.graph().nodes.iter().zip(c.access()) {
         if !matches!(node.flow, Flow::Next(_) | Flow::End) {
             return Err("control");
         }
         state.step(&node.inst, row)?;
+        if node.inst.encoding().name == "ENC_SMEM" {
+            scalar_reads = Some(ScalarReadObligation::DrawWideScalarSnapshot);
+        }
     }
     fast_wait::prove(graph)?;
     let mut uniform = BTreeSet::new();
@@ -417,5 +439,6 @@ pub fn prove<'a>(c: &'a Contract<'a>) -> Check<Certificate<'a>> {
         uniform: uniform.into_iter().collect(),
         vertex,
         instance,
+        scalar_reads,
     })
 }

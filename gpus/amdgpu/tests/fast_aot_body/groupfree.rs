@@ -411,3 +411,32 @@ fn two_splits_keep_order_and_attributes() {
     narrow.extend(piece(&m, &keys[30..], &[[0, 1, 2]]));
     assert_eq!(wide, narrow);
 }
+
+#[test]
+fn scalar_snapshot() {
+    use groupfree::ScalarReadObligation::DrawWideScalarSnapshot;
+
+    let plain = program(KEY, false);
+    let c = checked(&plain, false);
+    assert_eq!(groupfree::prove(&c).unwrap().scalar_read_obligation(), None);
+    for (read, loads) in [
+        (0x7e14_0214, vec![0xf400_0504, 0xfa00_0000, LG0]),
+        (KEY, vec![0xf400_0504, 0xfa00_0000, LG0]),
+        (
+            0x7e14_0214,
+            vec![0xf404_0304, 0xfa00_0000, LG0, 0xf400_0506, 0xfa00_0000, LG0],
+        ),
+    ] {
+        let mut words = program(read, false);
+        words.splice(15..15, loads);
+        let c = with_count(&words, false, 2);
+        let proof = groupfree::prove(&c).unwrap();
+        assert_eq!(proof.uniform_words(), &[8, 9]);
+        assert_eq!(proof.scalar_read_obligation(), Some(DrawWideScalarSnapshot));
+        assert!(
+            c.open()
+                .required
+                .contains(&Obligation::ImmutableReadAuthority)
+        );
+    }
+}
