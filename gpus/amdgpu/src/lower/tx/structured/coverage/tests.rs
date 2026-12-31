@@ -75,6 +75,28 @@ fn coverage_rejects_wave_guesses_and_post_exit_samples() {
 }
 
 #[test]
+fn sampled_wait_is_neither_export_nor_kill() {
+    let tail = [
+        0xbefe041e, 0xf800140f, 0x504, 0xbf8c0000, 0xf8000811, 7, 0xbf810000,
+    ];
+    let graph = program(&[&PREFIX, &REDUCE, &SAMPLE, &tail]);
+    let wave = WaveSize::Wave64;
+    assert!(Coverage::prove(&graph, wave).is_err());
+    let proof = Coverage::sampled_mrt(&graph, wave).unwrap();
+    proof.commit(9).unwrap();
+    assert!(proof.needs_kill(9));
+    assert!(proof.commit(10).is_err());
+    assert!(!proof.needs_kill(10));
+    proof.commit(11).unwrap();
+    assert!(!proof.needs_kill(11));
+    assert!(proof.commit(12).is_err());
+    let branch = program(&[&PREFIX, &SAMPLE, &[0xbf840001, 0xbf800000], &tail]);
+    assert!(Coverage::sampled_mrt(&branch, wave).is_err());
+    let null = program(&[&PREFIX, &REDUCE, &SAMPLE, &[0xbf840007], &tail, &NULL]);
+    assert!(Coverage::sampled_mrt(&null, wave).is_err());
+}
+
+#[test]
 fn vcc_as_saved_coverage_must_survive_intact() {
     let mut prefix = PREFIX;
     prefix[0] = 0xbeea047e;

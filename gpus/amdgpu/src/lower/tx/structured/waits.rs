@@ -4,8 +4,8 @@ use std::ops::Range;
 
 /// RDNA 2 §§4.4, 12.2: express a literal wait as a single SOPP without
 /// changing branch offsets. Structured pixels have no stores or returning
-/// GDS operations, and coverage proves an uninterrupted terminal EXP tail.
-/// Neither VS nor EXP nor pipeline dependencies complete a load.
+/// GDS operations. Between survivor exports, a wait stays at its original
+/// site. Neither VS nor EXP nor pipeline dependencies complete a load.
 pub fn normalize_pixel_wait(i: &mut Inst) -> Result<bool, &'static str> {
     let imm = i.raw[0] & 0xffff;
     let value = match i.name() {

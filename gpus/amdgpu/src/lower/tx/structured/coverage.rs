@@ -55,6 +55,14 @@ impl<'g> Coverage<'g> {
     }
 
     pub(super) fn checked(graph: &'g Graph, wave: WaveSize, mode: CheckedMode) -> Res<Self> {
+        Self::analyze(graph, wave, mode, false)
+    }
+
+    pub(super) fn sampled_mrt(graph: &'g Graph, wave: WaveSize) -> Res<Self> {
+        Self::analyze(graph, wave, CheckedMode::default(), true)
+    }
+
+    fn analyze(graph: &'g Graph, wave: WaveSize, mode: CheckedMode, material: bool) -> Res<Self> {
         let exit = mode.exit;
         let width = MaskWidth::new(wave);
         let mut save = None;
@@ -102,7 +110,16 @@ impl<'g> Coverage<'g> {
             .iter()
             .position(|i| i.field("TGT") != Some(8))
             .unwrap_or(0);
+        let ordered_wait = material
+            && !cyclic
+            && null.is_none()
+            && p[..first].iter().all(|i| !i.name().contains("BRANCH"))
+            && matches!(&p[first..end], [a, wait, b]
+                if a.raw[0] == 0xf800_140f && wait.name() == "S_WAITCNT" && b.raw[0] == 0xf800_0811);
         for (k, i) in p[first..end].iter().enumerate() {
+            if ordered_wait && k == 1 {
+                continue;
+            }
             if i.name() != "EXP"
                 || !matches!(i.field("TGT"), Some(0..=8))
                 || i.field("EN").is_none_or(|en| en == 0)
@@ -464,7 +481,7 @@ impl<'g> Coverage<'g> {
     }
 
     pub(super) fn commit(&self, site: usize) -> Res<()> {
-        if !self.exports.contains(&site) {
+        if !self.exports.contains(&site) || self.graph.nodes[site].inst.name() != "EXP" {
             return Err(stop("coverage not a survivor export"));
         }
         Ok(())

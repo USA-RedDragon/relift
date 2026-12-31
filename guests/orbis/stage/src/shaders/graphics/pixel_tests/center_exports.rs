@@ -39,6 +39,78 @@ fn sampled_center_export_masks() {
 }
 
 #[test]
+fn sampled_mrt_wait_orders_sources() {
+    let launch = |p: &[u32]| catalog_inputs(p, 0x14, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut code = CENTER[..14].to_vec();
+    code.extend([
+        0x7e1002ff, 0x38003c00, 0x7e1202ff, 0x3c003400, 0xbefe041e, 0xf800140f, 0x908, 0xbf8c0000,
+        0xf8000811, 7, 0xbf810000,
+    ]);
+    let rows = launch(&code).expect("wait before second sampled target");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.sampled_masks[key], 0x1f);
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
+    let unlinked = [
+        &CENTER[..5],
+        &CENTER[6..8],
+        &[0x7e040280, 0x7e060280],
+        &code[12..],
+    ]
+    .concat();
+    let draw = catalog_inputs(&unlinked, 0x14, [0x320, 0x320, 2, 0xc0000, 0, 0])
+        .expect("unlinked sampled MRT wait");
+    let (draw_key, (_, module)) = draw.entries.first_key_value().unwrap();
+    assert_eq!(draw.sampled_masks[draw_key], 0x1f);
+    assert_eq!(draw.pixel_snapshots[draw_key].samples, [[0, 8]]);
+    if let Some(dir) = std::env::var_os("RELIFT_EXPORT_SPV") {
+        let mut text = String::new();
+        draw.emit(&mut text).unwrap();
+        draw.emit_indirect(&mut text).unwrap();
+        let dir = std::path::Path::new(&dir);
+        let bytes = module
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<_>>();
+        relift_cache::write_if_changed(&dir.join("wait.spv"), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join("wait.inc"), text.as_bytes()).unwrap();
+    }
+    let mut early = code.clone();
+    early[14..22].rotate_right(1);
+    let reference = launch(&early).expect("wait before both sampled targets");
+    assert_eq!(spv, &reference.entries.first_key_value().unwrap().1.1);
+    let mut both = early.clone();
+    both.insert(22, 0xbf8c0000);
+    let redundant = launch(&both).expect("ready pair with an intervening wait");
+    assert_eq!(spv, &redundant.entries.first_key_value().unwrap().1.1);
+    let mut after_done = early;
+    after_done.insert(24, 0xbf8c0000);
+    assert!(launch(&after_done).is_err());
+    let mut twice = code.clone();
+    twice.insert(21, 0xbf8c0000);
+    assert!(launch(&twice).is_err());
+    let mut missing = code.clone();
+    missing.remove(21);
+    assert!(launch(&missing).is_err_and(|e| e.contains("VM completion")));
+    for (site, word) in [
+        (20, 0x904),
+        (21, 0xbf8c0001),
+        (21, 0xbf8c0080),
+        (21, 0xbf800000),
+        (21, 0x7e100280),
+        (19, 0xf8001c0f),
+        (22, 0xf8001811),
+        (22, 0xf8001890),
+        (21, 0xbf840002),
+        (19, 0xf800040f),
+        (22, 0xf8000011),
+    ] {
+        let mut bad = code.clone();
+        bad[site] = word;
+        assert!(launch(&bad).is_err(), "site {site} word {word:x}");
+    }
+}
+
+#[test]
 fn sampled_center_export_near_misses() {
     for (format, tail) in [
         (1, [0xf8001801, 255]),

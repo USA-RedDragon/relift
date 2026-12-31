@@ -306,6 +306,9 @@ fn lower_with_slots(
             let prove = |cohorts, reload| {
                 let mut proof = if cohorts {
                     coverage::Coverage::cohorts(&graph, wave)?
+                } else if selected.is_some() && !samples.is_empty() && options.color_format == 0x14
+                {
+                    coverage::Coverage::sampled_mrt(&graph, wave)?
                 } else {
                     coverage::Coverage::prove(&graph, wave)?
                 };
