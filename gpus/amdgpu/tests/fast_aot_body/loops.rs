@@ -10,7 +10,7 @@ const USERS11: [u8; 11] = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11];
 
 /// A waited descriptor in s24:27 supplies the bound in s28 and a repeated
 /// scalar read. Lane k retires when s29 reaches its existing byte offset.
-fn counted(extra: &[u32]) -> Vec<u32> {
+pub(super) fn counted(extra: &[u32]) -> Vec<u32> {
     let mut words = program(false);
     let at = words.iter().position(|&w| w == 0x887c0802).unwrap();
     let mut body = vec![
