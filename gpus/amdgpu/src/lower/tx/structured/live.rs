@@ -64,6 +64,14 @@ pub struct PixelAot {
     pub depth_format: u32,
     /// Require the full immutable graphics ABI 3 bank at set 1, binding 2.
     pub math_bank: bool,
+    /// Require exact SPI_PS_INPUT_ENA and SPI_PS_INPUT_ADDR, even for unused slots.
+    pub ps_input_addr: u32,
+    /// SPI_PS_IN_CONTROL.NUM_INTERP, not the number of referenced attributes.
+    pub declared: u32,
+    /// P0 attribute mask, requiring the first provoking vertex.
+    pub flat: u32,
+    /// Two bits per attribute for linked low and high half words.
+    pub packed: u32,
 }
 
 pub(super) struct Memory {
@@ -442,5 +450,9 @@ pub fn lower_pixel_aot(
         color_format: options.color_format,
         depth_format,
         math_bank,
+        ps_input_addr: options.ps_input_addr,
+        declared,
+        flat: inputs.flat,
+        packed: inputs.packed,
     })
 }
