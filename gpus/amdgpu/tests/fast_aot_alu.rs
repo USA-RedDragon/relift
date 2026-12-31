@@ -445,7 +445,7 @@ fn mulmod_boundary() {
 #[test]
 fn mulmod_refusals() {
     for (bits, why) in [
-        (HALF ^ 0x100, "MUL DWORD"),
+        (HALF ^ 0x100, "FAST partial NaN payload"),
         (DOUBLE ^ 0x10000, "MUL DWORD"),
         (CLAMP | 0x08000000, "MUL DWORD"),
         (HALF | 0x40000000, "MUL DWORD"),
