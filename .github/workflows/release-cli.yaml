@@ -105,7 +105,8 @@ jobs:
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: |
           echo 'CARGO_PROFILE_RELEASE_LTO=off' >> "$GITHUB_ENV"
-          echo 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_RELEASE_OPT_LEVEL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256' >> "$GITHUB_ENV"
       - name: Build relift's crates
         env:
           RELIFT_CLI_RUST_NOTICES: ${{ github.workspace }}/target/cli-notices/relift-cli-LICENSE.txt

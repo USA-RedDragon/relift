@@ -58,6 +58,9 @@ class Cross(unittest.TestCase):
                 self.assertEqual('RELIFT_CLI_RUST_NOTICES=' in out, flag == '--cli-notices')
                 for setting in ['LTO=off', 'OPT_LEVEL=0', 'CODEGEN_UNITS=256']:
                     self.assertEqual('CARGO_PROFILE_RELEASE_' + setting in out, flag == '--ci-link')
+                if flag == '--cli-notices':
+                    for setting in ['LTO', 'OPT_LEVEL', 'CODEGEN_UNITS']:
+                        self.assertIn('CARGO_PROFILE_RELEASE_' + setting, out.splitlines())
                 self.assertNotIn('CARGO_PROFILE_RELEASE_STRIP', out)
                 self.assertNotIn('CARGO_PROFILE_RELEASE_PANIC', out)
 

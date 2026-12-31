@@ -20,7 +20,7 @@ if [[ ${2:-} == --ci-link ]]; then
 elif [[ ${2:-} == --cli-notices ]]; then
   test -s "$ROOT/target/cli-notices/relift-cli-LICENSE.txt"
   notice=(-e RELIFT_CLI_RUST_NOTICES=/project/target/cli-notices/relift-cli-LICENSE.txt -e RELIFT_CLI_VERSION
-    -e RELIFT_RELEASE_C_PREFIX_MAPS=1 -e CARGO_PROFILE_RELEASE_LTO -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS)
+    -e RELIFT_RELEASE_C_PREFIX_MAPS=1 -e CARGO_PROFILE_RELEASE_LTO -e CARGO_PROFILE_RELEASE_OPT_LEVEL -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS)
 fi
 docker run --rm "${notice[@]}" "${DOCKER_CPUS[@]}" -v "$ROOT:/project" -w /project -e TARGET -e OWNER -e CARGO_BUILD_JOBS -e MIRROR_BASE "$CROSS_IMAGE" bash -euo pipefail -c '
   pinned=$(sed -n "s/^channel = \"\(.*\)\"$/\1/p" rust-toolchain.toml)

@@ -49,7 +49,8 @@ check_cli() {
     /CARGO_PROFILE_RELEASE_/ {
       if (!profile_gate || job != "crates") bad = 1
       if ($0 == "          echo '\''CARGO_PROFILE_RELEASE_LTO=off'\'' >> \"$GITHUB_ENV\"") lto++
-      if ($0 == "          echo '\''CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16'\'' >> \"$GITHUB_ENV\"") units++
+      if ($0 == "          echo '\''CARGO_PROFILE_RELEASE_OPT_LEVEL=0'\'' >> \"$GITHUB_ENV\"") opt++
+      if ($0 == "          echo '\''CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256'\'' >> \"$GITHUB_ENV\"") units++
       overrides++
     }
     $0 == "      - *cli-check-profile" { profile_reuse[job]++ }
@@ -61,7 +62,7 @@ check_cli() {
       if (dispatch != 1 || job_if["desktop"]) {
         print "CLI desktop build must run on CI, tag pushes and manual rehearsal" > "/dev/stderr"; exit 1
       }
-      if (bad || lto != 1 || units != 1 || overrides != 2 || profile_reuse["relift"] != 1 || profile_reuse["desktop"] != 1) {
+      if (bad || lto != 1 || units != 1 || opt != 1 || overrides != 3 || profile_reuse["relift"] != 1 || profile_reuse["desktop"] != 1) {
         print "CLI cheap profile must be scoped to non-tag CI builds" > "/dev/stderr"; exit 1
       }
       if (sign != 1 || upload != 1 || gated["components"] != 1 || gated["publish"] != 1 || job_if["components"] != 1 || job_if["publish"] != 1) {
