@@ -2941,6 +2941,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 conditional PIX1 fragment compilation
 
+- PIX1 can save entry coverage and remove a proved predicate in one wave-width `S_ANDN2` before restoring exact EXEC. [Tests](gpus/amdgpu/tests/pixreduce.rs) cover SGPR and VCC destinations. Unknown mask writes, aliasing the live save, unproved SCC exits, memory issue between retirement and exact restore, and loops after such an exit remain refused.
+
 - PIX1 allows normalized waits between exports and plain V_MOV_B32 after EXPCNT zero since the latest export. No interior branch entries, new reads, post-DONE work or live NULL-only exits. Other interleaved arithmetic and partial export waits before a move need a source lifetime proof.
 
 - PIX1 raw MUBUF byte and short loads require one immutable grant and descriptor extent for the entire containing word. Guest OOB returns zero; an in-bounds odd short or partial backing word faults. D16 merges, stores, atomics and unproved format conversions remain unsupported. This is compiler support, not host admission or a console result.

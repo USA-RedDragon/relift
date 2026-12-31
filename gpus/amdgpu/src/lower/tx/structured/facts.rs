@@ -334,7 +334,19 @@ impl Facts {
                 return Ok(());
             }
             Action::Reduce { dst, live, remove } => {
-                if self.coverage & (1 << live) == 0 || self.masks & (1 << remove) == 0 {
+                if self.masks & (1 << remove) == 0 {
+                    return Err(stop("PIX1 reduction mask"));
+                }
+                if live == 126 {
+                    let written = width.bits << dst;
+                    if self.pending & written != 0 || !self.full || self.whole || self.retired {
+                        return Err(stop("PIX1 entry reduction overlap or phase"));
+                    }
+                    self.launch_primitive &= written & (1 << options.user_sgprs) == 0;
+                    self.scalar &= !written;
+                    self.masks |= 1 << dst;
+                    self.coverage |= 1 << dst;
+                } else if self.coverage & (1 << live) == 0 {
                     return Err(stop("PIX1 reduction mask"));
                 }
                 self.scc = false;

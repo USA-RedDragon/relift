@@ -154,6 +154,15 @@ impl Coverage {
             self.temporary = Some(d);
             return Ok(Action::Narrow(d));
         }
+        if name == w.andn2 && a == EXEC_LO && self.saved.is_none() && w.valid(d) && w.valid(b) {
+            self.saved = Some(d);
+            self.reduced = true;
+            return Ok(Action::Reduce {
+                dst: d,
+                live: EXEC_LO,
+                remove: b,
+            });
+        }
         if name == w.andn2
             && Some(a) == self.saved
             && (d == a || d == EXEC_LO)
@@ -242,12 +251,23 @@ impl<'a> Exits<'a> {
         let mut phase = 0;
         let mut reduction = None;
         let mut retired = false;
+        let mut captured = false;
         for (k, n) in nodes[..first].iter().enumerate() {
             phases[k] = phase;
             if entries[k] {
                 reduction = None;
             }
             let name = n.inst.name();
+            if captured && retired {
+                if n.flow.successors().any(|t| t <= k) {
+                    return Err(stop("PIX1 loop after entry reduction exit"));
+                }
+                if !coverage.exact
+                    && (super::reads::handles(&n.inst) || n.inst.encoding().name.contains("MIMG"))
+                {
+                    return Err(stop("PIX1 issue before entry reduction restore"));
+                }
+            }
             let action = match n.flow {
                 Flow::Branch { taken, .. } if taken >= end => {
                     let execz = name == "S_CBRANCH_EXECZ";
@@ -281,6 +301,7 @@ impl<'a> Exits<'a> {
                 Flow::Next(_) => coverage.step(&n.inst, wave)?,
                 _ => return Err(stop("PIX1 control enters export or temporary mask")),
             };
+            captured |= matches!(action, Action::Reduce { live: EXEC_LO, .. });
             reduction = match action {
                 Action::Reduce { dst, .. } => Some(dst),
                 Action::Restore(_) => reduction,
@@ -294,6 +315,7 @@ impl<'a> Exits<'a> {
                     | Action::Restore(_)
                     | Action::Narrow(_)
                     | Action::Reduce { dst: EXEC_LO, .. }
+                    | Action::Reduce { live: EXEC_LO, .. }
             ) {
                 phase += 1;
             }
