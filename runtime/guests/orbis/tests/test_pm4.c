@@ -2039,6 +2039,7 @@ static void RLVK_CALL drop_target_image(rlvk_handle device, rlvk_handle image, c
 #include "draw_caps_test.inc"
 #include "sample_kept_test.inc"
 #include "texture_versions_test.inc"
+#include "material_versions_test.inc"
 #include "dcc_clear_test.inc"
 #include "dcc_expanded.inc"
 

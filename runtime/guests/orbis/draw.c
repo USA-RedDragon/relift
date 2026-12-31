@@ -143,9 +143,8 @@ typedef struct draw_texture {
 } draw_texture;
 
 typedef struct texture_content {
-    rl_orbis_attachment image;
+    rl_orbis_texture texture;
     uint64_t version;
-    uint32_t format, block, selectors;
 } texture_content;
 
 typedef struct draw_sets {
@@ -155,7 +154,8 @@ typedef struct draw_sets {
 
 typedef struct rl_orbis_draw_spare {
     draw_sets idle_sets;
-    texture_content front;
+    texture_content *inputs;
+    unsigned ninputs;
     rl_orbis_tile_workers workers;
     draw_target targets[TARGETS];
     draw_buffer buffers[BUFFERS];
@@ -179,7 +179,7 @@ typedef struct draw_job {
     unsigned colors;
     draw_target outputs[TARGETS];
     bool kept_sample, reused_upload;
-    texture_content input;
+    uint64_t *versions;
     PFN_vkCmdClearColorImage clear;
     VkClearColorValue clear_value;
     draw_spare *spare;
@@ -676,8 +676,8 @@ static bool keep_target(draw_spare *s, draw_target t)
 static void drop_texture(draw_spare *s)
 {
     draw_texture *t = &s->textures[--s->ntextures];
-    if (!s->ntextures)
-        s->front.version = 0;
+    if (s->ninputs > s->ntextures)
+        s->ninputs = s->ntextures;
     t->destroy_view((VkDevice)(uintptr_t)s->v->device, t->view, NULL);
     s->v->vkDestroyImage(s->v->device, (rlvk_handle)t->image, NULL);
     s->v->vkFreeMemory(s->v->device, (rlvk_handle)t->memory, NULL);
@@ -733,6 +733,7 @@ static void free_spare(draw_spare *s)
         drop_texture(s);
     while (s->count)
         drop_pipeline(s, s->recent[--s->count]);
+    free(s->inputs);
     free(s);
 }
 
@@ -849,7 +850,7 @@ static void keep_buffer(draw_spare *s, rlvk_buf *buf, uint32_t usage)
     *buf = (rlvk_buf){ 0 };
 }
 
-static void keep_uploads(draw_spare *s, draw_job *j)
+static void keep_uploads(draw_spare *s, draw_job *j, const rl_orbis_texture *views)
 {
     unsigned kept = 0;
     size_t bytes = 0;
@@ -862,6 +863,15 @@ static void keep_uploads(draw_spare *s, draw_job *j)
         t.memory = j->memory[SAMPLED + i];
         t.view = j->view[SAMPLED + i];
         t.destroy_view = j->DestroyImageView;
+        /** @brief Only the new prefix can carry witnesses. A same-slot hit
+         * already has the exact view, even after the spare was detached. */
+        if (j->versions && j->versions[i] && !s->inputs)
+            s->inputs = calloc(TEXTURES, sizeof *s->inputs);
+        if (s->inputs) {
+            s->inputs[kept].version = j->versions ? j->versions[i] : 0;
+            if (s->inputs[kept].version && (!j->uploads[i].image || kept != i))
+                s->inputs[kept].texture = views[i];
+        }
         j->uploads[kept++] = t;
         j->image[SAMPLED + i] = 0;
         j->memory[SAMPLED + i] = 0;
@@ -873,14 +883,14 @@ static void keep_uploads(draw_spare *s, draw_job *j)
         drop_texture(s);
     memmove(s->textures + kept, s->textures, s->ntextures * sizeof *s->textures);
     memcpy(s->textures, j->uploads, kept * sizeof *s->textures);
-    s->front = j->input;
+    s->ninputs = s->inputs ? kept : 0;
     s->ntextures += kept;
     s->texture_bytes += bytes;
 }
 
 /** @brief Transfer sole ownership back to the processor only after successful publication.
  * A failed fence leaves the entire job with the device retirement list. */
-static void save_spare(rl_orbis_pm4 *p, draw_job *j)
+static void save_spare(rl_orbis_pm4 *p, draw_job *j, const rl_orbis_texture *views)
 {
     if (!p->draw_spare)
         p->draw_spare = calloc(1, sizeof *p->draw_spare);
@@ -907,7 +917,7 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
         keep_target(s, j->producer);
         j->producer = (draw_target){ 0 };
     }
-    keep_uploads(s, j);
+    keep_uploads(s, j, views);
     p->published_color = false;
     while (slots) {
         unsigned i = --slots;
@@ -989,7 +999,8 @@ static void destroy(rlvk_retired *entry)
     }
     for (unsigned i = 0; i < SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES; i++) {
         if (j->view[i])
-            (j->reused_upload && i == SAMPLED ? j->uploads[0].destroy_view : j->DestroyImageView)(j->device, j->view[i], NULL);
+            (i >= SAMPLED && j->uploads[i - SAMPLED].image ? j->uploads[i - SAMPLED].destroy_view :
+                j->DestroyImageView)(j->device, j->view[i], NULL);
         if (j->image[i])
             v->vkDestroyImage(dev, (rlvk_handle)j->image[i], NULL);
         if (j->memory[i])
@@ -1082,8 +1093,7 @@ static bool create_image_limited(draw_job *j, const rl_orbis_attachment *a, unsi
             j->memory[i] = t->memory;
             j->view[i] = t->view;
             upload->allocation = t->allocation;
-            if (!n)
-                s->front.version = 0;
+            s->ninputs = 0;
             s->texture_bytes -= t->allocation;
             *t = s->textures[--s->ntextures];
             return true;
@@ -1676,7 +1686,7 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     }
     for (unsigned slot = 0; slot < j->sampler_count; slot++) {
         unsigned image = SAMPLED + slot;
-        if (j->reused_upload)
+        if (j->uploads[slot].image)
             continue;
         if (j->kept_sample) {
             transition(j, image, cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -2161,53 +2171,112 @@ static bool same_surface(const rl_orbis_attachment *a, const rl_orbis_attachment
            a->pipe_bank_xor == b->pipe_bank_xor && a->storage_rows == b->storage_rows;
 }
 
-/** @brief One combined 2D view. The certificate covers the entire physical
- * storage rectangle, including the padding read by a tiled transfer. Only the
- * first spare can carry it. Move that image before any allocation can reclaim
- * idle spares; its completed upload left it in SHADER_READ_ONLY_OPTIMAL. */
+/** @brief The sampler is rebuilt even on a hit. Compare every input that
+ * determines the uploaded bytes, the image shape or its view. */
+static bool same_texture(const rl_orbis_texture *a, const rl_orbis_texture *b)
+{
+    if (!same_surface(&a->image, &b->image) || a->sampled_format != b->sampled_format ||
+        a->block_format != b->block_format || a->array != b->array || a->depth != b->depth ||
+        a->first_layer != b->first_layer || a->face_stride != b->face_stride || a->mip_levels != b->mip_levels ||
+        a->tail_x != b->tail_x || a->tail_y != b->tail_y || a->remap != b->remap ||
+        (a->remap && a->selectors != b->selectors))
+        return false;
+    for (unsigned i = 1; i < a->mip_levels; i++)
+        if (!same_surface(&a->extra_mips[i - 1], &b->extra_mips[i - 1]) ||
+            a->extra_x[i - 1] != b->extra_x[i - 1] || a->extra_y[i - 1] != b->extra_y[i - 1])
+            return false;
+    return true;
+}
+
+/** @brief Cover the entire padded rectangle, including all slices. For
+ * strided cube faces the decoder already rounds the last face end up to
+ * storage_rows; verify it against the actual 4KB_S reader geometry. */
+static bool texture_span(const rl_orbis_texture *t, const rl_orbis_attachment *a, uint32_t layers,
+                         uint32_t x, uint32_t y, uint64_t *low, uint64_t *high)
+{
+    uint32_t bpp = a->bytes_per_pixel;
+    uint64_t bytes = (uint64_t)a->pitch * a->storage_rows;
+    if (!bpp || !bytes || bytes > RESIDENT_LIMIT || a->address > UINT64_MAX - bytes || a->pitch % bpp ||
+        !a->width || a->width > a->pitch / bpp || !a->height || a->height > a->storage_rows)
+        return false;
+    if (a->mode == RL_ORBIS_4KB_S) {
+        if (a->pipe_bank_xor || a->address % 4096 || bpp > 16 || (bpp & (bpp - 1)) || a->height % layers)
+            return false;
+        uint32_t h = rl_orbis_gfx10_4kb_s_rows(bpp), w = 4096 / h / bpp;
+        uint32_t rows = a->height / layers;
+        uint64_t slice = (uint64_t)a->pitch * ((rows + h - 1) & ~(h - 1));
+        if (a->pitch / bpp % w || x >= w || y >= h || ((x || y) && (a->width > w - x || rows > h - y)))
+            return false;
+        if (t->face_stride) {
+            if (bpp != 4 || slice > bytes || (bytes - slice) / t->face_stride < t->depth - 1)
+                return false;
+        } else if (slice * layers != bytes) {
+            return false;
+        }
+    } else if (t->face_stride || x || y) {
+        return false;
+    } else if (a->mode) {
+        uint64_t origin;
+        if (!rl_orbis_gfx10_offset(a->mode, bpp, a->pitch / bpp, 0, 0, a->pipe_bank_xor, &origin) ||
+            a->storage_rows % layers || (a->storage_rows / layers) % rl_orbis_gfx10_tile_rows(bpp))
+            return false;
+    }
+    if (*low > a->address)
+        *low = a->address;
+    if (*high < a->address + bytes)
+        *high = a->address + bytes;
+    return *high - *low <= RESIDENT_LIMIT;
+}
+
+/** @brief One VM observation covers all active levels including padding and
+ * holes. Disjoint mappings, aliases or any unsupported view reload normally.
+ * Borrow only until the texture loop succeeds; no Vulkan allocation occurs
+ * during that loop, and an error leaves the spare owning every image. */
 static void version_texture(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_texture *t,
-                            const rl_orbis_attachment *source)
+                            const rl_orbis_attachment *source, unsigned slot)
 {
     if (p->profile != &rl_orbis_pm4_gfx10 || !p->ordered_memory || p->read != rl_orbis_agc_read ||
         p->write != rl_orbis_agc_write || p->publish != rl_orbis_compute_publish || p->acb || p->trace_samples ||
         p->wait_check.enabled || p->observe || p->observe_done || p->launch_writers || p->isolated_draw ||
-        p->isolated_input_skips || t->internal_zero || t->volume || t->line || t->array || t->depth != 1 ||
-        t->mip_levels > 1 || t->tail_x || t->tail_y || t->face_stride || t->first_layer || t->dcc_base || t->depth_compare)
+        p->isolated_input_skips || t->internal_zero || t->volume || t->line || !t->depth ||
+        (!t->array && (t->depth != 1 || t->first_layer || t->face_stride)) || t->dcc_base || t->depth_compare ||
+        t->mip_levels > RL_ORBIS_MAX_MIPS || (t->array && t->mip_levels > 1 && !t->face_stride))
         return;
-    uint32_t bpp = source->bytes_per_pixel;
-    uint64_t bytes = (uint64_t)source->pitch * source->storage_rows;
-    if (!bpp || !bytes || bytes > RESIDENT_LIMIT || source->pitch % bpp || source->width > source->pitch / bpp ||
-        source->height > source->storage_rows)
+    uint64_t low = UINT64_MAX, high = 0;
+    const rl_orbis_attachment *base = t->face_stride ? &t->image : source;
+    if (!texture_span(t, base, t->face_stride ? 1 : t->depth, t->tail_x, t->tail_y, &low, &high))
         return;
-    if (source->mode) {
-        uint64_t origin;
-        if (!rl_orbis_gfx10_offset(source->mode, bpp, source->pitch / bpp, 0, 0, source->pipe_bank_xor, &origin) ||
-            source->storage_rows % rl_orbis_gfx10_tile_rows(bpp))
+    for (unsigned i = 1; i < t->mip_levels; i++)
+        if (!texture_span(t, &t->extra_mips[i - 1], 1, t->extra_x[i - 1], t->extra_y[i - 1], &low, &high))
             return;
-    }
     draw_spare *s = j->spare;
-    texture_content *input = &j->input;
-    input->image = t->image;
-    input->format = t->sampled_format;
-    input->block = t->block_format;
-    input->selectors = t->remap ? 0x1000u | (t->selectors & 0xfffu) : 0;
     uint64_t previous = 0;
-    if (s && s->ntextures && s->front.version && same_surface(&s->front.image, &input->image) &&
-        s->front.format == input->format && s->front.block == input->block && s->front.selectors == input->selectors)
-        previous = s->front.version;
-    input->version = rl_orbis_texture_version(source->address, (size_t)bytes, previous);
-    if (!previous || input->version != previous)
-        return;
-    draw_texture upload = s->textures[0];
-    s->front.version = 0;
-    s->textures[0] = s->textures[--s->ntextures];
-    s->texture_bytes -= upload.allocation;
-    j->uploads[0] = upload;
-    j->image[SAMPLED] = upload.image;
-    j->memory[SAMPLED] = upload.memory;
-    j->view[SAMPLED] = upload.view;
+    if (s && slot < s->ninputs && s->inputs[slot].version && same_texture(t, &s->inputs[slot].texture))
+        previous = s->inputs[slot].version;
+    j->versions[slot] = rl_orbis_texture_version(low, (size_t)(high - low), previous);
+    if (previous && j->versions[slot] == previous) {
+        j->uploads[slot] = s->textures[slot];
+        j->reused_upload = true;
+    }
+}
+
+/** @brief Detach in descending order: swapping in the last spare cannot
+ * disturb any lower slot still to be consumed. The upload stays read-only. */
+static void take_uploads(draw_job *j)
+{
+    draw_spare *s = j->spare;
     j->device = (VkDevice)(uintptr_t)j->v->device;
-    j->reused_upload = true;
+    for (unsigned i = j->sampler_count; i--;) {
+        const draw_texture *t = &j->uploads[i];
+        if (!t->image)
+            continue;
+        j->image[SAMPLED + i] = t->image;
+        j->memory[SAMPLED + i] = t->memory;
+        j->view[SAMPLED + i] = t->view;
+        s->textures[i] = s->textures[--s->ntextures];
+        s->texture_bytes -= t->allocation;
+    }
+    s->ninputs = 0;
 }
 
 static bool take_target(draw_job *j, draw_spare *s, unsigned slot, size_t bytes)
@@ -2312,7 +2381,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         VkSamplerCreateInfo sampler = draw_sampler_info(sample);
         VkFormat fmt = sample->block_format ? (VkFormat)sample->block_format :
                        (VkFormat)sample->sampled_format;
-        if ((!j->kept_sample && !j->reused_upload && !create_image(j, &sample->image, SAMPLED + slot, fmt, sample)) ||
+        if ((!j->kept_sample && !j->uploads[slot].image && !create_image(j, &sample->image, SAMPLED + slot, fmt, sample)) ||
             rl_vkdev_result(j->CreateSampler(j->device, &sampler, NULL, &j->sampler[slot])))
             return rl_orbis_pm4_fail(p, k, "Vulkan sampled image or sampler creation failed");
     }
@@ -6112,10 +6181,15 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps texture mip");
         }
     }
-    draw_job *j = calloc(1, sizeof *j + textures * sizeof *j->uploads + metadata + 2 * ht->pitch);
+    size_t versions = p->versioned_input && textures && pair->texture[0].combined ? textures * sizeof(uint64_t) : 0;
+    draw_job *j = calloc(1, sizeof *j + textures * sizeof *j->uploads + versions + metadata + 2 * ht->pitch);
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->dcc = (uint8_t *)(j->uploads + textures);
+    if (versions) {
+        j->versions = (uint64_t *)(void *)j->dcc;
+        j->dcc += versions;
+    }
     uint8_t *keys = j->dcc + metadata;
     for (unsigned off = 0; off < ht->pitch; off += 4096) {
         if (!rl_draw_read(p, SH_METADATA, ht->address + off, keys + off, 4096)) {
@@ -6150,6 +6224,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     j->waves = waves;
     j->rsq = rsq;
     j->indirect = indirect;
+    /** @brief Validate the original full batch even when staging only misses. */
+    size_t requested = 0;
     j->sampler_count = textures && pair->texture[0].combined ? textures : 0;
     for (unsigned slot = 0; slot < textures; slot++) {
         const rl_orbis_texture *sample = &pair->texture[slot];
@@ -6180,9 +6256,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             length += (uint64_t)mip->width * mip->height * mip->bytes_per_pixel * faces;
         }
         size_t mask = source.bytes_per_pixel > 4 ? source.bytes_per_pixel - 1 : 3;
-        size_t offset = (j->texture_bytes + mask) & ~mask;
+        size_t offset = (requested + mask) & ~mask;
         if (!sample_stop && (!length || length > l->maxStorageBufferRange || offset > l->maxStorageBufferRange - length))
             sample_stop = "texture allocation or maxStorageBufferRange";
+        requested = offset + (size_t)length;
         if (!sample_stop && sample->combined && p->profile == &rl_orbis_pm4_gfx10) {
             const char *miss = textures != 1 || !colors ? "shape" : take_sample(j, p, k, sample, query);
             j->kept_sample = !miss;
@@ -6195,9 +6272,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         }
         if (!sample_stop && p->isolated_draw && !sample->internal_zero && length > RL_PS_INPUT_BYTES)
             sample_stop = "PS inputs texture exceeds byte limit";
-        if (!sample_stop && !j->kept_sample && p->versioned_input && textures == 1 && sample->combined)
-            version_texture(j, p, sample, &source);
-        if (!sample_stop && !j->kept_sample && !j->reused_upload) {
+        if (!sample_stop && !j->kept_sample && j->versions)
+            version_texture(j, p, sample, &source, slot);
+        if (!sample_stop && !j->kept_sample && !j->uploads[slot].image) {
+            offset = (j->texture_bytes + mask) & ~mask;
             uint8_t *bytes = realloc(j->texels, offset + (size_t)length);
             if (!bytes) {
                 sample_stop = "texture allocation failed";
@@ -6255,6 +6333,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             }
         }
     }
+    if (j->reused_upload)
+        take_uploads(j);
     if (math_abi) {
         j->vertex_trig = pair->vertex_trig;
         j->logexp_bytes = logexp_size(math_abi);
@@ -6384,7 +6464,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             rl_pair_finish(j->pair_job, p, d, j->colors, j->dcc);
     }
     if (ok && !rl_vkdev_lost())
-        save_spare(p, j);
+        save_spare(p, j, pair->texture);
     destroy(&j->retired);
     return ok || rl_orbis_pm4_fail(p, k, "%s", reason);
 }
