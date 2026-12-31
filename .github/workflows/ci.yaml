@@ -27,6 +27,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Run presentation checks with Mesa and Vulkan validation
+        run: |
+          scripts/ci/apt-install.sh libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -r "${icds[0]}"
+          echo "VK_ICD_FILENAMES=${icds[0]}" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=${icds[0]}" >> "$GITHUB_ENV"
+          echo "LP_NUM_THREADS=2" >> "$GITHUB_ENV"
       - name: Run and reconcile the audited suites
         timeout-minutes: 10
         run: bash scripts/ci/ci-test-receipts.sh
