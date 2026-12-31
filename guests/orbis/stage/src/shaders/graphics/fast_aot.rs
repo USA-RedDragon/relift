@@ -3,6 +3,7 @@
 //! Private derived code: never save or print rows, digests or modules.
 
 pub mod geometry;
+pub mod loop_record;
 
 use super::super::{OrdinaryLaunch, ordinary_launch};
 use super::{table, word};
