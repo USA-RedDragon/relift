@@ -8,6 +8,9 @@ on:
       components:
         type: string
         required: true
+      integration-libs:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,5 +36,23 @@ jobs:
         with:
           name: rustlib-${{ matrix.component }}-linux-x64
           path: ${{ runner.temp }}/rustlib/*
+          if-no-files-found: error
+          retention-days: 1
+      - if: inputs.integration-libs && matrix.component == 'rtcode-arm64'
+        run: bash scripts/ci/build-rustlib.sh rtcode-x86 "$RUNNER_TEMP/rtcode-x86"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.integration-libs && matrix.component == 'rtcode-arm64'
+        with:
+          name: rustlib-rtcode-x86-linux-x64
+          path: ${{ runner.temp }}/rtcode-x86/*
+          if-no-files-found: error
+          retention-days: 1
+      - if: inputs.integration-libs && matrix.component == 'rtcode-arm64'
+        run: bash scripts/ci/build-rustlib.sh flipper "$RUNNER_TEMP/flipper"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.integration-libs && matrix.component == 'rtcode-arm64'
+        with:
+          name: rustlib-flipper-linux-x64
+          path: ${{ runner.temp }}/flipper/*
           if-no-files-found: error
           retention-days: 1

@@ -1,4 +1,6 @@
 import collections
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -51,6 +53,33 @@ class CorpusArtifacts(unittest.TestCase):
             bundle('pack')
             folder.with_suffix('.tar').write_bytes(b'')
             bundle('unpack')
+
+    def test_linux_rtcode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archives = []
+            for cpu in ('arm64', 'x86'):
+                folder = root / f'rustlib-rtcode-{cpu}-linux-x64'
+                folder.mkdir()
+                archives.append(folder)
+                name = 'librelift_rtcode_ffi.a'
+                (folder / name).write_bytes(cpu.encode())
+                digest = subprocess.check_output(['sha256sum', name], cwd=folder)
+                (folder / 'SHA256SUMS').write_bytes(digest)
+            command = ['bash', CI / 'linux-rtcode-env.sh', *archives]
+            output = subprocess.check_output(command, text=True)
+            values = dict(line.split('=', 1) for line in output.splitlines())
+            self.assertEqual(set(values), {'RELIFT_RTCODE_ARM64_COMPONENT', 'RELIFT_RTCODE_X86_COMPONENT'})
+            for cpu, folder in zip(('arm64', 'x86'), archives):
+                archive = folder / name
+                self.assertEqual(json.loads(values[f'RELIFT_RTCODE_{cpu.upper()}_COMPONENT']), {
+                    'archive': str(archive), 'features': [cpu], 'relift_tag': 'dev',
+                    'target': 'x86_64-unknown-linux-gnu', 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+                })
+            (archives[1] / name).write_bytes(b'corrupted')
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('FAILED', result.stderr)
 
     def test_linux(self):
         for arch, job in [('i386', 'tests-i386-corpus'), ('x86_64', 'tests-x64-corpus')]:
