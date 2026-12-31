@@ -255,6 +255,10 @@ pub(super) fn prove(
             "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
             _ if i.encoding().name == "ENC_SMEM" => {
                 if matches!(sources, Sources::Checked { .. }) && reads.len() == 0 {
+                    let (dst, words) = super::Tx::pixel_snapshot_span(i)?;
+                    if dst + words > 106 && (dst <= 106 || coverage.width.bits == 3) {
+                        masks[106] = None;
+                    }
                     continue;
                 }
                 let load = reads

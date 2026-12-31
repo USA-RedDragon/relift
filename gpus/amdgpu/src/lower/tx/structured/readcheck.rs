@@ -215,8 +215,19 @@ fn build(
     Ok((module, proof.sites, proof.buffers))
 }
 
+fn span(i: &crate::Inst) -> Res<(u32, u32)> {
+    match i.raw[0] >> 6 & 127 {
+        108..=123 => return Err(stop("checked load TTMP destination")),
+        124 => return Err(stop("checked load M0 destination")),
+        125 => return Err(stop("checked load NULL destination")),
+        126..=127 => return Err(stop("checked load EXEC destination")),
+        _ => (),
+    }
+    Tx::pixel_snapshot_span(i)
+}
+
 pub(super) fn pointer(i: &crate::Inst) -> Res<(u32, CheckedSite)> {
-    let (dst, words) = Tx::pixel_snapshot_span(i)?;
+    let (dst, words) = span(i)?;
     if i.raw[1] >> 25 != 125 {
         return Err(stop("checked dependent or dynamic offset"));
     }
@@ -230,11 +241,27 @@ fn load(i: &crate::Inst, dst: u32, words: u32, opcode: u32) -> Res<(u32, Checked
     let w = i.raw[0];
     let base = (w & 63) * 2;
     let z = i.raw[1];
-    if w & !0x1fff != opcode | (words.trailing_zeros() << 18)
-        || z & 0x01f0_0003 != 0
-        || dst + words > 106
-    {
-        return Err(stop("checked pointer load controls"));
+    if base > 106 {
+        return Err(stop(if base == 124 {
+            "checked base M0"
+        } else {
+            "checked base special register"
+        }));
+    }
+    if w & (1 << 16) != 0 {
+        return Err(stop("checked pointer load controls: GLC"));
+    }
+    if w & (1 << 14) != 0 {
+        return Err(stop("checked pointer load controls: DLC"));
+    }
+    if w & !0x1fff != opcode | (words.trailing_zeros() << 18) || z & 0x01e0_0000 != 0 {
+        return Err(stop("checked pointer load controls: reserved encoding"));
+    }
+    if z & (1 << 20) != 0 {
+        return Err(stop("checked pointer load controls: negative immediate"));
+    }
+    if z & 3 != 0 {
+        return Err(stop("checked pointer load controls: unaligned immediate"));
     }
     Ok((
         dst,

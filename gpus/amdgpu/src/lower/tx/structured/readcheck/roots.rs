@@ -35,8 +35,10 @@ pub(in super::super) fn decode(i: &Inst) -> Res<(u32, CheckedSite)> {
     if i.raw[1] & (1 << 20) != 0 {
         return Err(stop("checked negative immediate"));
     }
-    if !matches!(i.raw[1] >> 25, 0..=105 | 125) {
-        return Err(stop("checked offset special register"));
+    match i.raw[1] >> 25 {
+        0..=107 | 125 => (),
+        124 => return Err(stop("checked offset M0")),
+        _ => return Err(stop("checked offset special register")),
     }
     if i.name().starts_with("S_BUFFER_") {
         return super::scalarbuffer::decode(i);
@@ -58,7 +60,7 @@ impl Origins<'_> {
     /// covers the range. A partial write cannot preserve a pair's authority.
     fn source(&self, n: usize, reg: u32, words: u32, role: &str) -> Res<Option<(u32, u32)>> {
         let fail = |why: &str| stop(&format!("checked {role} {why}"));
-        if reg + words > 106 {
+        if reg + words > 108 {
             return Err(fail("range"));
         }
         let mask = ((1u128 << words) - 1) << reg;
@@ -128,7 +130,12 @@ pub(in super::super) fn prove(graph: &Graph, options: &Options, proof: &mut Proo
         } else {
             scalar::decode(i).map_or_else(|| scalar_writes(i, wave), |alu| alu.writes)
         };
-        writes.push(mask);
+        let pair = 3u128 << 106;
+        writes.push(if options.wave64 && mask & pair != 0 {
+            mask | pair
+        } else {
+            mask
+        });
     }
     let origins = Origins {
         users: options.user_sgprs,

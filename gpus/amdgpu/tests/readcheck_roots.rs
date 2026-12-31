@@ -162,4 +162,100 @@ fn image_pointer() {
     assert_eq!(reads[1].source, Some((1, 2)));
     assert_eq!(reads[1].delta, Some((1, 0)));
     save("image", &module, &reads);
+    let mut code = code;
+    code[5] = 0xf408_1a00;
+    code[8] = 0xf400_0635;
+    code[9] = 0xd000_0004;
+    let (module, reads) = CheckedSite::lower_image_roots(&code, &options, &[], &pairs).unwrap();
+    assert_eq!(reads[1].site.root, 106);
+    assert_eq!(reads[1].source, Some((1, 2)));
+    assert_eq!(reads[1].delta, Some((1, 0)));
+    save("vccimage", &module, &reads);
+}
+
+const VCC: [u32; 3] = [0xf404_1a80, 0xfa00_0000, WAIT];
+const VIA: [u32; 3] = [0xf400_0235, 0xfa00_0004, WAIT];
+const DELTA: [u32; 3] = [0xf400_0200, 0xd400_0004, WAIT];
+const CMP: u32 = 0x7c02_04f2;
+
+#[test]
+fn vcc_payloads() {
+    for (name, first, second, index) in [
+        ("pair", VCC, VIA, 0),
+        ("wide", [0xf408_1a00, 0xfa00_0000, WAIT], VIA, 2),
+        ("delta", [0xf400_1a80, 0xfa00_0000, WAIT], DELTA, 0),
+    ] {
+        let code = [&first[..], &second, &END].concat();
+        let (module, reads) = CheckedSite::lower_roots(&code, &launch(6)).expect("VCC scalar load");
+        assert_eq!(reads.len(), 2);
+        if second == VIA {
+            assert_eq!(reads[1].source, Some((1, index)));
+            assert_eq!(reads[1].site.root, 106);
+        } else {
+            assert_eq!(reads[1].delta, Some((1, index)));
+            assert_eq!(reads[1].offset_register, Some(106));
+        }
+        save(name, &module, &reads);
+    }
+}
+
+#[test]
+fn vcc_authority() {
+    let mut high = DELTA;
+    high[1] = 0xd600_0004;
+    let code = [&VCC[..], &[CMP], &high, &END].concat();
+    reject(&code, "offset computed or split");
+    let mut narrow = launch(6);
+    narrow.wave64 = false;
+    let (module, reads) = CheckedSite::lower_roots(&code, &narrow).expect("Wave32 high scalar");
+    assert_eq!(reads[1].delta, Some((1, 1)));
+    save("high", &module, &reads);
+    let code = [&VCC[..], &[CMP], &VIA, &END].concat();
+    reject(&code, "base computed or split");
+    let partial = [0xf400_1ac0, 0xfa00_0000, WAIT];
+    for (next, reason) in [
+        (VIA, "base computed or split"),
+        (DELTA, "offset computed or split"),
+    ] {
+        reject(&[&VCC[..], &partial, &next, &END].concat(), reason);
+    }
+    let vote = [0xbf86_0001, 0xbf80_0000];
+    let tail = [0x7e10_02f2, END[1], END[2], END[3]];
+    reject(&[&VCC[..], &vote, &tail].concat(), "checked wave vote");
+    let packed = [0x7c09_00f9, 0x8686_0004, 0xbeea_2d6a];
+    reject(
+        &[&packed[..], &partial, &vote, &tail].concat(),
+        "checked wave vote",
+    );
+    let select = [0x0210_04f2, END[1], END[2], END[3]];
+    reject(&[&[CMP][..], &VCC, &select].concat(), "undefined VCC");
+    let stale = [0x7e10_026a, END[1], END[2], END[3]];
+    reject(
+        &[&VCC[..], &partial, &stale].concat(),
+        "undefined or wave-dependent operand",
+    );
+}
+
+#[test]
+fn vcc_control_boundaries() {
+    for (w, z, reason) in [
+        (0xf400_1b00, 0xfa00_0000, "TTMP destination"),
+        (0xf400_1f00, 0xfa00_0000, "M0 destination"),
+        (0xf400_1f40, 0xfa00_0000, "NULL destination"),
+        (0xf400_1f80, 0xfa00_0000, "EXEC destination"),
+        (0xf400_023e, 0xfa00_0000, "base M0"),
+        (0xf400_023f, 0xfa00_0000, "base special register"),
+        (0xf400_0200, 0xf800_0000, "offset M0"),
+        (0xf400_0200, 0xfc00_0000, "offset special register"),
+        (0xf401_1a80, 0xfa00_0000, "GLC"),
+        (0xf400_5a80, 0xfa00_0000, "DLC"),
+        (0xf400_3a80, 0xfa00_0000, "reserved encoding"),
+        (0xf400_1a80, 0xfa20_0000, "reserved encoding"),
+        (0xf400_1a80, 0xfa10_0000, "negative immediate"),
+        (0xf400_1a80, 0xfa00_0001, "unaligned immediate"),
+        (0xf400_1a80, 0xfa00_0002, "unaligned immediate"),
+        (0xf400_1a80, 0xfa00_0003, "unaligned immediate"),
+    ] {
+        reject(&[&[w, z, WAIT][..], &END].concat(), reason);
+    }
 }

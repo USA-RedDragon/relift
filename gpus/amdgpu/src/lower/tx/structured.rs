@@ -365,12 +365,14 @@ fn lower_with_slots(
     }
     let unit_samples = if matches!(route, Route::Checked(_)) {
         facts::checked(&graph, &plan, options)?
+    } else if matches!(route, Route::CheckedImages(_)) {
+        facts::checked_images(&graph, &plan, options, coverage.as_ref())?
     } else {
         facts::prove(
             &graph,
             &plan,
             options,
-            slots.is_some() || matches!(route, Route::CheckedImages(_)),
+            slots.is_some(),
             matches!(route, Route::Sdwa),
             coverage.as_ref(),
         )?

@@ -29,7 +29,7 @@ impl Votes {
         self.packed_vote &= other.packed_vote;
     }
 
-    fn set(&mut self, r: u32, uniform: bool) {
+    pub(super) fn set(&mut self, r: u32, uniform: bool) {
         self.uniform = (self.uniform & !(1 << r)) | (u128::from(uniform) << r);
         if r == VCC {
             self.packed_vote = false;

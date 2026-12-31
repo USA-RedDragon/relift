@@ -212,6 +212,9 @@ impl Facts {
             return Err(stop("pending scalar overwrite"));
         }
         self.pending |= written;
+        if written & (MaskWidth::from_wide(options.wave64).bits << 106) != 0 {
+            self.votes.set(106, false);
+        }
         self.define_scalar(written, options)
     }
 
@@ -763,11 +766,28 @@ pub(super) fn prove(
     reuse_center: bool,
     coverage: Option<&super::coverage::Coverage<'_>>,
 ) -> Res<bool> {
-    prove_inner(graph, plan, options, frozen, reuse_center, coverage, false)
+    let mode = Mode::Ordinary;
+    prove_inner(graph, plan, options, frozen, reuse_center, coverage, mode)
 }
 
 pub(super) fn checked(graph: &Graph, plan: &Plan, options: &Options) -> Res<bool> {
-    prove_inner(graph, plan, options, true, false, None, true)
+    prove_inner(graph, plan, options, true, false, None, Mode::Checked)
+}
+
+pub(super) fn checked_images(
+    graph: &Graph,
+    plan: &Plan,
+    options: &Options,
+    coverage: Option<&super::coverage::Coverage<'_>>,
+) -> Res<bool> {
+    prove_inner(graph, plan, options, true, false, coverage, Mode::Images)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Ordinary,
+    Checked,
+    Images,
 }
 
 fn prove_inner(
@@ -777,8 +797,9 @@ fn prove_inner(
     frozen: bool,
     reuse_center: bool,
     coverage: Option<&super::coverage::Coverage<'_>>,
-    checked: bool,
+    mode: Mode,
 ) -> Res<bool> {
+    let checked = mode == Mode::Checked;
     if options.color_format > 15 && !options.combined_sampler && !checked {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
@@ -886,6 +907,12 @@ fn prove_inner(
                     coverage.is_some_and(|c| c.projected(n)),
                     false,
                 )?;
+            }
+            if mode != Mode::Ordinary && options.wave64 && node.inst.encoding().name == "ENC_SMEM" {
+                let (dst, words) = super::Tx::pixel_snapshot_span(&node.inst)?;
+                if dst + words > 106 && words == 1 {
+                    state.scalar &= !(1 << (dst ^ 1));
+                }
             }
             if node.inst.name() == "EXP" && node.inst.field("TGT") == Some(8) {
                 unit_samples |= state.depth[(node.inst.raw[1] & 255) as usize].sample;

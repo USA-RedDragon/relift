@@ -2,7 +2,7 @@ use super::{CheckedSite, Res, Tx, check, fault, load, op, stop};
 use crate::Inst;
 
 pub(super) fn decode(i: &Inst) -> Res<(u32, CheckedSite)> {
-    let (dst, words) = Tx::pixel_snapshot_span(i)?;
+    let (dst, words) = super::span(i)?;
     if i.raw[0] & 1 != 0 {
         return Err(stop("checked buffer descriptor alignment"));
     }
