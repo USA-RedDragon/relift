@@ -84,9 +84,9 @@ static void frame(host *h, uint64_t now)
 {
     sv_render(&h->m, h->picture, SV_LCD_W);
     drain_audio(h, now);
+    rl_ports_script_frame(h->frames + 1u);
     sv_poll_ports(&h->m);
     sv_cpu_changed(&h->cpu);
-    rl_ports_script_frame(h->frames + 1u);
     h->frames++;
 #ifndef __wasi__
     rl_frame_stats_tick(&h->stats, h->frames);

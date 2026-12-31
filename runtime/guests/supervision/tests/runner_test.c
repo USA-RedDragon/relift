@@ -144,3 +144,20 @@ TEST(sv_one_frame_notification_per_pair)
     CHECK_EQ(rl_frame_count(), first + 1);
     end_runner();
 }
+
+TEST(sv_scripted_buttons_reach_the_joypad_on_the_requested_frame)
+{
+    boot_runner(false, false);
+    CHECK(rl_ports_declare(sv_ports, sv_ports_count));
+    CHECK(rl_ports_set_script("1+1:pad.a,2+1:pad.b"));
+    uint64_t period = 2 * sv_field_clocks(&H.m);
+    catch_up(&H, period);
+    CHECK_EQ(sv_read(&H.m, 0x2020, period), (uint8_t)~SV_PAD_A);
+    catch_up(&H, 2 * period);
+    CHECK_EQ(sv_read(&H.m, 0x2020, 2 * period), (uint8_t)~SV_PAD_B);
+    catch_up(&H, 3 * period);
+    CHECK_EQ(sv_read(&H.m, 0x2020, 3 * period), 0xFF);
+    CHECK(rl_ports_set_script(""));
+    rl_ports_reset();
+    end_runner();
+}
