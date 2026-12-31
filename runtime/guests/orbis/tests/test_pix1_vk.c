@@ -290,7 +290,10 @@ static const char *run(void)
 {
     request.ticket++;
     rl_pix1_link link;
-    const char *why = rl_orbis_graphics_pix1(&program, p, &packet, &draw, &request, &link);
+    /** @brief Exercise the authored D32 leaf in isolation. Ordinary selection
+     * refuses this fixture, as checked separately by orbis_pix1_z_precedence. */
+    const char *why = pair_depth ? rl_pix1_match(p, &packet, &draw, &vs, &request, &link) :
+                                   rl_orbis_graphics_pix1(&program, p, &packet, &draw, &request, &link);
     if (why)
         return why;
     if (injection == BACKING) {
@@ -409,6 +412,24 @@ TEST(orbis_pixvk_limit) { injection = LIMIT; failure(false, "PIX1 maxStorageBuff
 TEST(orbis_pixvk_zero) { injection = NO_COLOR; failure(false, "PIX1 color_format", 0, 0, 0); }
 TEST(orbis_pixvk_mrt) { injection = EXTRA_COLOR; failure(false, "PIX1 color_format", 0, 0, 0); }
 TEST(orbis_pixvk_depth) { injection = DEPTH; failure(false, "PIX1 depth_format", 0, 0, 0); }
+
+TEST(orbis_pix1_z_precedence)
+{
+    pair_depth = half_target = true;
+    CHECK(prepare(false));
+    request.ticket = 1;
+    CHECK(rl_orbis_pm4_reg(p, 0xA1C4) == 1);
+    rl_orbis_graphics_pair pair;
+    const char *why = rl_orbis_graphics_select_draw(&program, p, draw.primitive, &pair);
+    static const char prefix[] = "SPI_SHADER_Z_FORMAT; no AOT code match: pixel;";
+    CHECK(why && !strncmp(why, prefix, sizeof prefix - 1));
+    CHECK(!pair.diagnostic_pixel && pair.diagnostic_vertex == &vs);
+    rl_pix1_link link = { .ticket = 49 };
+    why = rl_orbis_graphics_pix1(&program, p, &packet, &draw, &request, &link);
+    CHECK(why && !strcmp(why, "PIX1 ordinary refusal"));
+    CHECK(link.ticket == 49 && !link.row && !submits && !waits);
+    rl_orbis_pm4_free(p);
+}
 
 TEST(orbis_pixvk_d32_pixels)
 {
