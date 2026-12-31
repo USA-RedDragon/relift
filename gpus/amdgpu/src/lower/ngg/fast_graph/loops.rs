@@ -1,4 +1,4 @@
-//! Only non-overlapping, post-exchange SCC pretests from the existing NGG proof.
+//! Non-overlapping SCC pretests in a single phase or after the exchange.
 use crate::cfg::{Flow, Graph, progress::loaded};
 
 #[derive(Clone, Copy, Debug)]
@@ -16,7 +16,12 @@ impl Guard {
     pub const TURNS: u32 = 64;
 }
 
-pub(super) fn check(graph: &Graph) -> Result<Vec<Guard>, &'static str> {
+pub(super) enum Phase {
+    AfterExchange,
+    Unit,
+}
+
+pub(super) fn check(graph: &Graph, phase: Phase) -> Result<Vec<Guard>, &'static str> {
     let nodes = &graph.nodes;
     let mut backs = Vec::new();
     for (k, node) in nodes.iter().enumerate() {
@@ -28,11 +33,21 @@ pub(super) fn check(graph: &Graph) -> Result<Vec<Guard>, &'static str> {
         return Ok(Vec::new());
     }
     let stop = "FAST graph backward edge";
-    let barrier = nodes
-        .iter()
-        .position(|n| n.inst.name() == "S_BARRIER")
-        .ok_or(stop)?;
-    if backs.len() > 8 || backs.iter().any(|&(h, _)| h <= barrier) {
+    let barrier = nodes.iter().position(|n| n.inst.name() == "S_BARRIER");
+    match phase {
+        Phase::AfterExchange => {
+            let barrier = barrier.ok_or(stop)?;
+            if backs.iter().any(|&(h, _)| h <= barrier) {
+                return Err(stop);
+            }
+        }
+        Phase::Unit => {
+            if barrier.is_some() {
+                return Err("FAST unit barrier");
+            }
+        }
+    }
+    if backs.len() > 8 {
         return Err(stop);
     }
     let (plan, sources) = loaded::snapshot_roots(graph, &[8, 10]).map_err(|_| stop)?;

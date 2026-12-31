@@ -359,6 +359,21 @@ impl<'a> Contract<'a> {
     pub const IEEE: bool = false;
     pub const DX10_CLAMP: bool = true;
 
+    /// Opt in to single-phase Wave64 graph checks, including guarded loops.
+    /// As for `OrdinaryGraph::compare`, the caller must exclude debugger,
+    /// privileged and trap execution. No store or launch authority follows.
+    pub fn check_unit(
+        original: &'a [u32],
+        ordinary: &crate::cfg::Graph,
+        controls: Controls,
+    ) -> Result<Self, String> {
+        if !controls.single_phase() {
+            return Err("FAST unit controls".into());
+        }
+        let graph = OrdinaryGraph::compare_unit(original, ordinary)?;
+        Self::check(graph, controls)
+    }
+
     pub fn check(graph: OrdinaryGraph<'a>, controls: Controls) -> Result<Self, String> {
         Self::check_inner(graph, controls, None)
     }
@@ -563,7 +578,7 @@ fn effect(i: &Inst) -> Result<(), &'static str> {
 }
 
 /// No inter-wave exchange, including implicit transfers to LDS. The same
-/// forward graph and issue-time effect checks still apply to every path.
+/// graph and issue-time effect checks still apply to every path.
 fn unit_phase(graph: &OrdinaryGraph<'_>) -> Result<(), &'static str> {
     for node in &graph.graph().nodes {
         let i = &node.inst;

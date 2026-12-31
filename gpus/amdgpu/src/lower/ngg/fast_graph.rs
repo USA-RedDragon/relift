@@ -42,6 +42,21 @@ impl<'a> OrdinaryGraph<'a> {
     /// PS5 decoding must agree at every reached start except CDBGSYS;
     /// following its impossible taken edge could enter an invalid suffix.
     pub fn compare(original: &'a [u32], ordinary: &Graph) -> Result<Self, &'static str> {
+        Self::compare_in(original, ordinary, loops::Phase::AfterExchange)
+    }
+
+    pub(super) fn compare_unit(
+        original: &'a [u32],
+        ordinary: &Graph,
+    ) -> Result<Self, &'static str> {
+        Self::compare_in(original, ordinary, loops::Phase::Unit)
+    }
+
+    fn compare_in(
+        original: &'a [u32],
+        ordinary: &Graph,
+        phase: loops::Phase,
+    ) -> Result<Self, &'static str> {
         let ps5 = |words: &[u32]| Isa::Ps5.decode(words).map_err(|_| "FAST graph decode");
         let nop = ps5(&[0xbf800000])?;
         let mut normalized = original.to_vec();
@@ -72,7 +87,7 @@ impl<'a> OrdinaryGraph<'a> {
                 return Err("FAST graph endpoint");
             }
         }
-        let guards = loops::check(&graph)?;
+        let guards = loops::check(&graph, phase)?;
         Ok(Self {
             guards,
             store_capacity: None,

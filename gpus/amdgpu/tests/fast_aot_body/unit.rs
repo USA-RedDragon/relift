@@ -10,12 +10,29 @@ mod offset;
 #[path = "stores.rs"]
 pub(crate) mod stores;
 
+#[path = "unit_loops.rs"]
+mod unit_loops;
+
+fn completion_only(compute: &[u32]) {
+    let mut rest = &compute[5..];
+    let mut barriers = 0;
+    while let Some(&w) = rest.first() {
+        barriers += usize::from(w as u16 == op::CONTROL_BARRIER);
+        rest = &rest[(w >> 16) as usize..];
+    }
+    assert_eq!(barriers, 1, "completion rendezvous only");
+}
+
 fn tables(lds: u32, subgroup: u32) -> Result<Controls, &'static str> {
+    with_count(lds, subgroup, 9)
+}
+
+fn with_count(lds: u32, subgroup: u32, users: u32) -> Result<Controls, &'static str> {
     let sh = [
         (0xc8, 0),
         (0xc9, 0),
         (0x8a, 0x002c0007),
-        (0x8b, lds << 19 | 18),
+        (0x8b, lds << 19 | users << 1),
     ]
     .into();
     let ctx = [
@@ -64,13 +81,7 @@ fn single_phase_transactions() {
         );
         for waves in [1, 2] {
             let module = emit(&contract, waves, &USERS, false).unwrap();
-            let mut rest = &module.compute[5..];
-            let mut barriers = 0;
-            while let Some(&w) = rest.first() {
-                barriers += usize::from(w as u16 == op::CONTROL_BARRIER);
-                rest = &rest[(w >> 16) as usize..];
-            }
-            assert_eq!(barriers, 1, "completion rendezvous only");
+            completion_only(&module.compute);
             let name = if skip { "unit_skip" } else { "unit" };
             Case {
                 skip,
