@@ -1,12 +1,14 @@
 use super::{Decode, Inst, Isa, Res, raw::Reads, unsupported};
 
 pub(super) struct Rows {
-    scales: [Option<u32>; 32],
+    scales: [Option<u32>; 104],
 }
 
 impl Rows {
     pub(super) fn new() -> Self {
-        Self { scales: [None; 32] }
+        Self {
+            scales: [None; 104],
+        }
     }
 
     pub(super) fn consume(
@@ -28,7 +30,7 @@ impl Rows {
             _ => false,
         };
         let dst = match i.name() {
-            "S_MOV_B32" if i.words() == 2 && w & 255 == 255 && (w >> 16 & 127) < 32 => {
+            "S_MOV_B32" if i.words() == 2 && w & 255 == 255 && (w >> 16 & 127) < 104 => {
                 self.scales[(w >> 16 & 127) as usize] = Some(i.raw[1]);
                 return Ok(true);
             }

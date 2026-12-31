@@ -3103,6 +3103,23 @@ fn ngg_global_late_attribute_keeps_the_fetch_and_wait() {
 }
 
 #[test]
+fn ngg_global_high_scale_is_a_literal_scalar() {
+    for reg in [32u32, 96, 103] {
+        let mut words = indexed_global_program();
+        words[120] = 0xbe80_03ff | (reg << 16);
+        words[122] = 0x4230_1800 | reg;
+        let catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).expect("ordinary high scale");
+        assert_eq!(catalog.entries.len(), 2);
+        words.insert(122, 0xbe80_0380 | (reg << 16));
+        assert!(ngg_catalog_mode(&words, 8, 2, 0xc0).is_err());
+    }
+    let mut special = indexed_global_program();
+    special[120] = 0xbeea_03ff;
+    special[122] = 0x4230_186a;
+    assert!(ngg_catalog_mode(&special, 8, 2, 0xc0).is_err());
+}
+
+#[test]
 fn ngg_global_pointer_pair() {
     let mut words = indexed_global_program();
     words[133] = 0x1312_1110;
