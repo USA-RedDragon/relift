@@ -1,6 +1,7 @@
 /** @file fast_pair.c
  * @brief Pair sealed FAST and pixel emissions before any resource access. */
 #include "fast_unit_draw_internal.h"
+#include "fast_unit_pixel_internal.h"
 
 #include <string.h>
 
@@ -151,7 +152,8 @@ static const char *catalog(const rl_fast_pair_input *d, uint32_t unit_mask)
     return NULL;
 }
 
-static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool store)
+static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool store,
+                         const rl_fast_unit_pixel_reads *checked)
 {
     const rl_fast_candidate *c = d->candidate;
     const uint32_t *k = c->link_key, *e = c->link_extension;
@@ -179,6 +181,8 @@ static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool s
         return "device";
     bool legacy = d->profile == RL_FAST_PS_CATALOG;
     uint32_t flat = legacy ? (inputs ? 1u : 0u) : p->flat_params;
+    if (checked)
+        flat = checked->flat;
     if (flat != k[6] || (flat & ~mask))
         return "FLAT_SHADE";
     uint32_t writes[] = { k[3], k[4], e[0], e[1] };
@@ -187,6 +191,8 @@ static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool s
         unsigned s = 4 * (i % 8);
         unsigned w = (writes[i / 8] >> s) & 15, r = (reads[i / 8] >> s) & 15;
         unsigned actual = legacy ? (i == 0 && inputs) : (p->param_channels[i / 8] >> s) & 15;
+        if (checked)
+            actual = (checked->channels[i / 8] >> s) & 15;
         if (unit_mask && i == 0)
             actual = unit_mask;
         if (!!w != (i < n) || !!r != (i < inputs) || r != actual || (r & ~w))
@@ -213,7 +219,7 @@ static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool s
  * Not a SPIR-V verifier. No external bytecode or decoration groups. */
 typedef struct {
     uint32_t id, storage, location, builtin, set, binding, type;
-    bool flat, readonly;
+    bool flat, readonly, per_vertex;
 } interface_var;
 
 /** @brief After the instruction extent pass, check the generated Output pointer,
@@ -240,7 +246,7 @@ static bool clip_array(rl_fast_words module, uint32_t type, uint32_t count)
     return array && element && length && size_ok && float_ok;
 }
 
-static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair_input *d)
+static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair_input *d, bool center)
 {
     const uint32_t *w = module.data;
     size_t end = module.count;
@@ -251,6 +257,8 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
     uint32_t main_id = 0, mode = 0;
     bool legacy = !vertex && d->profile == RL_FAST_PS_CATALOG;
     bool clip = vertex && d->clip, clip_cap = false;
+    uint32_t center_caps = 0, center_modes = 0;
+    bool extension = false;
     for (size_t at = 5; at < end; at += w[at] >> 16) {
         const uint32_t *a = w + at;
         uint32_t size = a[0] >> 16, op = a[0] & 65535;
@@ -260,10 +268,25 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
             if (main_id || size < 5 || a[1] != (vertex ? 0u : 4u) || a[3] != 0x6e69616d || a[4])
                 return "module entry";
             main_id = a[2];
+        } else if (center && op == 10) {
+            static const char name[] = "SPV_KHR_fragment_shader_barycentric";
+            if (extension || size != 1 + (sizeof name + 3) / 4 || memcmp(a + 1, name, sizeof name))
+                return "PS center extension";
+            extension = true;
+        } else if (center && op == 16 && size == 4 && (a[2] == 4461 || a[2] == 4462)) {
+            unsigned bit = 1u << (a[2] - 4461);
+            if (a[1] != main_id || a[3] != 32 || (center_modes & bit))
+                return "PS center float mode";
+            center_modes |= bit;
         } else if (op == 16) {
             if (vertex || mode || size != 3 || a[2] != 7)
                 return "execution mode";
             mode = a[1];
+        } else if (center && op == 17 && size == 2 && (a[1] == 5284 || a[1] == 4466 || a[1] == 4467)) {
+            unsigned bit = a[1] == 5284 ? 4u : 1u << (a[1] - 4466);
+            if (center_caps & bit)
+                return "PS center capability";
+            center_caps |= bit;
         } else if (op == 17) {
             if (size == 2 && a[1] == 32 && clip && !clip_cap)
                 clip_cap = true;
@@ -277,13 +300,15 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
             if ((a[3] != 1 && a[3] != 3 && a[3] != 12) || count == 36 || !a[2])
                 return "variable class";
             vars[count++] = (interface_var){
-                a[2], a[3], UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, a[1], false, false
+                a[2], a[3], UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, a[1], false, false, false
             };
         } else if (op == 10 || (op >= 73 && op <= 75) || op == 331 || op == 332 || op == 99 ||
                    (op >= 227 && op <= 242 && !(legacy && op == 241)) || (op == 252 && !legacy)) {
             return "module effects";
         }
     }
+    if (center && (!extension || center_caps != 7 || center_modes != 3))
+        return "PS center profile";
     if (!main_id || (!vertex && mode != main_id))
         return "module entry";
     for (size_t at = 5; at < end; at += w[at] >> 16) {
@@ -299,6 +324,8 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
                 continue;
             if (a[2] == 14 && size == 3 && !v->flat)
                 v->flat = true;
+            else if (center && a[2] == 5285 && size == 3 && !v->per_vertex)
+                v->per_vertex = true;
             else if (a[2] == 24 && size == 3 && !v->readonly)
                 v->readonly = true;
             else {
@@ -313,6 +340,8 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
     uint32_t locations = 0, bindings = 0, builtins = 0, color = 0;
     for (size_t i = 0; i < count; ++i) {
         const interface_var *v = &vars[i];
+        if (v->per_vertex != (center && v->storage == 1 && v->builtin == UINT32_MAX))
+            return "PS per-vertex input";
         if (v->storage == 12) {
             if (v->location != UINT32_MAX || v->builtin != UINT32_MAX || v->flat)
                 return "descriptor interface";
@@ -327,6 +356,9 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
             bindings |= 1u << v->binding;
         } else if (v->set != UINT32_MAX || v->binding != UINT32_MAX || v->readonly) {
             return "IO descriptor";
+        } else if (center && v->builtin == 5286 && v->storage == 1 && v->location == UINT32_MAX &&
+                   !v->flat && !builtins) {
+            builtins = 1;
         } else if (v->builtin != UINT32_MAX) {
             unsigned bit = v->storage == 1 ? 1 : clip && v->builtin == 3 ? 4 : 2;
             if (!vertex || v->location != UINT32_MAX || v->flat || (builtins & bit) ||
@@ -348,8 +380,9 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
             locations |= 1u << v->location;
         }
     }
+    uint32_t expected_builtins = clip ? 7u : vertex ? 3u : center ? 1u : 0u;
     if (bindings != (vertex ? 4u : legacy ? 3u : 0u) || locations != d->input_written ||
-        clip_cap != clip || builtins != (clip ? 7u : vertex ? 3u : 0u) || color != (vertex ? 0u : 1u))
+        clip_cap != clip || builtins != expected_builtins || color != (vertex ? 0u : 1u))
         return "incomplete interface";
     return NULL;
 }
@@ -400,16 +433,16 @@ static const char *pair_stages(const rl_fast_match *match, const rl_fast_unit_ma
         return "PS side effects";
     const char *stop = raster_state(d);
     if (!stop)
-        stop = links(d, unit_mask, unit && unit->pin->adapter == RL_FAST_UNIT_STORE);
+        stop = links(d, unit_mask, unit && unit->pin->adapter == RL_FAST_UNIT_STORE, NULL);
     const rl_fast_ps_pin *pin = NULL;
     if (!stop && legacy)
         stop = binding(d, &pin);
     if (!stop && legacy)
         stop = catalog(d, unit_mask);
     if (!stop)
-        stop = reflect(d->reader, true, d);
+        stop = reflect(d->reader, true, d, false);
     if (!stop)
-        stop = reflect(d->fragment, false, d);
+        stop = reflect(d->fragment, false, d, false);
     if (stop)
         return stop;
     *out = (rl_fast_pair){ c, v, p, d->reader, d->fragment, d->input_count, d->profile, d->width, d->height, pin };
@@ -484,4 +517,24 @@ const char *rl_orbis_fast_pair_record(const rl_fast_pair *pair, rl_fast_words re
         (c->publication_abi == 3 && memcmp(record.data + 910, c->link_extension, sizeof c->link_extension)))
         return "record key";
     return NULL;
+}
+
+const char *rl_fast_unit_pixel_layout(const rl_fast_pair_input *d, const rl_fast_unit_pixel_reads *reads)
+{
+    if (effects(d->pixel))
+        return "PS side effects";
+    const char *why = raster_state(d);
+    if (!why)
+        why = links(d, 0, false, reads);
+    const rl_fast_ps_pin *pin = NULL;
+    if (!why)
+        why = binding(d, &pin);
+    bool center = d->input_count && !reads->flat;
+    if (!why && !center)
+        why = catalog(d, reads->channels[0]);
+    if (!why)
+        why = reflect(d->reader, true, d, false);
+    if (!why)
+        why = reflect(d->fragment, false, d, center);
+    return why;
 }
