@@ -17,7 +17,6 @@
  */
 #include "orbis_int.h"
 #include "pm4_shadow.h"
-#include "rdna_profile.h"
 #include "unchanged.h"
 #include "orbis_companion.h"
 #include "service_import_stops.h"
@@ -218,53 +217,6 @@ bool rl_orbis_local_control(const char *name)
             ++entry;
     }
     return false;
-}
-
-struct rl_orbis_rdna_profile {
-    unsigned bit;
-    const char *rule;
-};
-
-static const rl_orbis_rdna_profile rdna_isa[] = {
-    { RL_RDNA_ENTRY_STATE, "ENTRY_STATE: program address, trap status and mode initialization" },
-    { RL_RDNA_DUMMY_EXEC, "DUMMY_EXEC: merged ES+GS starts with nonzero placeholder EXEC" },
-    { RL_RDNA_MERGED_LAYOUT, "MERGED_LAYOUT: merged wave field layout, not values" },
-    { RL_RDNA_USER_ORDER, "USER_ORDER: enabled scalar input order, not a fixed user base" },
-    { RL_RDNA_WORKGROUP_LIMIT, "WORKGROUP_LIMIT: general workgroup ceiling, not actual size" },
-    { RL_RDNA_BARRIER, "BARRIER: barrier waits for remaining live waves" },
-    { RL_RDNA_ALLOC_REQUEST, "ALLOC_REQUEST: request output space before primitive shader exports" },
-    { RL_RDNA_ALLOC_FIELDS, "ALLOC_FIELDS: message 9 vertex and primitive count fields" },
-    { RL_RDNA_MESSAGE_SENT, "MESSAGE_SENT: LGKM tracks message send, not acceptance" },
-    { RL_RDNA_EXPORT_WAIT, "EXPORT_WAIT: protect EXEC and VGPRs until export data sent; SKIP_EXPORT suppresses exports" },
-    { RL_RDNA_EXPORT_ORDER, "EXPORT_ORDER: same-type completion order, not physical slots" },
-};
-
-const rl_orbis_rdna_profile *rl_orbis_rdna_profile_get(void)
-{
-    return rl_orbis_local_control("AgcRdna2Geometry") ? rdna_isa : NULL;
-}
-
-bool rl_orbis_rdna_profile_valid(const rl_orbis_rdna_profile *profile)
-{
-    return profile && profile == rl_orbis_rdna_profile_get();
-}
-
-bool rl_orbis_rdna_profile_require(const rl_orbis_rdna_profile *profile, unsigned facts)
-{
-    if (!facts || !rl_orbis_rdna_profile_valid(profile))
-        return false;
-    const size_t count = sizeof rdna_isa / sizeof *rdna_isa;
-    unsigned allowed = 0;
-    for (size_t i = 0; i < count; ++i)
-        allowed |= rdna_isa[i].bit;
-    if (facts & ~allowed)
-        return false;
-    static atomic_uint warned;
-    unsigned fresh = facts & ~atomic_fetch_or_explicit(&warned, facts, memory_order_relaxed);
-    for (size_t i = 0; i < count; ++i)
-        if (fresh & rdna_isa[i].bit)
-            rl_log(RL_LOG_WARN, "orbis-assume", "AgcRdna2Geometry: RDNA 2 ISA unproven on PS5: %s", rdna_isa[i].rule);
-    return true;
 }
 
 bool rl_orbis_agc_acquire_range(uint64_t addr, uint64_t bytes)
