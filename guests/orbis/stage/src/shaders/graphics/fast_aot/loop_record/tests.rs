@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) mod wire;
+
 pub(super) const USERS: [u8; 11] = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11];
 const PIXEL: Pixel<'static> = Pixel {
     channels: [1, 0, 0, 0],
@@ -238,6 +240,23 @@ fn ordered_header_retains_unknown_context() {
     h[64..68].copy_from_slice(&size.to_le_bytes());
     let pin = compile(&h, &code).unwrap();
     let mut candidate = pin.record().clone();
+    for row in [plain.record(), pin.record()] {
+        let g = &row.geometry;
+        assert_eq!(
+            g.required.contains(&Obligation::UnknownContextEffect),
+            g.context.contains_key(&0x2ab)
+        );
+        assert_eq!(
+            g.required.len(),
+            18 + usize::from(g.context.contains_key(&0x2ab))
+        );
+    }
+    let bytes = pin.encode_wire().unwrap();
+    assert!(pin.decode_wire(&bytes).unwrap() == candidate);
+    wire::exercise(&bytes, |b| pin.decode_wire(b).is_ok());
+    wire::oracle::save("opaque", &bytes, pin.record(), None, |b| {
+        pin.decode_wire(b).err()
+    });
     pin.verify(std::slice::from_ref(&candidate)).unwrap();
     assert_eq!(
         candidate.geometry.required.pop(),

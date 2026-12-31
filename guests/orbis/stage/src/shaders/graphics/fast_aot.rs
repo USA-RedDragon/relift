@@ -4,6 +4,7 @@
 
 pub mod geometry;
 pub mod loop_record;
+mod loop_wire;
 
 use super::super::{OrdinaryLaunch, ordinary_launch};
 use super::{table, word};

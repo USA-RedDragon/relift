@@ -2,6 +2,8 @@ use super::super::tests::{self as authored, USERS};
 use super::*;
 use std::collections::BTreeMap;
 
+mod wire;
+
 const MASK: u32 = 1;
 
 fn pixel(params: u32) -> Pixel<'static> {
@@ -262,6 +264,12 @@ fn extended_header() {
     h[64..68].copy_from_slice(&size.to_le_bytes());
     let pin = compile(&h, &code, 9).unwrap();
     let mut row = pin.record();
+    let bytes = pin.encode_wire().unwrap();
+    assert!(pin.decode_wire(&bytes).unwrap() == row);
+    authored::wire::exercise(&bytes, |b| pin.decode_wire(b).is_ok());
+    authored::wire::oracle::save("clipopaque", &bytes, &row.body, Some(&row), |b| {
+        pin.decode_wire(b).err()
+    });
     pin.verify(std::slice::from_ref(&row)).unwrap();
     assert_eq!(
         row.body.geometry.required.pop(),
