@@ -248,6 +248,7 @@ fn destination(i: &Inst) -> Result<u8, &'static str> {
     let name = i.name();
     let enc = i.encoding().name;
     let local = match enc {
+        _ if fast_aot::observed_form(i) => true,
         "ENC_DS" => matches!(name, "DS_READ_B32" | "DS_WRITE_B32"),
         "ENC_EXP" => true,
         "ENC_MTBUF" => crate::lower::tx::Tx::mtbuf_shape(i).is_ok(),
@@ -289,7 +290,6 @@ fn destination(i: &Inst) -> Result<u8, &'static str> {
                         | "V_CVT_F32_I32"
                         | "V_CVT_U32_F32"
                         | "V_MUL_F32"
-                        | "V_MAD_F32"
                         | "V_MAC_F32"
                         | "V_MADMK_F32"
                         | "V_MADAK_F32"

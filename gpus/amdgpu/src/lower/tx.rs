@@ -3196,7 +3196,8 @@ fn translate_observed(
     }
     t.projected_masks = projected;
     t.position_discard = position_discard;
-    t.wave_forms = matches!(variant, Variant::WaveForms);
+    t.wave_forms = matches!(variant, Variant::WaveForms)
+        || rows.is_some() && matches!(variant, Variant::WaveMath(_));
     t.distance = distance;
     t.param1_xy = matches!(
         variant,

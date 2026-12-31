@@ -189,6 +189,10 @@ pub(super) fn layout(code: &[Inst], waves: u32) -> Res<Option<fast_slots::Layout
 }
 
 fn init<const BANK: bool>(t: &mut Tx, wave: Wave) -> Res<()> {
+    if t.native_flush || !t.flush || t.ieee || t.half_mode != 0xc0 || !t.wave64 {
+        return Err(stop("FAST wave form mode"));
+    }
+    t.wave_forms = true;
     t.dx10_clamp = Some(Contract::DX10_CLAMP);
     t.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
     t.wave_math = Some(BANK);
@@ -232,6 +236,10 @@ fn issue(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
     match (i.name(), i.encoding().name) {
         ("S_WAITCNT", _) => Ok(()),
         ("EXP" | "S_SENDMSG", _) => slots(t, wave, i),
+        ("IMAGE_GET_RESINFO", "ENC_MIMG") => {
+            let ok = wave.ok(t);
+            t.when(ok, |t| t.wave_resinfo(i, Some(wave.fault)))
+        }
         (_, "ENC_DS") => fast_lds::emit(t, wave, k, i),
         (_, "ENC_SMEM") => fast_scalar::emit(t, wave.fault, i),
         (_, "ENC_MUBUF") => fast_buffer::emit(t, wave, k, i),

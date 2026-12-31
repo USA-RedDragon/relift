@@ -263,7 +263,7 @@ impl Tx {
             return self.image_load_256b_s(i);
         }
         let kind = match i.name() {
-            "IMAGE_GET_RESINFO" if self.wave_forms => return self.wave_resinfo(i),
+            "IMAGE_GET_RESINFO" if self.wave_forms => return self.wave_resinfo(i, None),
             "IMAGE_LOAD" => Kind::Load,
             "IMAGE_STORE" => Kind::Store,
             "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" => Kind::Sample,

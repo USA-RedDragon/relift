@@ -70,7 +70,7 @@ fn view(t: &mut Tx, start: u32, dim: u32) -> View {
 impl Tx {
     /// RDNA 2 §12.16. Validate every active mip before writing any
     /// destination. This includes the case where VADDR aliases VDATA.
-    pub(super) fn wave_resinfo(&mut self, i: &Inst) -> Res<()> {
+    pub(in crate::lower) fn wave_resinfo(&mut self, i: &Inst, worker: Option<u32>) -> Res<()> {
         let [w, z, ..] = i.raw;
         let dim = self.ifield(i, "DIM")?;
         let components = match dim {
@@ -112,7 +112,14 @@ impl Tx {
             let valid = t.and_b(desc.valid, inside);
             let ok = t.or_b(desc.null, valid);
             let bad = t.not_b(ok);
-            t.fault_if(bad, fault::IMAGE);
+            if let Some(ptr) = worker {
+                let old = t.ld(ptr);
+                let failed = t.opk(op::BITWISE_OR, old, 1 << 10);
+                let next = t.sel(bad, failed, old);
+                t.st(ptr, next);
+            } else {
+                t.fault_if(bad, fault::IMAGE);
+            }
             t.when(ok, |t| {
                 t.lanes(exec, |t, lane| {
                     let mip = t.vreg(addr, lane);

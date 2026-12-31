@@ -353,10 +353,34 @@ impl<'a> Contract<'a> {
     }
 }
 
+/// Only dispatch candidates. The conditional observer runs the real emitter
+/// for admission, including modifiers, register spans and alias restrictions.
+pub(super) fn observed_form(i: &Inst) -> bool {
+    match i.name() {
+        "IMAGE_GET_RESINFO" => i.encoding().name == "ENC_MIMG",
+        "S_ANDN2_B64" => true,
+        "V_RCP_F32" | "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2"
+        | "V_CVT_F32_UBYTE3" | "V_MAX_F32" | "V_MIN_F32" | "V_MAD_F32" | "V_CMP_NEQ_F32" => {
+            !i.encoding().name.contains("DPP")
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn observe_form(i: &Inst) -> Option<RegisterAccess> {
+    let end = Isa::Ps5.decode(&[0xbf810000]).ok()?;
+    let mut opt = Options::compute_wave(16, [64, 1, 1], 0, 0);
+    opt.wave64 = true;
+    opt.ieee = false;
+    opt.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
+    opt.float_mode = 0xc0;
+    conditional(&[*i, end], &opt).ok()?.first_mut()?.take()
+}
+
 fn effect(i: &Inst) -> Result<(), &'static str> {
     let name = i.name();
     let enc = i.encoding().name;
-    if enc.contains("MIMG") {
+    if enc.contains("MIMG") && !observed_form(i) {
         return Err("FAST image");
     }
     if enc.contains("FLAT") {

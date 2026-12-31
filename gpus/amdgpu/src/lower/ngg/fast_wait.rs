@@ -224,6 +224,21 @@ impl Effect {
             e.issue = Issue::Wait(i);
             return Ok(e);
         }
+        if super::fast_aot::observed_form(&i) {
+            use crate::lower::Register;
+            let row = super::fast_aot::observe_form(&i).ok_or(UNKNOWN)?;
+            let word = |reg| match reg {
+                Register::Scalar(s) => Some(S(s)),
+                Register::Vector(v) => Some(V(v)),
+                Register::Scc => None,
+            };
+            e.read.extend(row.read.into_iter().filter_map(word));
+            e.write.extend(row.write.into_iter().filter_map(word));
+            if i.encoding().name == "ENC_MIMG" {
+                e.issue = Issue::Vm;
+            }
+            return Ok(e);
+        }
         match i.name() {
             "S_ENDPGM" => e.issue = Issue::End,
             "S_BARRIER" => e.issue = Issue::Barrier,
@@ -393,7 +408,6 @@ impl Effect {
             | "V_MBCNT_LO_U32_B32"
             | "V_READFIRSTLANE_B32"
             | "V_MAC_F32"
-            | "V_MAD_F32"
             | "V_MUL_LO_U32"
             | "V_RCP_IFLAG_F32" => {}
             _ if crate::lower::valu::wave_math::table_requirement(i).is_some() => {}
