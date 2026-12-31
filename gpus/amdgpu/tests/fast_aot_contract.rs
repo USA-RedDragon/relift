@@ -250,7 +250,7 @@ fn reachable_effects_and_unsupported_operands() {
     for (head, reason) in [
         (&[0xe0700010, 0x14020a14][..], "FAST store"),
         (&[0xe0c80010, 0x14020a14], "FAST atomic"),
-        (&[0xf0000f00, 0x00020a14], "FAST image"),
+        (&[0xf0040f00, 0x00020a14], "FAST image"),
         (&[0xdc308010, 0x0a180014], "FAST GLOBAL"),
         (&[0xd8000804, 0x00001e14], "FAST LDS atomic"),
         (&[0xd8360000, 0x00000504], "FAST GDS"),
