@@ -6,6 +6,7 @@
 #include <relift/pad_audio.h>
 
 #include "core.h"
+#include "../core/audio_recovery.h"
 
 #include <SDL3/SDL.h>
 
@@ -42,6 +43,7 @@ typedef struct sdl_out {
     rl_audio_clock clock;
     /** @brief Steers the stream's rate onto the system clock; used only under the stream's lock. */
     rl_audio_drift drift;
+    rl_audio_recovery recovery;
     /** @brief Input frames the device has asked for in all, and the rate applied last. */
     uint64_t asked;
     float applied;
@@ -56,8 +58,11 @@ static void SDLCALL sdl_asked(void *user, SDL_AudioStream *s, int additional, in
     sdl_out *o = user;
     if (additional > 0)
         __atomic_store_n(&o->dry, true, __ATOMIC_RELAXED);
-    float r = (float)rl_audio_drift_ratio(&o->drift, o->asked, rl_clock_ns());
-    o->asked += (uint32_t)total / o->frame_bytes;
+    uint32_t request = (uint32_t)total / o->frame_bytes;
+    int bytes = SDL_GetAudioStreamQueued(s);
+    uint32_t held = bytes > 0 ? (uint32_t)bytes / o->frame_bytes : 0;
+    float r = (float)rl_audio_pull_ratio(&o->recovery, &o->drift, o->asked, rl_clock_ns(), held, request);
+    o->asked += request;
     if (r != o->applied && SDL_SetAudioStreamFrequencyRatio(s, r))
         o->applied = r;
 }

@@ -4,6 +4,7 @@
  * stub decoder returns silence of the packet's length, and packet parsing.
  */
 #include "runner.h"
+#include "../audio_recovery.h"
 #include <relift/settings.h>
 
 #include <relift/audio.h>
@@ -411,4 +412,104 @@ TEST(audio_volume_and_background_mute_scale_what_the_host_gets)
     rl_audio_scale(in, out, 4, 0.0f);
     CHECK(out[0] == 0 && out[3] == 0);
     rl_settings_reset();
+}
+static void pull_device(int stall_ms, int second, int ppm)
+{
+    rl_audio_recovery recovery = { 0 };
+    rl_audio_drift drift = { .rate = 44100 }, control = drift;
+    uint64_t asked = 0;
+    double phase = 0, baseline = 0, ratio = 1;
+    int stopped = 0, extra = 0;
+    for (int i = 0; i < 4500; i++) {
+        if (i == 700 || (second && i == second))
+            stopped += stall_ms;
+        double sec = i * 1024.0 / (44100.0 * (1.0 + ppm * 1e-6)) + stopped * 0.001;
+        uint64_t now = (uint64_t)(sec * 1e9);
+        uint32_t held = (uint32_t)(4000 + (uint64_t)(sec * 44100) - asked);
+        CHECK(held >= 1024 && held < 60000);
+        if (i == 699)
+            baseline = held;
+        double learned = drift.learned;
+        phase += ratio * 1024;
+        uint32_t request = (uint32_t)phase;
+        phase -= request;
+        ratio = rl_audio_pull_ratio(&recovery, &drift, asked, now, held, request);
+        if (!stopped)
+            CHECK(ratio == rl_audio_drift_ratio(&control, asked, now));
+        if (recovery.active) {
+            CHECK(drift.learned == learned);
+            CHECK(ratio > drift.ratio && ratio <= drift.ratio + 0.01);
+            extra++;
+        }
+        if (stopped)
+            CHECK(held + 180 >= baseline);
+        if (i == 700 + stopped * 5 + 300 && stopped)
+            CHECK(!recovery.active && held <= baseline + 180);
+        asked += request;
+    }
+    CHECK((extra != 0) == (stall_ms != 0));
+}
+
+TEST(audio_device_backlog)
+{
+    pull_device(0, 0, 0);
+    pull_device(200, 0, 0);
+    pull_device(250, 0, 0);
+    pull_device(500, 0, 0);
+    pull_device(200, 701, 0);
+    pull_device(200, 950, 0);
+    pull_device(200, 0, 300);
+    pull_device(200, 0, -300);
+}
+
+TEST(audio_device_gap_requires_visible_backlog)
+{
+    rl_audio_recovery recovery = { 0 };
+    rl_audio_drift drift = { .rate = 48000 }, control = drift;
+    uint64_t now = 0;
+    for (unsigned i = 0; i < 2000; i++) {
+        if (i == 400 || i == 1300)
+            now += 250000000;
+        if (i == 1300) {
+            rl_audio_drift_pause(&drift);
+            rl_audio_drift_pause(&control);
+        }
+        uint32_t held = i == 600 || i >= 1300 ? 18000 : 4000;
+        uint64_t asked = (uint64_t)i * 480;
+        double ratio = rl_audio_pull_ratio(&recovery, &drift, asked, now, held, 480);
+        CHECK(!recovery.active && ratio == rl_audio_drift_ratio(&control, asked, now));
+        now += i % 2 ? 13000000 : 7000000;
+    }
+}
+
+static void target_writer(uint32_t before, uint32_t after, uint32_t gap_at)
+{
+    rl_audio_recovery recovery = { 0 };
+    rl_audio_drift drift = { .rate = 48000 };
+    unsigned fast = 0;
+    uint64_t asked = 0;
+    for (uint32_t i = 0; i < 1500; i++) {
+        uint64_t now = (uint64_t)i * 10000000 + (i >= gap_at ? 200000000 : 0);
+        uint32_t held = i < gap_at ? before : after;
+        double ratio = rl_audio_pull_ratio(&recovery, &drift, asked, now, held, 480);
+        if (recovery.active)
+            fast++;
+        asked += (uint32_t)(480 * ratio + 0.5);
+    }
+    if (gap_at < 100)
+        CHECK(fast == 0);
+    else
+        CHECK(fast > 0 && fast <= 400);
+    CHECK(!recovery.active && recovery.baseline == after);
+}
+
+TEST(audio_device_refill_stops_recovery)
+{
+    target_writer(960, 4800, 500);
+    target_writer(2400, 9600, 500);
+}
+
+TEST(audio_device_starting_empty_is_not_a_backlog)
+{
+    target_writer(64, 4800, 1);
 }
