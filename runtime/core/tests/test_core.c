@@ -2252,6 +2252,16 @@ TEST(codewatch_watch_races_checked_kernel_writes)
     CHECK_EQ(cw_boot(&vm, &pg), 0);
     CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_RW, 0, RL_VM_KEEP), 0);
     CHECK(rl_cw_query(pg).watched);
+    if (vm.host_page > vm.guest_page) {
+        const uint8_t byte = 37;
+        CHECK_EQ(rl_vm_kernel_write_checked(&vm, pg, &byte, 1), 0);
+        CHECK(!rl_cw_query(pg).watched);
+        CHECK(rl_cw_query(pg + vm.guest_page).watched);
+        CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ);
+        CHECK_EQ(rl_cw_set(pg + vm.guest_page, vm.host_page - vm.guest_page, RL_CW_NONE), 0);
+        CHECK_EQ(rl_vm_host_prot(&vm, pg), PROT_READ | PROT_WRITE);
+        CHECK_EQ(rl_cw_watch(pg), 0);
+    }
     cw_kernel_race race = { .page = pg };
     pthread_t watcher;
     CHECK_EQ(pthread_create(&watcher, NULL, cw_kernel_watch, &race), 0);
