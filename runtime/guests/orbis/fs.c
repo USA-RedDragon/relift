@@ -1554,7 +1554,7 @@ int64_t rl_orbis_fd_pread(int fd, void *buf, size_t n, uint64_t off)
         done += (size_t)r;
     }
     close(h);
-    return e && !done ? -(int64_t)rl_orbis_errno_from_host(e) : (int64_t)done;
+    return e ? -(int64_t)rl_orbis_errno_from_host(e) : (int64_t)done;
 }
 
 static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }

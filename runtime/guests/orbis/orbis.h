@@ -243,7 +243,7 @@ int rl_orbis_fs_init(const char *app0);
 void rl_orbis_fs_reset(void);
 /** @brief Set the PS5 download mount metadata before launch; zero or invalid metadata disables it. */
 void rl_orbis_download_mount_configure(const char *title_id, uint64_t declared_size);
-/** @brief pread on a guest descriptor: the count or a negative FreeBSD errno. */
+/** @brief Fill a mapping until EOF. Return a negative FreeBSD errno even on failure after partial progress. */
 int64_t rl_orbis_fd_pread(int fd, void *buf, size_t n, uint64_t off);
 /** @brief Delivers pending unblocked signals of the calling thread. */
 void rl_orbis_signals_deliver(rl_ctx *c);

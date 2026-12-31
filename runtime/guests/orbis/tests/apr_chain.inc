@@ -161,6 +161,39 @@ TEST(orbis_sparse_map_keeps_cursor)
     CHECK_EQ(rl_orbis_munmap(addr, RL_ORBIS_PAGE), 0);
 }
 
+static ssize_t sparse_fail_tail(size_t n, off_t offset)
+{
+    if (offset == sparse_boundary && n >= 2)
+        return 2;
+    errno = EIO;
+    return -1;
+}
+
+TEST(orbis_sparse_map_rejects_partial_error)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-mapXXXXXX"));
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    const int h = sparse_open(dir.path);
+    CHECK(h >= 0);
+    const int fd = rl_orbis_fd_install(h, false, NULL, NULL);
+    CHECK(fd >= 0);
+    uint64_t addr = 0;
+    test_orbis_pread_size = sparse_fail_tail;
+    const int rc = rl_orbis_mmap(0, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ, RL_ORBIS_MAP_PRIVATE,
+                                 fd, sparse_boundary, &addr);
+    test_orbis_pread_size = NULL;
+    CHECK(rc == RL_ORBIS_EIO);
+    CHECK_EQ(addr, 0);
+    CHECK_EQ(rl_orbis_mmap(0, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ, RL_ORBIS_MAP_PRIVATE,
+                           fd, sparse_boundary, &addr), 0);
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), addr + 3), 'h');
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), addr + 4), 0);
+    CHECK_EQ(rl_orbis_munmap(addr, RL_ORBIS_PAGE), 0);
+    CHECK_EQ(rl_orbis_fd_close(fd), 0);
+}
+
 static ssize_t apr_stream_observe(size_t n, off_t offset)
 {
     if (rl_ldar(rl_orbis_mem(), APR_DONE, 8))
