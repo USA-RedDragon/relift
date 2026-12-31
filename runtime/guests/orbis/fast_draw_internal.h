@@ -12,6 +12,9 @@ typedef struct {
     uint32_t vertices, triangles;
 } rl_fast_geometry;
 
+/** @brief Shared preflight for a sealed authored reader and its pixel stage. */
+const char *rl_fast_draw_pair(const rl_fast_pair_input *draw, rl_fast_pair *pair);
+
 /** @brief As rl_fast_run, but also move binding 2 to the private consumer. */
 const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out,
                             rl_fast_geometry *geometry);

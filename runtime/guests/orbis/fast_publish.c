@@ -1,6 +1,7 @@
 /** @file fast_publish.c
  * @brief Bind both private submissions to the original isolated PIX1 epoch. */
 #include "fast_publish.h"
+#include "fast_draw_internal.h"
 #include <stdlib.h>
 
 static bool covers_inputs(const rl_ps_draw_owner *owner, const rl_fast_inputs *in)
@@ -30,11 +31,9 @@ const char *rl_fast_publish(const rl_fast_pair_input *draw, const rl_fast_inputs
     if (atomic_load(in->cancelled))
         return "FAST cancelled";
     rl_fast_pair pair;
-    const char *why = rl_orbis_fast_pair(draw ? draw->match : NULL, draw, &pair);
+    const char *why = rl_fast_draw_pair(draw, &pair);
     if (why)
         return why;
-    if (pair.profile != RL_FAST_PS_CATALOG || pair.count || pair.candidate->publication_abi != 1)
-        return "FAST POS0 catalog only";
     if (out->set.count != 1 || out->set.colors[0].image.width != pair.width ||
         out->set.colors[0].image.height != pair.height)
         return "FAST output extent";

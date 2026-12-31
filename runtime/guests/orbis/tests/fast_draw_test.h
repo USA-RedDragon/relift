@@ -108,7 +108,11 @@ TEST(orbis_fast_draw_command)
 
 #include "fast_publish_test.inc"
 
-static void fast_draw_fixture(unsigned publish_waves)
+#ifdef RL_FAST_PAIR_VERSION
+#include "fast_pair/bind.inc"
+#endif
+
+static void fast_draw_fixture(unsigned publish_waves, const char *linked)
 {
     CHECK(rl_orbis_draw_require() && fast_init());
     const rlvk_dev *v = fast_vk.real;
@@ -121,10 +125,10 @@ static void fast_draw_fixture(unsigned publish_waves)
     fast_vk.device.vkCmdFillBuffer = trace_fill;
     fast_vk.device.checked_WaitForFences = trace_wait;
     size_t vc = 0, pc = 0, cc = 0;
-    uint32_t *vert = fast_file("pos.vert", &vc), *frag = fast_file("pos.frag", &pc), *code = fast_file("pos.code", &cc);
-    CHECK(vert && frag && code);
-    rl_orbis_graphics ps = { .code = code, .code_bytes = cc * 4, .spv = frag, .spv_bytes = pc * 4,
-        .stage = 1, .wave_size = 64, .rsrc1_mode = 0xc0000, .requirements = RL_ORBIS_PS_NO_LIVE_INPUTS, .color_format = 9 };
+    char file[64];
+    snprintf(file, sizeof file, "%s.vert", linked ? linked : "pos");
+    uint32_t *vert = fast_file(file, &vc);
+    CHECK(vert);
     uint32_t before[8], after[8], seed[FAST_AREA];
     CHECK(rl_orbis_agc_read(ps_gpu, before, sizeof before));
     for (unsigned i = 0; i < FAST_AREA; ++i)
@@ -133,26 +137,86 @@ static void fast_draw_fixture(unsigned publish_waves)
         if (publish_waves && waves != publish_waves)
             continue;
         fast_fixture f = { 0 };
-        CHECK(fast_load(&f, waves));
+        CHECK(linked ? fast_load_named(&f, waves, linked) : fast_load(&f, waves));
+        unsigned params = f.c.link_key[2], clip = f.c.link_key[1], inputs = f.c.link_key[5], flat = f.c.link_key[6];
+        bool native = inputs > 1 || (inputs && !flat);
+        const char *pixel = native ? (inputs == 1 ? "smooth" : linked) : inputs ? "flat" : "pos";
+        const char *module = "frag", *source = "code";
+#ifdef RL_FAST_PAIR_VERSION
+        pair_fixture binding;
+        if (!native) {
+            module = "bound";
+            source = "bind";
+        }
+#endif
+        snprintf(file, sizeof file, "%s.%s", pixel, module);
+        uint32_t *frag = fast_file(file, &pc);
+        snprintf(file, sizeof file, "%s.%s", pixel, source);
+        uint32_t *code = native ? NULL : fast_file(file, &cc);
+        CHECK(frag && (native || code));
+        rl_orbis_graphics ps = { .spv = frag, .spv_bytes = pc * 4,
+            .stage = 1, .wave_size = 64, .rsrc1_mode = 0xc0000, .color_format = 9 };
         rl_orbis_fast_launch *l = &f.match.launch;
         l->primitive = RL_ORBIS_PRIM_POINTS;
         l->stages = 0x82030;
         l->idx_format = f.c.idx_format = 1;
-        l->pos_format = f.c.pos_format = 4;
-        l->out_config = f.c.out_config = 128;
+        l->pos_format = f.c.pos_format = clip ? 0x44 : 4;
+        f.c.vs_out_cntl = clip ? 0x400000 | clip : 0;
+        l->out_config = f.c.out_config = params ? 2 * (params - 1) : 128;
         l->out_primitive = 2;
         f.c.reader = (rl_fast_words){ vert, vc };
         rl_fast_pair_input d = { .match = &f.match, .candidate = &f.c, .variant = f.match.variant, .pixel = &ps,
-            .reader = f.c.reader, .fragment = { frag, pc }, .original = { code, cc }, .version = 1, .complete = 1,
+            .reader = f.c.reader, .fragment = { frag, pc }, .version = 1, .complete = 1,
+            .clip = clip, .clip_distance = 1, .max_clip = 8, .max_combined = 8, .max_inputs = 128, .max_outputs = 128,
             .profile = RL_FAST_PS_CATALOG, .pixel_count = 1, .rsrc1 = ps.rsrc1_mode, .topology = RL_ORBIS_PRIM_TRIANGLES,
             .samples = 1, .sample_mask = 1, .colors = 1, .color_format = 9, .target_mask = 15, .shader_mask = 15,
             .unorm8 = 1, .width = FAST_W, .height = FAST_H, .private_abi = 1, .fragment_atomics = 1, .int64 = 1,
             .raster = { .viewport_enabled = true, .w0_format = true, .dx_clip = true, .width = FAST_W,
                         .height = FAST_H, .max_depth = 1, .right = FAST_W, .bottom = FAST_H } };
+        d.input_count = inputs;
+        CHECK(inputs <= 32);
+        d.input_written = inputs == 32 ? UINT32_MAX : (1u << inputs) - 1;
+        for (unsigned i = 0; i < inputs; ++i)
+            d.controls[i] = i | (((flat >> i) & 1) << 10);
+#ifdef RL_FAST_PAIR_VERSION
+        d.version = RL_FAST_PAIR_VERSION;
+#endif
+        if (native) {
+            d.profile = RL_FAST_PS_AUTHORED;
+            d.input_addr = d.input_ena = ps.ps_input_addr = 2;
+            ps.requirements = RL_ORBIS_PS_PERSP_PARAM0;
+            ps.shader_mask = 15;
+            ps.flat_params = flat;
+            for (unsigned i = 0; i < inputs; ++i)
+                ps.param_channels[i / 8] |= 1u << (4 * (i % 8));
+        } else {
+#ifdef RL_FAST_PAIR_VERSION
+            CHECK(bind_fixture(&d, &ps, &binding, code, cc));
+#else
+            ps.requirements = inputs ? RL_ORBIS_PS_FLAT_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS;
+            ps.code = code;
+            ps.code_bytes = cc * 4;
+            d.original = (rl_fast_words){ code, cc };
+#endif
+        }
+        if (linked) {
+            d.max_outputs = 4 + 4 * inputs + (clip == 15 ? 4 : clip);
+            d.max_inputs = 4 * inputs;
+            rl_fast_pair pair;
+            const char *why = rl_orbis_fast_pair(&f.match, &d, &pair);
+            if (why)
+                fprintf(stderr, "FAST linked pair %s: %s\n", linked, why);
+            CHECK(!why);
+            CHECK_EQ(pair.count, inputs);
+            CHECK_EQ(f.c.publication_abi, params > 9 ? 3 : 2);
+            CHECK_EQ(f.c.publication_words, (params > 9 ? 914 : 910) + 512 * (params + !!clip));
+        }
         if (publish_waves) {
             publish_cases(&f, &d, waves);
             free(f.program);
             free(f.bank);
+            free(frag);
+            free(code);
             break;
         }
         rl_fast_target target = { .seed = (const uint8_t *)seed, .bytes = sizeof seed };
@@ -231,25 +295,65 @@ static void fast_draw_fixture(unsigned publish_waves)
         }
         CHECK(rl_orbis_agc_read(ps_gpu, after, sizeof after) && !memcmp(before, after, sizeof before));
         free(f.program);
+        free(frag);
+        free(code);
     }
     free(vert);
-    free(frag);
-    free(code);
     fast_finish();
 }
 
 TEST(orbis_fast_draw_private)
 {
-    fast_draw_fixture(0);
+    fast_draw_fixture(0, NULL);
 }
 
 TEST(orbis_fast_publish_single)
 {
-    fast_draw_fixture(1);
+    fast_draw_fixture(1, NULL);
 }
 
 TEST(orbis_fast_publish_peer)
 {
-    fast_draw_fixture(2);
+    fast_draw_fixture(2, NULL);
+}
+
+TEST(orbis_fast_linked_single)
+{
+    fast_draw_fixture(2, "linked_single");
+}
+
+TEST(orbis_fast_linked_three)
+{
+    fast_draw_fixture(2, "linked_three");
+}
+
+TEST(orbis_fast_linked_ten)
+{
+    fast_draw_fixture(2, "linked_ten");
+}
+
+TEST(orbis_fast_linked_edge)
+{
+    fast_draw_fixture(2, "linked_edge");
+}
+
+TEST(orbis_fast_linked_four)
+{
+    fast_draw_fixture(2, "linked_four");
+}
+
+TEST(orbis_fast_linked_many)
+{
+    fast_draw_fixture(2, "linked_many");
+}
+
+TEST(orbis_fast_linked_mixed)
+{
+    fast_draw_fixture(2, "linked_mixed");
+}
+
+TEST(orbis_fast_linked_smooth)
+{
+    fast_draw_fixture(2, "linked_smooth");
 }
 #endif

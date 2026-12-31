@@ -5,13 +5,15 @@ enum { PUBLISH_PITCH = FAST_W + 4, PUBLISH_SIZE = PUBLISH_PITCH * (FAST_H + 1) *
 typedef enum {
     PUB_COLD, PUB_PADDING, PUB_INPUT, PUB_ALIAS, PUB_REMAP, PUB_CANCEL, PUB_FRAGMENT,
     PUB_COMPUTE_WAIT, PUB_DRAW_WAIT, PUB_OWNER, PUB_RANGE, PUB_EXTENT, PUB_GROUP, PUB_VECTORS,
-    PUB_ACTIVE, PUB_LEFT, PUB_REVERSE, PUB_LOSS, PUB_READBACK, PUB_EMPTY, PUB_UNPROVEN, PUB_STOPPED
+    PUB_ACTIVE, PUB_LEFT, PUB_REVERSE, PUB_LOSS, PUB_READBACK, PUB_EMPTY, PUB_UNPROVEN, PUB_STOPPED,
+    PUB_SHORT, PUB_WRITER, PUB_STALE, PUB_SMOOTH, PUB_LIMIT, PUB_LAST, PUB_ID, PUB_LAYER, PUB_SAMPLE,
+    PUB_EXACT, PUB_CAP, PUB_EVIDENCE, PUB_PS_CAP, PUB_CLIP, PUB_FEATURE
 } publish_case;
 
 static struct {
     publish_case test;
     uint64_t address, offset;
-    unsigned waits;
+    unsigned waits, vertex_limit, input_limit;
     bool injected;
     atomic_bool *cancelled;
     uint32_t expected[RL_ORBIS_PAGE / 4];
@@ -46,6 +48,10 @@ static void RLVK_CALL publish_destroy(rlvk_handle dev, rlvk_handle fence, const 
     if (pub.waits != 2)
         return;
     switch (pub.test) {
+    case PUB_STALE:
+        pub.expected[1] ^= 1;
+        pub.injected = rl_orbis_agc_write(pub.address + 4, &pub.expected[1], 4);
+        break;
     case PUB_PADDING:
         pub.injected = rl_orbis_agc_write(pub.address + PUBLISH_SIZE - 4, &pub.expected[PUBLISH_SIZE / 4 - 1], 4);
         break;
@@ -70,9 +76,43 @@ static void RLVK_CALL publish_destroy(rlvk_handle dev, rlvk_handle fence, const 
     }
 }
 
+static void RLVK_CALL publish_limits(VkPhysicalDevice phys, VkPhysicalDeviceProperties *info)
+{
+    const rlvk_dev *v = fast_vk.real;
+    PFN_vkGetPhysicalDeviceProperties props = (PFN_vkGetPhysicalDeviceProperties)
+        v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
+    props(phys, info);
+    if (pub.test == PUB_LIMIT)
+        info->limits.maxCombinedClipAndCullDistances = 0;
+    else if (pub.test == PUB_CLIP)
+        info->limits.maxClipDistances = 0;
+    else {
+        info->limits.maxVertexOutputComponents = pub.vertex_limit - (pub.test == PUB_CAP);
+        info->limits.maxFragmentInputComponents = pub.input_limit - (pub.test == PUB_PS_CAP);
+    }
+}
+
+static void RLVK_CALL publish_features(VkPhysicalDevice phys, VkPhysicalDeviceFeatures *info)
+{
+    const rlvk_dev *v = fast_vk.real;
+    PFN_vkGetPhysicalDeviceFeatures features = (PFN_vkGetPhysicalDeviceFeatures)
+        v->gipa(v->instance, "vkGetPhysicalDeviceFeatures");
+    features(phys, info);
+    info->shaderClipDistance = 0;
+}
+
+static rlvk_proc RLVK_CALL publish_resolve(rlvk_handle instance, const char *name)
+{
+    if (pub.test == PUB_FEATURE && !strcmp(name, "vkGetPhysicalDeviceFeatures"))
+        return (rlvk_proc)publish_features;
+    if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
+        return (rlvk_proc)publish_limits;
+    return fast_vk.real->gipa(instance, name);
+}
+
 static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned waves)
 {
-    static const struct {
+    static const struct publish_expectation {
         publish_case test;
         unsigned waits;
         const char *reason;
@@ -99,7 +139,32 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
         { PUB_REVERSE, 2, NULL },
         { PUB_LOSS, 2, "PIX1 unavailable" },
         { PUB_READBACK, 2, "FAST fragment status read" }
-    };
+    }, linked[] = {
+        { PUB_LEFT, 2, NULL },
+        { PUB_EXACT, 2, NULL },
+        { PUB_CAP, 1, "FAST maxVertexOutputComponents" },
+        { PUB_EVIDENCE, 0, "FAST maxVertexOutputComponents" },
+        { PUB_PS_CAP, 1, "FAST maxFragmentInputComponents" },
+        { PUB_SHORT, 0, "ABI" },
+        { PUB_WRITER, 1, "FAST publication key" },
+        { PUB_ACTIVE, 1, "FAST worker 1 fault" },
+        { PUB_FRAGMENT, 2, "FAST fragment fault" },
+        { PUB_STALE, 2, "PIX1 stale version" },
+        { PUB_INPUT, 2, "PIX1 stale version" },
+        { PUB_LIMIT, 1, "FAST maxCombinedClipAndCullDistances" },
+        { PUB_CLIP, 1, "FAST maxClipDistances" },
+        { PUB_FEATURE, 1, "FAST shaderClipDistance" },
+        { PUB_LAST, 0, "provoking vertex" },
+        { PUB_ID, 0, "primitive ID" },
+        { PUB_LAYER, 0, "FAST layer" },
+        { PUB_SAMPLE, 0, "samples" }
+    }, smooth[] = { { PUB_SMOOTH, 0, "FAST smooth interpolation" } };
+    bool wide = f->c.publication_abi != 1;
+    bool interpolate = d->input_written != f->c.link_key[6];
+    pub.vertex_limit = d->max_outputs;
+    pub.input_limit = d->max_inputs;
+    const struct publish_expectation *plan = interpolate ? smooth : wide ? linked : cases;
+    size_t total = interpolate ? 1 : wide ? sizeof linked / sizeof linked[0] : sizeof cases / sizeof cases[0];
     fast_vk.device = *fast_vk.real;
     fast_vk.device.vkCmdDispatch = fast_dispatch;
     fast_vk.device.checked_WaitForFences = publish_wait;
@@ -112,9 +177,12 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
     CHECK(publish_map());
     uint32_t before[RL_ORBIS_PAGE / 4], after[RL_ORBIS_PAGE / 4];
     CHECK(rl_orbis_agc_read(ps_gpu, before, sizeof before));
-    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
-        publish_case test = cases[i].test;
+    for (size_t i = 0; i < total; ++i) {
+        publish_case test = plan[i].test;
         if ((waves == 1 && (test == PUB_ACTIVE || test == PUB_LOSS)) || (waves == 2 && test == PUB_READBACK))
+            continue;
+        bool clip_limit = test == PUB_LIMIT || test == PUB_CLIP || test == PUB_FEATURE;
+        if ((clip_limit && !d->clip) || ((test == PUB_WRITER || test == PUB_PS_CAP) && !d->input_count))
             continue;
         pub.test = test;
         pub.waits = 0;
@@ -124,7 +192,7 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
         for (unsigned k = 0; k < RL_ORBIS_PAGE / 4; ++k)
             pub.expected[k] = 0x76345200u + k;
         CHECK(rl_orbis_agc_write(pub.address, pub.expected, sizeof pub.expected));
-        if (test == PUB_PADDING) {
+        if (test == PUB_PADDING || (wide && i == 0)) {
             uint32_t old = pub.expected[0];
             pub.expected[0] ^= 1;
             CHECK(!rl_orbis_draw_publish(pub.address, (const uint8_t *)&old, (const uint8_t *)pub.expected, 4, false));
@@ -169,7 +237,25 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
             f->wave[0].vcc_hi = 0;
         }
         unsigned calls = fast_vk.calls;
-        why = rl_fast_publish(d, &f->in, &output);
+        rl_fast_pair_input draw = *d;
+        draw.raster.provoking_last = test == PUB_LAST;
+        draw.primitive_id = test == PUB_ID;
+        draw.layer = test == PUB_LAYER;
+        draw.sample_shading = test == PUB_SAMPLE;
+        uint32_t *writer = d->input_count > 16 ? &f->c.link_extension[0] : &f->c.link_key[3];
+        if (test == PUB_SHORT)
+            --f->c.publication_words;
+        if (test == PUB_WRITER)
+            *writer ^= 2;
+        if (test == PUB_EVIDENCE)
+            --draw.max_outputs;
+        bool limits = clip_limit || test == PUB_EXACT || test == PUB_CAP || test == PUB_PS_CAP;
+        fast_vk.device.gipa = limits ? publish_resolve : fast_vk.real->gipa;
+        why = rl_fast_publish(&draw, &f->in, &output);
+        if (test == PUB_SHORT)
+            ++f->c.publication_words;
+        if (test == PUB_WRITER)
+            *writer ^= 2;
         f->match.launch = saved;
         f->wave[0].vcc_hi = 1;
         if (test == PUB_ACTIVE)
@@ -177,12 +263,24 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
         if (test == PUB_COMPUTE_WAIT || test == PUB_DRAW_WAIT)
             rl_vkdev_reap();
         fprintf(stderr, "FAST publish %u/%u: %s\n", waves, (unsigned)test, why ? why : "accepted");
-        CHECK_EQ(pub.waits, cases[i].waits);
-        CHECK_EQ(fast_vk.calls, calls + !!cases[i].waits);
-        if (test == PUB_PADDING || test == PUB_INPUT || test == PUB_ALIAS || test == PUB_REMAP ||
+        if (wide && test == PUB_LEFT) {
+            bool linked_accepted = !why && pub.waits == 2;
+            CHECK(linked_accepted);
+        }
+        CHECK_EQ(pub.waits, plan[i].waits);
+        CHECK_EQ(fast_vk.calls, calls + !!plan[i].waits);
+        if (test == PUB_STALE || test == PUB_PADDING || test == PUB_INPUT || test == PUB_ALIAS || test == PUB_REMAP ||
             test == PUB_CANCEL || test == PUB_LOSS || test == PUB_READBACK)
             CHECK(pub.injected);
-        if (test == PUB_LEFT || test == PUB_REVERSE) {
+        if (wide && (test == PUB_LEFT || test == PUB_EXACT)) {
+            for (unsigned y = d->clip ? FAST_H / 2 : 0; y < FAST_H; ++y) {
+                for (unsigned x = 0; x < FAST_W / 2; ++x) {
+                    bool red = !d->input_count || x + y >= FAST_H - 1;
+                    uint32_t green = d->profile == RL_FAST_PS_AUTHORED ? 0xff00 : 0;
+                    pub.expected[y * PUBLISH_PITCH + x] = 0xff000000u | green | (red ? 255 : 0);
+                }
+            }
+        } else if (test == PUB_LEFT || test == PUB_REVERSE) {
             for (unsigned y = 0; y < FAST_H; ++y)
                 for (unsigned x = 0; x < FAST_W; ++x)
                     if (test == PUB_LEFT ? x < FAST_W / 2 : x + y < FAST_H - 1)
@@ -191,10 +289,13 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
         CHECK(rl_orbis_agc_read(pub.address, after, sizeof after));
         bool intact = !memcmp(after, pub.expected, sizeof after);
         if (test == PUB_PADDING) {
-            bool stale_picture_discarded = intact && same_reason(why, cases[i].reason);
+            bool stale_picture_discarded = intact && same_reason(why, plan[i].reason);
             CHECK(stale_picture_discarded);
         }
-        CHECK(intact && same_reason(why, cases[i].reason));
+        CHECK(intact && same_reason(why, plan[i].reason));
+        if (wide)
+            fprintf(stderr, "FAST linked ABI=%u PARAM=%u inputs=%u clip=%u flat=%u: %s\n", f->c.publication_abi,
+                    f->c.link_key[2], d->input_count, d->clip, f->c.link_key[6], why ? why : "exact pixels");
         CHECK(rl_orbis_agc_read(ps_gpu, after, sizeof after) && !memcmp(before, after, sizeof before));
     }
 }

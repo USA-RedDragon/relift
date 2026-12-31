@@ -158,11 +158,11 @@ static uint32_t *fast_file(const char *name, size_t *count)
     return data;
 }
 
-static bool fast_load(fast_fixture *f, unsigned version)
+static bool fast_load_named(fast_fixture *f, unsigned version, const char *stem)
 {
     char name[40];
     size_t count = 0;
-    snprintf(name, sizeof name, "dispatch%u.meta", version);
+    snprintf(name, sizeof name, "%s.meta", stem);
     uint32_t *m = fast_file(name, &count);
     if (!m || count < 22 || m[0] != version || !m[1] || m[1] > 2 || m[2] > 32 || m[3] > 32 ||
         count != 22 + m[2] + 3 * m[3] || m[4] > 64) {
@@ -217,7 +217,7 @@ static bool fast_load(fast_fixture *f, unsigned version)
         f->in.span[i] = (rl_fast_span){ ps_gpu + 32 + 8 * i, 4 };
     if (version == 4)
         f->in.span[63].addr = ps_gpu + 0x1014;
-    snprintf(name, sizeof name, "dispatch%u.spv", version);
+    snprintf(name, sizeof name, "%s.spv", stem);
     f->program = fast_file(name, &v->compute.count);
     v->compute.data = f->program;
     if (c->math_abi) {
@@ -225,6 +225,13 @@ static bool fast_load(fast_fixture *f, unsigned version)
         f->in.bank.data = f->bank;
     }
     return f->program && (!c->math_abi || f->bank);
+}
+
+static bool fast_load(fast_fixture *f, unsigned version)
+{
+    char stem[32];
+    snprintf(stem, sizeof stem, "dispatch%u", version);
+    return fast_load_named(f, version, stem);
 }
 
 static uint64_t fast_cpu(void)

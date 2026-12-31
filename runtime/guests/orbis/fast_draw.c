@@ -1,5 +1,5 @@
 /** @file fast_draw.c
- * @brief Single-use, private POS0 raster transaction for authored geometry. */
+ * @brief Single-use, private FAST raster transaction for authored geometry. */
 #include "fast_draw_internal.h"
 #include "compute.h"
 #include "draw.h"
@@ -62,6 +62,31 @@ static void release_raster(rlvk_retired *entry)
     free(j);
 }
 
+/** @brief Vulkan, Shader Input and Output Locations: both built-ins and
+ * user variables count. Position, declared vec4s and optional ClipDistance. */
+static uint32_t vertex_components(const rl_fast_pair *pair)
+{
+    uint32_t clip = pair->candidate->link_key[1];
+    return 4 + 4 * pair->count + (clip == 15 ? 4 : clip);
+}
+
+const char *rl_fast_draw_pair(const rl_fast_pair_input *draw, rl_fast_pair *pair)
+{
+    if (draw && draw->layer)
+        return "FAST layer";
+    const char *why = rl_orbis_fast_pair(draw ? draw->match : NULL, draw, pair);
+    if (why)
+        return why;
+    const rl_fast_candidate *c = pair->candidate;
+    if (c->publication_abi == 1)
+        return pair->profile == RL_FAST_PS_CATALOG && !pair->count ? NULL : "FAST POS0 catalog only";
+    if (vertex_components(pair) > draw->max_outputs)
+        return "FAST maxVertexOutputComponents";
+    if (c->link_key[6] != draw->input_written)
+        return "FAST smooth interpolation";
+    return NULL;
+}
+
 static const char *support(fast_raster *j, const rl_fast_pair *pair)
 {
     const rlvk_dev *v = j->geometry.device;
@@ -83,6 +108,18 @@ static const char *support(fast_raster *j, const rl_fast_pair *pair)
     if (!have.fragmentStoresAndAtomics || !have.vertexPipelineStoresAndAtomics)
         return "FAST writable stages";
     const VkPhysicalDeviceLimits *l = &info.limits;
+    uint32_t clip = pair->candidate->link_key[1];
+    uint32_t distances = clip == 15 ? 4 : clip;
+    if (distances && !have.shaderClipDistance)
+        return "FAST shaderClipDistance";
+    if (distances > l->maxClipDistances)
+        return "FAST maxClipDistances";
+    if (distances > l->maxCombinedClipAndCullDistances)
+        return "FAST maxCombinedClipAndCullDistances";
+    if (pair->candidate->publication_abi != 1 && vertex_components(pair) > l->maxVertexOutputComponents)
+        return "FAST maxVertexOutputComponents";
+    if (4 * pair->count > l->maxFragmentInputComponents)
+        return "FAST maxFragmentInputComponents";
     if (l->maxBoundDescriptorSets < 2 || l->maxPerStageDescriptorStorageBuffers < 2 ||
         l->maxDescriptorSetStorageBuffers < 3 || l->maxPerStageResources < 3)
         return "FAST graphics descriptors";
@@ -202,7 +239,8 @@ static const char *graphics(fast_raster *j, const rl_fast_pair *pair)
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
           .module = (VkShaderModule)j->modules[0], .pName = "main" },
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-          .module = (VkShaderModule)j->modules[1], .pName = "main", .pSpecializationInfo = &unorm }
+          .module = (VkShaderModule)j->modules[1], .pName = "main",
+          .pSpecializationInfo = pair->profile == RL_FAST_PS_CATALOG ? &unorm : NULL }
     };
     VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -345,11 +383,9 @@ const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *i
     if (draw && draw->blend)
         return "FAST blend";
     rl_fast_pair pair;
-    const char *why = rl_orbis_fast_pair(draw ? draw->match : NULL, draw, &pair);
+    const char *why = rl_fast_draw_pair(draw, &pair);
     if (why)
         return why;
-    if (pair.profile != RL_FAST_PS_CATALOG || pair.count || pair.candidate->publication_abi != 1)
-        return "FAST POS0 catalog only";
     if (!target->seed || target->bytes != (size_t)pair.width * pair.height * 4)
         return "FAST target seed";
     if (!rl_orbis_draw_require() || !rl_orbis_compute_require())

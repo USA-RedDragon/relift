@@ -23,16 +23,23 @@ static const char *publication(const rl_fast_candidate *c)
 {
     uint32_t params = c->link_key[2], clip = c->link_key[1], abi = c->publication_abi;
     const uint32_t zero[9] = { 0 };
-    uint32_t words = 901;
+    static const struct {
+        uint32_t header, first, last;
+    } layout[] = {
+        [1] = { 901, 0, 0 },
+        [2] = { 910, 0, 9 },
+        [3] = { 914, 10, 32 }
+    };
+    if (!abi || abi >= sizeof layout / sizeof layout[0])
+        return "FAST publication version";
     if (abi == 1) {
         if (memcmp(c->link_key, zero, sizeof c->link_key))
             return "FAST publication key";
-    } else {
-        if (params > 32 || (!params && !clip) || (clip && clip != 1 && clip != 15) ||
-            abi != (params > 9 ? 3u : 2u) || c->link_key[0] != abi)
-            return "FAST publication version";
-        words = (abi == 3 ? 914 : 910) + 512 * (params + !!clip);
+    } else if (params < layout[abi].first || params > layout[abi].last || (!params && !clip) ||
+               (clip && clip != 1 && clip != 15) || c->link_key[0] != abi) {
+        return "FAST publication version";
     }
+    uint32_t words = layout[abi].header + 512 * (params + !!clip);
     if (abi != 3 && memcmp(c->link_extension, zero, sizeof c->link_extension))
         return "FAST publication extension";
     if (words != c->publication_words)
