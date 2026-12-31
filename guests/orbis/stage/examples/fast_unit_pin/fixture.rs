@@ -9,6 +9,9 @@ mod tests;
 #[path = "unit_many.rs"]
 mod unit_many;
 #[cfg(test)]
+#[path = "unit_store_link.rs"]
+mod unit_store_link;
+#[cfg(test)]
 #[path = "unitparam.rs"]
 mod unitparam;
 
