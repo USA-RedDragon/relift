@@ -247,8 +247,16 @@ static void publication(uint32_t *dst, const rl_fast_candidate *c)
     memcpy(dst + 901, c->link_key, sizeof c->link_key);
     if (c->publication_abi == 3)
         memcpy(dst + 910, c->link_extension, sizeof c->link_extension);
+    uint32_t *base = dst + (c->publication_abi == 3 ? 914 : 910);
+    if (c->link_key[1]) {
+        for (unsigned k = 0; k < 3; ++k) {
+            const float clip[] = {pos[k][0], 1, 1, pos[k][1]};
+            memcpy(base + 4 * k, clip, c->link_key[1] == 1 ? sizeof(float) : sizeof clip);
+        }
+        base += 512;
+    }
     for (unsigned i = 0; i < c->link_key[2]; ++i) {
-        uint32_t *plane = dst + (c->publication_abi == 3 ? 914 : 910) + i * 512;
+        uint32_t *plane = base + i * 512;
         for (unsigned k = 0; k < 3; ++k) {
             float x = (float)(i + 1) / 64.0f + (k ? 0.5f : 0);
             memcpy(plane + 4 * k, &x, sizeof x);
@@ -266,12 +274,13 @@ int main(int argc, char **argv)
     REQUIRE(load(argv[5], key, sizeof key) == 13 * 4);
     bool catalog = strcmp(argv[6], "native") != 0;
     size_t bytes = catalog ? load(argv[6], code, sizeof code) : 0;
-    uint32_t count = key[5], version = count ? key[0] : 1;
+    uint32_t count = key[5], clip = key[1], version = count || clip ? key[0] : 1;
     REQUIRE(count <= 32);
     rl_fast_candidate c = {
-        .version = 1, .stage = 2, .wave_size = 64, .idx_format = 1, .pos_format = 4,
+        .version = 1, .stage = 2, .wave_size = 64, .idx_format = 1, .pos_format = clip ? 0x44 : 4,
+        .vs_out_cntl = clip ? 0x400000 | clip : 0,
         .out_config = count ? 2 * (count - 1) : 128, .publication_abi = version,
-        .publication_words = count ? (count > 9 ? 914 : 910) + 512 * count : 901,
+        .publication_words = version == 1 ? 901 : (count > 9 ? 914 : 910) + 512 * (count + !!clip),
         .scratch_words = 16 + (3 + (count < 9 ? 9 : count)) * 640, .reader = vertex,
         .variants = {{.waves = 1}, {.waves = 2}},
     };
@@ -280,7 +289,7 @@ int main(int argc, char **argv)
     rl_fast_match match = {
         .candidate = &c, .variant = &c.variants[0],
         .launch = {.primitive = RL_ORBIS_PRIM_POINTS, .count = 1, .instances = 1, .stages = 0x82030,
-                   .wave_size = 64, .idx_format = 1, .pos_format = 4, .out_config = c.out_config, .out_primitive = 2},
+                   .wave_size = 64, .idx_format = 1, .pos_format = c.pos_format, .out_config = c.out_config, .out_primitive = 2},
     };
     rl_orbis_graphics ps = {
         .code = catalog ? code : NULL, .code_bytes = bytes, .spv = fragment, .spv_bytes = pixel.count * 4,
@@ -295,7 +304,7 @@ int main(int argc, char **argv)
         .rsrc1 = 0xc0000, .input_addr = ps.ps_input_addr, .input_ena = ps.ps_input_addr, .input_count = count,
         .input_written = count == 32 ? UINT32_MAX : (1u << count) - 1, .topology = RL_ORBIS_PRIM_TRIANGLES,
         .samples = 1, .sample_mask = 1, .colors = 1, .color_format = 9, .target_mask = 15, .shader_mask = 15,
-        .unorm8 = 1, .width = SIDE, .height = SIDE, .private_abi = 1,
+        .unorm8 = 1, .width = SIDE, .height = SIDE, .private_abi = 1, .clip = clip,
         .raster = {.viewport_enabled = true, .w0_format = true, .dx_clip = true, .width = SIDE, .height = SIDE,
                    .max_depth = 1, .right = SIDE, .bottom = SIDE},
     };
@@ -321,6 +330,9 @@ int main(int argc, char **argv)
     VK(GetPhysicalDeviceFeatures)(pd, &available);
     d.max_outputs = properties.limits.maxVertexOutputComponents;
     d.max_inputs = properties.limits.maxFragmentInputComponents;
+    d.clip_distance = clip ? available.shaderClipDistance : 0;
+    d.max_clip = properties.limits.maxClipDistances;
+    d.max_combined = properties.limits.maxCombinedClipAndCullDistances;
     d.int64 = available.shaderInt64;
     d.fragment_atomics = available.fragmentStoresAndAtomics;
     misses(c, ps, d, reader, fragment);
@@ -342,7 +354,8 @@ int main(int argc, char **argv)
                                   .queueFamilyIndex = q,
                                   .queueCount = 1,
                                   .pQueuePriorities = &priority};
-    VkPhysicalDeviceFeatures features = {.shaderInt64 = 1, .fragmentStoresAndAtomics = 1};
+    VkPhysicalDeviceFeatures features = {
+        .shaderInt64 = 1, .fragmentStoresAndAtomics = 1, .shaderClipDistance = d.clip_distance};
     VkDeviceCreateInfo dc = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
                              .queueCreateInfoCount = 1,
                              .pQueueCreateInfos = &qi,
@@ -436,16 +449,23 @@ int main(int argc, char **argv)
     REQUIRE(words[0][33] == 0);
     for (unsigned i = 0; i < 3; ++i)
         check_guards(mapped[i], sizes[i]);
+    unsigned first = clip ? SIDE / 2 : 0;
+    if (clip == 15)
+        first += PIXELS / 2;
     for (unsigned i = 0; i < PIXELS; ++i) {
         REQUIRE(actual[i] == expected[i]);
+        if ((clip && i % SIDE < SIDE / 2) || (clip == 15 && i / SIDE < SIDE / 2)) {
+            REQUIRE(actual[i] == 0xff000000u);
+            continue;
+        }
         REQUIRE((actual[i] >> 24) == 255 && (actual[i] & 255));
         if (catalog)
             REQUIRE(actual[i] == (count ? 0xff000004u : 0xff0000ffu));
         if (count > 1)
-            REQUIRE(((actual[i] >> 8) & 255) == ((actual[0] >> 8) & 255));
+            REQUIRE(((actual[i] >> 8) & 255) == ((actual[first] >> 8) & 255));
     }
     if (!catalog)
-        REQUIRE((actual[0] & 255) < (actual[PIXELS - 1] & 255));
+        REQUIRE((actual[first] & 255) < (actual[PIXELS - 1] & 255));
     VK(DestroyCommandPool)(dev, commands, NULL);
     VK(DestroyPipelineLayout)(dev, layout, NULL);
     VK(DestroyDescriptorPool)(dev, pool, NULL);

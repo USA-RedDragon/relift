@@ -116,9 +116,10 @@ static const char *links(const rl_fast_pair_input *d)
     uint32_t n = k[2], inputs = k[5];
     if (n > 32 || inputs > n || (!inputs && n))
         return "link count";
-    uint32_t version = !n ? 1 : n <= 9 ? 2 : 3;
-    uint32_t words = !n ? 901 : (version == 2 ? 910 : 914) + 512 * n;
-    if (c->publication_abi != version || k[0] != (n ? version : 0) || c->publication_words != words ||
+    uint32_t planes = n + !!k[1];
+    uint32_t version = !planes ? 1 : n <= 9 ? 2 : 3;
+    uint32_t words = !planes ? 901 : (version == 2 ? 910 : 914) + 512 * planes;
+    if (c->publication_abi != version || k[0] != (planes ? version : 0) || c->publication_words != words ||
         c->scratch_words != 16 + 640 * (3 + (n < 9 ? 9 : n)))
         return "ABI";
     if (c->out_config != (n ? 2 * (n - 1) : 0x80))
@@ -126,7 +127,8 @@ static const char *links(const rl_fast_pair_input *d)
     uint32_t mask = inputs == 32 ? UINT32_MAX : (1u << inputs) - 1;
     if (inputs != d->input_count || d->input_written != mask)
         return "input count";
-    if (4 * inputs > d->max_outputs || 4 * inputs > d->max_inputs)
+    uint32_t extra = d->clip ? (d->clip == 1 ? 1 : 4) : 0;
+    if (4 * inputs + extra > d->max_outputs || 4 * inputs > d->max_inputs)
         return "device";
     bool legacy = d->profile == RL_FAST_PS_CATALOG;
     uint32_t flat = legacy ? (inputs ? 1u : 0u) : p->flat_params;
@@ -161,9 +163,33 @@ static const char *links(const rl_fast_pair_input *d)
 /** @brief Reflect direct decorations of trusted, validated compiler output.
  * Not a SPIR-V verifier. No external bytecode or decoration groups. */
 typedef struct {
-    uint32_t id, storage, location, builtin, set, binding;
+    uint32_t id, storage, location, builtin, set, binding, type;
     bool flat, readonly;
 } interface_var;
+
+/** @brief After the instruction extent pass, check the generated Output pointer,
+ * fixed array and scalar length against the independently sealed clip mask. */
+static bool clip_array(rl_fast_words module, uint32_t type, uint32_t count)
+{
+    uint32_t array = 0, length = 0, element = 0;
+    bool size_ok = false, float_ok = false;
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        for (size_t at = 5; at < module.count; at += module.data[at] >> 16) {
+            const uint32_t *a = module.data + at;
+            if (pass == 0 && a[0] == (4u << 16 | 32u) && a[1] == type && a[2] == 3)
+                array = a[3];
+            if (pass == 1 && a[0] == (4u << 16 | 28u) && a[1] == array) {
+                element = a[2];
+                length = a[3];
+            }
+            if (pass == 2 && a[0] == (4u << 16 | 43u) && a[2] == length && a[3] == count)
+                size_ok = true;
+            if (pass == 2 && a[0] == (3u << 16 | 22u) && a[1] == element && a[2] == 32)
+                float_ok = true;
+        }
+    }
+    return array && element && length && size_ok && float_ok;
+}
 
 static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair_input *d)
 {
@@ -175,6 +201,7 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
     size_t count = 0;
     uint32_t main_id = 0, mode = 0;
     bool legacy = !vertex && d->profile == RL_FAST_PS_CATALOG;
+    bool clip = vertex && d->clip, clip_cap = false;
     for (size_t at = 5; at < end; at += w[at] >> 16) {
         const uint32_t *a = w + at;
         uint32_t size = a[0] >> 16, op = a[0] & 65535;
@@ -189,7 +216,9 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
                 return "execution mode";
             mode = a[1];
         } else if (op == 17) {
-            if (size != 2 || (a[1] != 1 && !(legacy && a[1] == 11)))
+            if (size == 2 && a[1] == 32 && clip && !clip_cap)
+                clip_cap = true;
+            else if (size != 2 || (a[1] != 1 && !(legacy && a[1] == 11)))
                 return "module capability";
         } else if (op == 59) {
             if (size < 4)
@@ -198,7 +227,9 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
                 continue;
             if ((a[3] != 1 && a[3] != 3 && a[3] != 12) || count == 36 || !a[2])
                 return "variable class";
-            vars[count++] = (interface_var){ a[2], a[3], UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, false, false };
+            vars[count++] = (interface_var){
+                a[2], a[3], UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, a[1], false, false
+            };
         } else if (op == 10 || (op >= 73 && op <= 75) || op == 331 || op == 332 || op == 99 ||
                    (op >= 227 && op <= 242 && !(legacy && op == 241)) || (op == 252 && !legacy)) {
             return "module effects";
@@ -248,10 +279,12 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
         } else if (v->set != UINT32_MAX || v->binding != UINT32_MAX || v->readonly) {
             return "IO descriptor";
         } else if (v->builtin != UINT32_MAX) {
-            unsigned bit = v->storage == 1 ? 1 : 2;
+            unsigned bit = v->storage == 1 ? 1 : clip && v->builtin == 3 ? 4 : 2;
             if (!vertex || v->location != UINT32_MAX || v->flat || (builtins & bit) ||
-                v->builtin != (bit == 1 ? 42u : 0u))
+                v->builtin != (bit == 1 ? 42u : bit == 4 ? 3u : 0u))
                 return "builtin";
+            if (bit == 4 && !clip_array(module, v->type, d->clip == 1 ? 1 : 4))
+                return "clip array";
             builtins |= bit;
         } else if (!vertex && v->storage == 3) {
             if (color || v->flat || v->location)
@@ -267,7 +300,7 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
         }
     }
     if (bindings != (vertex ? 4u : legacy ? 3u : 0u) || locations != d->input_written ||
-        builtins != (vertex ? 3u : 0u) || color != (vertex ? 0u : 1u))
+        clip_cap != clip || builtins != (clip ? 7u : vertex ? 3u : 0u) || color != (vertex ? 0u : 1u))
         return "incomplete interface";
     return NULL;
 }
@@ -289,11 +322,16 @@ const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_in
         return "identity";
     if (c->version != 1 || c->stage != 2 || c->wave_size != 64 || v->waves != (v == &c->variants[0] ? 1u : 2u) ||
         l->wave_size != 64 || l->stages != 0x82030 || l->primitive != RL_ORBIS_PRIM_POINTS || l->count != 1 ||
-        l->instances != 1 || l->out_primitive != 2 || c->idx_format != 1 || l->idx_format != 1 || l->pos_format != 4 ||
-        l->out_config != c->out_config)
+        l->instances != 1 || l->out_primitive != 2 || c->idx_format != 1 || l->idx_format != 1 ||
+        (l->pos_format != 4 && l->pos_format != 0x44) || l->out_config != c->out_config)
         return "geometry";
-    if (c->pos_format != 4 || c->vs_out_cntl || c->link_key[1] || d->clip)
+    if (c->pos_format != l->pos_format || c->pos_format != (d->clip ? 0x44u : 4u) ||
+        c->link_key[1] != d->clip ||
+        (d->clip && d->clip != 1 && d->clip != 15) || c->vs_out_cntl != (d->clip ? 0x400000u | d->clip : 0))
         return "clip";
+    uint32_t distances = d->clip == 1 ? 1 : 4;
+    if (d->clip && (d->clip_distance != 1 || d->max_clip < distances || d->max_combined < distances))
+        return "clip device";
     bool legacy = d->profile == RL_FAST_PS_CATALOG;
     if (!legacy && (d->profile != RL_FAST_PS_AUTHORED || p->requirements != RL_ORBIS_PS_PERSP_PARAM0 ||
                     !d->input_count || p->code || p->code_bytes || d->original.data || d->original.count))

@@ -62,6 +62,30 @@ static void misses(rl_fast_candidate c, rl_orbis_graphics ps, rl_fast_pair_input
     d.variant = m.variant;
     d.pixel = &ps;
     checked(&m, &d);
+    if (d.clip) {
+        BAD(d.clip_distance = 0, "clip device");
+        BAD(d.max_outputs = 4 * d.input_count + (d.clip == 1 ? 0 : 3), "device");
+        BAD(d.max_clip = d.clip == 1 ? 0 : 3, "clip device");
+        BAD(d.max_combined = d.clip == 1 ? 0 : 3, "clip device");
+        BAD(d.clip = 0, "clip");
+        BAD(c.vs_out_cntl |= 0x100, "clip");
+        BAD(c.link_key[1] = 3, "clip");
+        BAD(m.launch.pos_format = 4, "clip");
+        BAD(c.pos_format = 4, "clip");
+        BAD(c.publication_words -= 512, "ABI");
+        BAD((c.link_key[1] = d.clip = 3, c.vs_out_cntl = 0x400003), "clip");
+        bool mutated = false;
+        for (size_t at = 5; at < c.reader.count; at += reader[at] >> 16) {
+            if (reader[at] == (2u << 16 | 17u) && reader[at + 1] == 32) {
+                reader[at + 1] = 1;
+                refusal(&m, &d, "incomplete interface", "missing ClipDistance capability");
+                reader[at + 1] = 32;
+                mutated = true;
+            }
+        }
+        REQUIRE(mutated);
+        BAD((c.link_key[1] = d.clip = d.clip == 1 ? 15 : 1, c.vs_out_cntl = 0x400000 | d.clip), "clip array");
+    }
     if (d.input_count == 32) {
         BAD(d.version ^= 1, "schema");
         BAD(d.complete ^= 1, "schema");

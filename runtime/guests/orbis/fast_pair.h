@@ -14,6 +14,9 @@ enum { RL_FAST_PS_CATALOG = 1, RL_FAST_PS_AUTHORED = 2 };
  * independently pins both compiled modules, selected row, source and match.
  * AUTHORED is native SPIR-V test input, never a substitute for a catalog PS.
  * Bitmap input_written covers the declared SPI_PS_INPUT_CNTL range exactly.
+ * clip is the exact POS1 clip mask (0, 1 or 15), with no cull or misc outputs.
+ * clip_distance witnesses enabled shaderClipDistance; max_clip and max_combined
+ * are maxClipDistances and maxCombinedClipAndCullDistances on that device.
  * Private target is single-layer linear RGBA8 UNORM, origin zero, full extent.
  * No guest reads or addresses. No process may mutate the pins through retirement. */
 typedef struct {
@@ -30,6 +33,7 @@ typedef struct {
     uint32_t colors, color_format, target_mask, shader_mask, unorm8, blend, srgb, swap_rb, logic_op, layer;
     rl_orbis_raster raster;
     uint32_t max_outputs, max_inputs, int64, fragment_atomics, private_abi;
+    uint32_t clip_distance, max_clip, max_combined;
 } rl_fast_pair_input;
 
 /** @brief Borrowed proof for private triangle lists only. Use validated published
