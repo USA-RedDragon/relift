@@ -325,6 +325,8 @@ static bool write_window(rl_orbis_pm4 *p)
     return p && rl_orbis_pm4_run(p, BASE + (WORDS - 4) * 4, 4);
 }
 
+#include "fast_launch_test.inc"
+
 TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
 {
     seen s = { 0 };
