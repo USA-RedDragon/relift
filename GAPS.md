@@ -2960,7 +2960,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 structured pixel sample inputs
 
-- PIX1 packing is detached: one distinct image/sampler pair per use. No source authorization, generation pinning, typed binding validation, submission or publication. Alternative pairs for one use still require an explicit host policy.
+- PIX1 packing is detached: one distinct image/sampler pair per use. No source authorization, generation pinning, submission or publication. Alternative pairs for one use still require an explicit host policy.
+- PIX1 typed recipes require immutable ordinary MIMG pins. No active explicit 1D owner, partial cube, multi-level, compression, metadata, border sampling or live Vulkan resource ownership. Only the private single-level RGBA8 and D32 profiles have typed placement.
 
 - PS5 checked scalar CB0 profiles are planning-only. No real eligible draw has been demonstrated. Before execution prove live queue ownership, immutable inputs, attachment isolation, reached demand and final-only publication; NGG and non-scalar profiles remain outside this planner.
 
