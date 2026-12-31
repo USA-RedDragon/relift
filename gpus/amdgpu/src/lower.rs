@@ -72,6 +72,7 @@ pub use ngg::{NggMaskInput, NggMaskProof, ngg_wave64_masks};
 mod cubic;
 mod exp;
 mod log;
+pub mod pixel_hints;
 mod point;
 pub use point::prove_size;
 mod projection;
