@@ -46,6 +46,60 @@ fn pin(count: u32, bank: bool) -> StoreLinkPin {
 }
 
 #[test]
+fn extended_store_header() {
+    use relift_orbis_stage::fast_aot::geometry::GeometryPin;
+    let (h, code) = source(2);
+    let h = super::unit_many::extended(h);
+    let compile = |h: &[u8], code: &[u8]| {
+        StoreLinkPin::compile(h, code, &USERS, SLOTS, false, pixel(), false)
+    };
+    let pin = compile(&h, &code).expect("extended unit store projection");
+    let g = &pin.record().geometry;
+    assert_eq!(bytes(&g.header), h);
+    assert_eq!(g.context[&0x2ab], 17);
+    assert!(g.required.ends_with(&[
+        Obligation::StoreReadDisjointness,
+        Obligation::StoreOrderAndCommit,
+        Obligation::UnknownContextEffect,
+    ]));
+    assert_eq!(
+        GeometryPin::compile(&h, &code, &USERS, false, None, None)
+            .err()
+            .as_deref(),
+        Some("context_launch")
+    );
+    let n = h.len();
+    for (at, reason) in [
+        (n - 28, "unit_onchip"),
+        (n - 20, "unit_max_output"),
+        (n - 4, "unit_max_vertices"),
+    ] {
+        let mut bad = h.clone();
+        bad[at] += 1;
+        assert_eq!(compile(&bad, &code).err().as_deref(), Some(reason));
+    }
+    let mut point = h.clone();
+    point[n - 28..n - 24].copy_from_slice(&0x400801u32.to_le_bytes());
+    point[n - 20..n - 16].copy_from_slice(&128u32.to_le_bytes());
+    point[n - 4..].copy_from_slice(&128u32.to_le_bytes());
+    assert_eq!(compile(&point, &code).err().as_deref(), Some("unit_onchip"));
+    let mut missing = h.clone();
+    missing.copy_within(n - 8.., n - 16);
+    missing[91] -= 1;
+    assert_eq!(
+        compile(&missing, &code).err().as_deref(),
+        Some("context_missing")
+    );
+    let mut no_store = h;
+    let body = &code[48..];
+    no_store[68..72].copy_from_slice(&(body.len() as u32).to_le_bytes());
+    assert_eq!(
+        compile(&no_store, body).err().as_deref(),
+        Some("FAST store site count")
+    );
+}
+
+#[test]
 fn linked_log() {
     let p = pin(2, false);
     let fresh = pin(2, false);

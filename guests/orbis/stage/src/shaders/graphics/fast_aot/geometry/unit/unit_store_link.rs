@@ -1,9 +1,10 @@
 //! Conditional unit geometry with a private log. No mixed runtime adapter.
 
+use super::super::check_unit_header;
 use super::unit_many::LinkRecord;
 use super::{
     Conditional, Contract, Controls, GeometryRecord, Graph, Key, Obligation, OrdinaryLaunch, Pixel,
-    SlotKey, UNIT, UnitPin, check_header, emit_unit_keyed, graphics_reachable, ordinary_launch,
+    SlotKey, UNIT, UnitPin, emit_unit_keyed, graphics_reachable, ordinary_launch,
 };
 use relift_gpu_amdgpu::lower::fast_body;
 
@@ -69,7 +70,7 @@ impl StoreLinkPin {
         pixel: Pixel<'_>,
         packed: bool,
     ) -> Result<Self, String> {
-        let regs = check_header(header, code)?;
+        let regs = check_unit_header(header, code)?;
         let key = Key::from_tables(header, code, users, math_bank, regs.sh, regs.context)?;
         let controls = Controls::unit_from_tables(2, Contract::WAVE, &key.sh, &key.context)?;
         let [r1, r2] = controls.gs_resources();

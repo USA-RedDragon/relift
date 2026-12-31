@@ -260,7 +260,7 @@ fn resource_identity() {
     }
 }
 
-fn extended(mut h: Vec<u8>) -> Vec<u8> {
+pub(super) fn extended(mut h: Vec<u8>) -> Vec<u8> {
     let cx = h[96..144].to_vec();
     h[96..144].fill(0);
     h.splice(236..236, bytes(&[0x80, 17, 0x80, 23]));
