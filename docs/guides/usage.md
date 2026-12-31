@@ -117,6 +117,21 @@ Lifted RSP code of a Nintendo 64 program is always built at
 <!-- docgen:const crate=relift-n64 name=RSP_OPT -->`-O2`<!-- /docgen:const -->. A Switch program's lifted code is
 built at -O2 in both builds, and its cold copy at -Os.
 
+## Adding packed PlayStation 5 graphics shaders
+
+<!-- docgen:doc crate=relift-orbis-stage name=PACKED_SHADERS -->
+For a decrypted PS5 project on Linux x86-64, set `RELIFT_ORBIS_WHOLE=1`
+and run `relift build --dev --emit.exec native`. To include packed AGC v24
+graphics records stored outside the image, also set `RELIFT_ORBIS_PACKED_SHADERS`
+to a flat directory of regular files. Use a dedicated, nonempty directory
+without symlinks. Each file must contain at least one complete record.
+Only complete records are read. A truncated record alongside a complete
+one is ignored. Files are scanned by name after the loaded modules. Unsupported shaders
+produce warnings. The first copy of a shader keeps its source location.
+This option removes the image-only shader checkpoint and rebuilds the
+catalog each time. Unset it to resume normal image-only caching.
+<!-- /docgen:doc -->
+
 ## Building for another computer
 
 A relift game is built on the player's own computer, so a desktop build

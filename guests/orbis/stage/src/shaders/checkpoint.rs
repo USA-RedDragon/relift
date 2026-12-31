@@ -86,18 +86,30 @@ impl Shaders {
     pub(crate) fn whole<'a>(
         programs: impl Iterator<Item = &'a Program> + Clone,
         out: &Path,
+        packed: Option<&Path>,
         on_hit: impl FnOnce(),
     ) -> Result<Self, BoxError> {
-        let key = match compiler() {
-            Ok(id) => key(
+        let path = out.join("ps5-shaders.v1");
+        let key = if packed.is_some() {
+            if programs.clone().any(|p| !p.ps5) {
+                return Err("packed graphics require PS5 modules".into());
+            }
+            if let Err(e) = std::fs::remove_file(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(e.into());
+            }
+            None
+        } else if let Ok(id) = compiler() {
+            key(
                 programs.clone(),
                 id,
                 env!("CARGO_PKG_VERSION"),
                 "ps5 --dev --emit.exec native RELIFT_ORBIS_WHOLE=1",
-            )?,
-            Err(_) => None,
+            )?
+        } else {
+            None
         };
-        let path = out.join("ps5-shaders.v1");
         if let Some(saved) = key.and_then(|k| read(&path, k)) {
             on_hit();
             for warning in &saved.warnings {
@@ -115,6 +127,9 @@ impl Shaders {
             } else {
                 shaders.ci.discover(p, &mut shaders.compute)?;
             }
+        }
+        if let Some(dir) = packed {
+            shaders.graphics.packed_files(dir)?;
         }
         let Some(key) = key else {
             return Ok(shaders);

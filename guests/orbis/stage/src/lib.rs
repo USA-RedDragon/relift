@@ -53,6 +53,30 @@ pub const STAGE: Stage = Stage {
     mod_includes: None,
 };
 
+/// For a decrypted PS5 project on Linux x86-64, set `RELIFT_ORBIS_WHOLE=1`
+/// and run `relift build --dev --emit.exec native`. To include packed AGC v24
+/// graphics records stored outside the image, also set `RELIFT_ORBIS_PACKED_SHADERS`
+/// to a flat directory of regular files. Use a dedicated, nonempty directory
+/// without symlinks. Each file must contain at least one complete record.
+/// Only complete records are read. A truncated record alongside a complete
+/// one is ignored. Files are scanned by name after the loaded modules. Unsupported shaders
+/// produce warnings. The first copy of a shader keeps its source location.
+/// This option removes the image-only shader checkpoint and rebuilds the
+/// catalog each time. Unset it to resume normal image-only caching.
+const PACKED_SHADERS: &str = "RELIFT_ORBIS_PACKED_SHADERS";
+
+fn packed_directory(
+    whole: bool,
+    path: Option<std::ffi::OsString>,
+) -> Result<Option<PathBuf>, BoxError> {
+    if path.is_some() && !whole {
+        return Err(
+            format!("{PACKED_SHADERS} requires RELIFT_ORBIS_WHOLE=1 and native execution").into(),
+        );
+    }
+    Ok(path.map(PathBuf::from))
+}
+
 const MODULE: &str = "eboot.bin";
 const SIN_ZSTD: &[u8] = include_bytes!("../data/sin-table.zst");
 const COS_ZSTD: &[u8] = include_bytes!("../data/cos-table.zst");
@@ -282,6 +306,7 @@ fn build(
         || data_bindings.progname.is_some()
         || !data_bindings.missing.is_empty();
     let whole = requested && std::env::var_os("RELIFT_ORBIS_WHOLE").is_some_and(|v| v == "1");
+    let packed = packed_directory(whole, std::env::var_os(PACKED_SHADERS))?;
     if windows && requested && (whole || lifted || release || data_imports) {
         return Err("native-x64-windows: requires --dev --emit.exec native without whole images or data imports".into());
     }
@@ -319,7 +344,7 @@ fn build(
     let mut units = Vec::new();
     let programs = std::iter::once(&program).chain(&companions);
     let mut shaders = if whole {
-        shaders::Shaders::whole(programs.clone(), &out, || {
+        shaders::Shaders::whole(programs.clone(), &out, packed.as_deref(), || {
             ui.summary(&Line::new().text("PS5 shader catalog cached"));
         })?
     } else {

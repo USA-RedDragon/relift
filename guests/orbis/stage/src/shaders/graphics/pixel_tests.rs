@@ -13,6 +13,7 @@ mod mask_data;
 mod material_fetch;
 mod multiplier_tests;
 mod ordinary_mixed;
+mod packed_files;
 mod parameters;
 mod position_quad;
 mod primitive_only;

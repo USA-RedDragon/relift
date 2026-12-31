@@ -13,6 +13,7 @@ mod fast_graph;
 mod images;
 mod indirect;
 mod loop_work;
+mod packed;
 #[cfg(feature = "pix1-catalog")]
 pub mod pix1;
 mod pixel;
@@ -2639,7 +2640,8 @@ impl Catalog {
     /// Packed records precede the header with its size and the code size.
     /// Only the uploaded copy needs GPU alignment. Confine relative table
     /// lookups to the header, and never use the file location for dispatch.
-    fn packed(&mut self, base: u64, bytes: &[u8]) {
+    fn packed(&mut self, base: u64, bytes: &[u8]) -> bool {
+        let mut found = false;
         for (start, _) in bytes.iter().enumerate().filter(|(_, b)| **b == b'1') {
             let Some(prefix) = start.checked_sub(8) else {
                 continue;
@@ -2672,10 +2674,12 @@ impl Catalog {
             let Some(source) = addr.checked_add(size as u64) else {
                 continue;
             };
+            found = true;
             if let Err(e) = self.lower(&[(addr, header)], addr, source, h, code) {
                 *self.omitted.entry(format!("packed: {e}")).or_default() += 1;
             }
         }
+        found
     }
 
     pub(super) fn whole(&mut self, loads: Loads<'_>) {
