@@ -39,6 +39,36 @@ fn module(code: &[[u8; 4]], data: &[u8], roots: &[u64]) -> Module {
 }
 
 #[test]
+fn previous_layout_version_is_refused() {
+    assert!(from_bytes(b"RLLO\x02\x00\x00").is_err());
+}
+
+#[test]
+fn computed_entry_does_not_split_fallthrough_or_override_a_symbol() {
+    let mut m = module(&[word(0, 0, 0), word(3, 0, 0)], &[], &[BASE, BASE + 4]);
+    m.roots[1].kind = RootKind::Computed;
+    let a = discover(&Toy, &m);
+    assert!(a.functions[&BASE].insts.contains_key(&(BASE + 4)));
+    assert_eq!(a.functions[&(BASE + 4)].kind, EntryKind::AddressTaken);
+    let mut layout = Layout::of(&a, 4);
+    let (reused, _, _) = rediscover(&Toy, &m, &m, &layout, &[], &mut |_| {}, &|_| ());
+    assert_eq!(reused, layout);
+    layout.functions.get_mut(&BASE).unwrap().kind = EntryKind::Root(RootKind::Computed);
+    assert_eq!(from_bytes(&to_bytes(&layout, "test")).unwrap().1, layout);
+    m.roots.push(Root {
+        addr: BASE + 4,
+        kind: RootKind::Symbol,
+        name: None,
+    });
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&(BASE + 4)].kind,
+        EntryKind::Root(RootKind::Symbol)
+    );
+    assert!(!a.functions[&BASE].insts.contains_key(&(BASE + 4)));
+}
+
+#[test]
 fn nested_proofs_reuse_only_matching_call_contexts() {
     let m = module(
         &[

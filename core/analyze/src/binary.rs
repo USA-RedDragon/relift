@@ -11,7 +11,7 @@ use crate::{EntryKind, Layout, Outline, Runs};
 const MAGIC: &[u8; 4] = b"RLLO";
 
 /// The version of the layout [`to_bytes`] writes.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 fn kind_code(k: EntryKind) -> u8 {
     match k {
@@ -21,6 +21,7 @@ fn kind_code(k: EntryKind) -> u8 {
         EntryKind::Root(RootKind::Pointer) => 3,
         EntryKind::Root(RootKind::Hint) => 4,
         EntryKind::Root(RootKind::Table) => 7,
+        EntryKind::Root(RootKind::Computed) => 8,
         EntryKind::Called => 5,
         EntryKind::AddressTaken => 6,
     }
@@ -34,6 +35,7 @@ fn kind_of(c: u8) -> Result<EntryKind, BinError> {
         3 => EntryKind::Root(RootKind::Pointer),
         4 => EntryKind::Root(RootKind::Hint),
         7 => EntryKind::Root(RootKind::Table),
+        8 => EntryKind::Root(RootKind::Computed),
         5 => EntryKind::Called,
         6 => EntryKind::AddressTaken,
         _ => return Err(BinError("bad entry kind")),

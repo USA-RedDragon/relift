@@ -116,16 +116,7 @@ pub fn rediscover<T: Send>(
     let mut kinds: BTreeMap<u64, EntryKind> =
         base.functions.values().map(|o| (o.entry, o.kind)).collect();
     let mut names: BTreeMap<u64, String> = BTreeMap::new();
-    for r in &module.roots {
-        if !module.is_code(r.addr) || r.addr % granule != 0 {
-            continue;
-        }
-        let k = kinds.entry(r.addr).or_insert(EntryKind::Root(r.kind));
-        *k = (*k).min(EntryKind::Root(r.kind));
-        if let Some(n) = &r.name {
-            names.entry(r.addr).or_insert_with(|| n.clone());
-        }
-    }
+    crate::add_roots(module, granule, &mut kinds, &mut names);
     let skip: BTreeMap<u64, EntryKind> = base
         .functions
         .values()

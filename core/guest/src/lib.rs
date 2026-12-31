@@ -667,6 +667,9 @@ pub enum RootKind {
     /// A code address a language runtime's function table names: a Go function entry or the
     /// address its recovery resumes at, which only the runtime's computed jump reaches.
     Table,
+    /// An address computed from table data that a dynamic jump may reach.
+    /// This neither bounds the index nor splits code that falls through it.
+    Computed,
 }
 
 /// A function entry the guest knows before analysis.

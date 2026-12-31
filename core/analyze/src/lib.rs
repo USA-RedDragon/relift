@@ -1099,6 +1099,28 @@ pub fn outline_with(
     outline_visit(fe, module, on, &|_| ()).0
 }
 
+fn add_roots(
+    module: &Module,
+    granule: u64,
+    kinds: &mut BTreeMap<u64, EntryKind>,
+    names: &mut BTreeMap<u64, String>,
+) {
+    for r in &module.roots {
+        if !module.is_code(r.addr) || r.addr % granule != 0 {
+            continue;
+        }
+        let kind = match r.kind {
+            RootKind::Computed => EntryKind::AddressTaken,
+            other => EntryKind::Root(other),
+        };
+        let k = kinds.entry(r.addr).or_insert(kind);
+        *k = (*k).min(kind);
+        if let Some(n) = &r.name {
+            names.entry(r.addr).or_insert_with(|| n.clone());
+        }
+    }
+}
+
 /// As [`outline_with`], also giving `visit` of each function while it is
 /// lifted, in entry order.
 pub fn outline_visit<T: Send>(
@@ -1110,16 +1132,7 @@ pub fn outline_visit<T: Send>(
     let granule = fe.granule();
     let mut kinds: BTreeMap<u64, EntryKind> = BTreeMap::new();
     let mut names: BTreeMap<u64, String> = BTreeMap::new();
-    for r in &module.roots {
-        if !module.is_code(r.addr) || r.addr % granule != 0 {
-            continue;
-        }
-        let k = kinds.entry(r.addr).or_insert(EntryKind::Root(r.kind));
-        *k = (*k).min(EntryKind::Root(r.kind));
-        if let Some(n) = &r.name {
-            names.entry(r.addr).or_insert_with(|| n.clone());
-        }
-    }
+    add_roots(module, granule, &mut kinds, &mut names);
     let none = Known {
         skip: &BTreeMap::new(),
         covered: &BTreeSet::new(),
