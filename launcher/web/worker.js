@@ -375,6 +375,7 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
   const scope = transferPak ? `transfer-pak-n64-${sourceScope}` : sourceScope;
   const compile = lock => buildProgram({
     modules: { relift, clang, lld }, tree, rom: rom?.name, originals, log: say, gate, jobs,
+    importGuest: rom?.manual ? projectGuest : undefined,
     checkpoint: lock ? (generated, flags) => checkpoints(tree, scope, generated, flags, compilerSha256, originals, say) : undefined,
   });
   const program = navigator.locks

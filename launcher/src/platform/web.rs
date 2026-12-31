@@ -148,6 +148,7 @@ extern "C" {
         project_guest: Option<String>,
         originals: JsValue,
         project_kind: &str,
+        manual: bool,
     ) -> JsValue;
     fn relift_build_control(control: &JsValue, paused: u32, stopped: u32);
     fn relift_build_held(control: &JsValue) -> bool;
@@ -294,10 +295,17 @@ impl super::Builder for WorkerBuilder {
             };
             sink.lock().unwrap_or_else(|e| e.into_inner()).push(event);
         });
-        let (name, bytes, project) = match call.input {
-            super::BuildInput::Raw { name, bytes } => {
-                (name, js_sys::Uint8Array::from(bytes.as_slice()), None)
-            }
+        let (name, bytes, project, manual) = match call.input {
+            super::BuildInput::Raw {
+                name,
+                bytes,
+                manual,
+            } => (
+                name,
+                js_sys::Uint8Array::from(bytes.as_slice()),
+                None,
+                manual,
+            ),
             super::BuildInput::Project(files) => {
                 let entries = js_sys::Array::new();
                 for (path, bytes) in files {
@@ -315,6 +323,7 @@ impl super::Builder for WorkerBuilder {
                     "relift.toml".into(),
                     js_sys::Uint8Array::new_with_length(0),
                     Some(entries),
+                    false,
                 )
             }
         };
@@ -332,6 +341,7 @@ impl super::Builder for WorkerBuilder {
                 super::BuildKind::Game => "game",
                 super::BuildKind::Library => "library",
             },
+            manual,
         );
         on.forget();
         Box::new(Events {

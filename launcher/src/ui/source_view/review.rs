@@ -204,7 +204,7 @@ impl Review {
         components: &crate::manager::Manager,
     ) -> Self {
         if crate::platform::profile::CURRENT.plain_review {
-            return Self::web(path, info, settings, resources);
+            return Self::web(path, info, manual, settings, resources);
         }
         let title = info.title().unwrap_or_else(|| {
             settings
@@ -410,6 +410,7 @@ impl Review {
     pub(super) fn web(
         path: &Path,
         info: &SourceInspection,
+        manual: Option<&'static str>,
         settings: &SettingsView,
         resources: &Resources,
     ) -> Self {
@@ -434,12 +435,16 @@ impl Review {
         let jobs = resources.jobs().to_string();
         let mut commands = Vec::new();
         if !info.is_project {
-            commands.push(vec![
+            let mut import = vec![
                 "import".into(),
                 path.to_string_lossy().into_owned(),
                 "--progress".into(),
                 "json".into(),
-            ]);
+            ];
+            if let Some(guest) = manual {
+                import.extend(["--guest".into(), guest.into()]);
+            }
+            commands.push(import);
         }
         for id in settings.target_ids() {
             commands.push(build_args(id, &jobs, settings.development(), false, None));
@@ -2398,7 +2403,24 @@ mod tests {
         settings.set_web_target_for_test();
         let resources = Resources::for_test(1);
         let info = crate::SourceInspection::named_for_test("gb", "Pad");
-        let review = Review::web(Path::new("input/pad.gb"), &info, &settings, &resources);
+        let review = Review::web(
+            Path::new("input/pad.gb"),
+            &info,
+            None,
+            &settings,
+            &resources,
+        );
+        let forced = Review::web(
+            Path::new("input/pad.gb"),
+            &info,
+            Some("sms"),
+            &settings,
+            &resources,
+        );
+        assert!(forced.request.commands[0].ends_with(&["--guest".into(), "sms".into()]));
+        assert!(!review.request.commands[0]
+            .iter()
+            .any(|arg| arg == "--guest"));
         let row = |name: &str| {
             review
                 .rows
@@ -2437,7 +2459,7 @@ mod tests {
         let info = crate::inspect_in(&files, project).unwrap();
         let mut settings = SettingsView::new_in(&files, vec![], Some(project)).unwrap();
         settings.set_web_target_for_test();
-        let review = Review::web(project, &info, &settings, &Resources::for_test(1));
+        let review = Review::web(project, &info, None, &settings, &Resources::for_test(1));
         assert_eq!(review.request.title, r"島: A/B\C!");
         assert_eq!(review.rows[0].1, review.request.title);
         assert_eq!(review.rows[1].1, "島_ A_B_C!.wasm");
@@ -2459,7 +2481,7 @@ mod tests {
         let info = crate::inspect_in(&files, project).unwrap();
         let mut settings = SettingsView::new_in(&files, vec![], Some(project)).unwrap();
         settings.set_web_target_for_test();
-        let mut review = Review::web(project, &info, &settings, &Resources::for_test(1));
+        let mut review = Review::web(project, &info, None, &settings, &Resources::for_test(1));
         let text = web_review_text(&mut review);
         assert!(
             text.lines().any(|line| line == "Lake Circuit 1.2")
@@ -2501,7 +2523,7 @@ mod tests {
         let review = |guest| {
             let mut info = SourceInspection::named_for_test(guest, "Cart");
             info.is_project = true;
-            Review::web(project, &info, &settings, &Resources::for_test(1))
+            Review::web(project, &info, None, &settings, &Resources::for_test(1))
         };
         let originals = BTreeMap::from([
             ("game.rom".into(), PathBuf::from("picked/1/cart.bin")),
@@ -2576,6 +2598,7 @@ mod tests {
         let mut review = Review::web(
             Path::new("input/pad.gb"),
             &info,
+            None,
             &settings,
             &Resources::for_test(1),
         );
@@ -2604,6 +2627,7 @@ mod tests {
         let mut review = Review::web(
             Path::new("input/pad.gb"),
             &info,
+            None,
             &settings,
             &Resources::for_test(1),
         );

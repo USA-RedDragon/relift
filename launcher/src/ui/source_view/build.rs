@@ -1611,6 +1611,7 @@ mod tests {
         let review = Review::web(
             std::path::Path::new("input/pad.gb"),
             &info,
+            None,
             &settings,
             &resources_view::Resources::for_test(1),
         );

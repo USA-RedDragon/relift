@@ -192,7 +192,7 @@ impl SourceView {
         .unwrap();
         settings.set_web_target_for_test();
         let resources = resources_view::Resources::for_test(1);
-        self.review = Some(review::Review::web(path, info, &settings, &resources));
+        self.review = Some(review::Review::web(path, info, None, &settings, &resources));
         self.resources = Some(Ok(resources));
         self.settings = Some(Ok(settings));
         self.relift = Some("relift".into());
@@ -6699,6 +6699,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         let review = review::Review::web(
             project,
             &info,
+            None,
             &settings,
             &resources_view::Resources::for_test(1),
         );
@@ -6750,6 +6751,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         let review = review::Review::web(
             project,
             &info,
+            None,
             &settings,
             &resources_view::Resources::for_test(1),
         );
@@ -6902,6 +6904,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         let review = review::Review::web(
             project,
             &info,
+            None,
             &settings,
             &resources_view::Resources::for_test(1),
         );

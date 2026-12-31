@@ -1187,25 +1187,28 @@ impl Backend {
     ) -> Result<crate::JobId, String> {
         use crate::platform::{BuildCall, BuildInput, BuildKind};
         use crate::web_library::Pending;
-        let has = |verb: &str| {
+        let command = |verb: &str| {
             request
                 .commands
                 .iter()
-                .any(|args| args.first().is_some_and(|v| v == verb))
+                .find(|args| args.first().is_some_and(|v| v == verb))
         };
-        if !has("build") {
+        if command("build").is_none() {
             return Err("Choose a target.".into());
         }
         let resolved = checked_originals(files, request)?;
         let mut originals = BTreeMap::new();
         let (kind, guest);
-        let input = if has("import") {
+        let input = if let Some(args) = command("import") {
             kind = BuildKind::Game;
             let source = request.source.as_ref().ok_or("Choose a source.")?;
-            guest = crate::inspect_in(files, source)
-                .ok()
-                .and_then(|info| info.detected)
-                .map(str::to_owned);
+            let manual = args.windows(2).skip(2).find(|pair| pair[0] == "--guest");
+            guest = manual.map(|pair| pair[1].clone()).or_else(|| {
+                crate::inspect_in(files, source)
+                    .ok()
+                    .and_then(|info| info.detected)
+                    .map(str::to_owned)
+            });
             let name = source
                 .file_name()
                 .ok_or("Choose a source.")?
@@ -1214,7 +1217,11 @@ impl Backend {
             let bytes = files.snapshot(source).map_err(|e| e.to_string())?;
             crate::web_library::check_raw_owner(files, &request.project, &name, &bytes)
                 .map_err(|e| e.to_string())?;
-            BuildInput::Raw { name, bytes }
+            BuildInput::Raw {
+                name,
+                bytes,
+                manual: manual.is_some(),
+            }
         } else {
             let mut input =
                 BuildInput::project(files, &request.project).map_err(|e| e.to_string())?;
@@ -2420,6 +2427,7 @@ library:None,
                 crate::platform::BuildInput::Raw {
                     name: "pad.gb".into(),
                     bytes: b"rom".to_vec().into(),
+                    manual: false,
                 }
             );
             let events = std::mem::take(&mut *self.0.lock().unwrap());
@@ -2515,6 +2523,24 @@ library:None,
         for (slot, path) in request.originals {
             assert!(entries.contains(&(call.originals[&slot].clone(), files.read(&path).unwrap())));
         }
+    }
+
+    #[test]
+    fn web_manual_guest_overrides_raw_source_detection() {
+        let files = crate::platform::MemFiles::default();
+        let mut request = web_request(&files);
+        request.commands[0].extend(["--guest".into(), "sms".into()]);
+        let builder = Capture::default();
+        let mut backend = Backend::new(vec![], None);
+        backend
+            .submit_web(&builder, &files, &request, None)
+            .unwrap();
+        let call = builder.0.lock().unwrap().take().unwrap();
+        assert_eq!(call.guest.as_deref(), Some("sms"));
+        assert!(matches!(
+            call.input,
+            crate::platform::BuildInput::Raw { manual: true, .. }
+        ));
     }
 
     #[test]

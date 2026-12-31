@@ -280,14 +280,14 @@ function n64BuildVariant(input) {
   });
 }
 
-export function relift_build(name, bytes, on, jobs, projectFiles, projectGuest, originals, projectKind = 'game') {
+export function relift_build(name, bytes, on, jobs, projectFiles, projectGuest, originals, projectKind = 'game', manual = false) {
   // An explicit selection replaces the raw source; never merge in other page files.
-  const input = projectFiles === undefined ? { rom: { name, bytes } } : { projectFiles, originals, projectKind };
+  const input = projectFiles === undefined ? { rom: { name, bytes, ...(manual ? { manual } : {}) } } : { projectFiles, originals, projectKind };
   const sab = new SharedArrayBuffer(16);
   const ctl = new Int32Array(sab);
   const request = { op: 'build', ...input, projectGuest, ...(jobs ? { jobs } : {}) };
   const canTransfer = window.RELIFT_PACKS?.n64TransferPak && projectKind === 'game' &&
-    (projectGuest === 'n64' || (projectFiles === undefined && /\.(?:z64|v64|n64)$/i.test(name)));
+    (projectGuest === 'n64' || (!manual && projectFiles === undefined && /\.(?:z64|v64|n64)$/i.test(name)));
   return submit({ ...request, sab }, {
     build: true,
     ctl,

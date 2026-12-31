@@ -267,6 +267,15 @@ async function buildHarness(t) {
 const file = (path, ...bytes) => ({ path, bytes: Uint8Array.of(...bytes) });
 const manifest = file('relift.toml', 1, 2);
 
+test('a manual raw system overrides the filename through the bridge, pack and WASI import', async t => {
+  const build = await buildHarness(t);
+  window.RELIFT_PACKS.runtimes = { nds: '/nds' };
+  const manual = await build(undefined, 'nds', {}, 'game', true);
+  assert.deepEqual(manual.argv.slice(5), ['import', 'pad.gb', '--guest', 'nds']);
+  const automatic = await build(undefined, 'nds', {}, 'game', false);
+  assert.deepEqual(automatic.argv.slice(5), ['import', 'pad.gb']);
+});
+
 test('project slot bindings reach WASI before build without replacing project files', async t => {
   const build = await buildHarness(t);
   window.RELIFT_PACKS.runtimes = { nds: '/nds' };

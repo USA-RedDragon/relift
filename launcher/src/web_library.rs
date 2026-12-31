@@ -413,7 +413,7 @@ impl Pending {
 
     pub fn capture(files: &dyn Files, project: &Path, title: &str, call: &BuildCall) -> Self {
         let inputs = match &call.input {
-            BuildInput::Raw { name, bytes } => {
+            BuildInput::Raw { name, bytes, .. } => {
                 BTreeMap::from([(name.clone(), bytes.digest().to_owned())])
             }
             BuildInput::Project(entries) => input_hashes(entries),

@@ -2021,6 +2021,7 @@ mod tests {
                 input: crate::platform::BuildInput::Raw {
                     name: name.to_string(),
                     bytes: files.snapshot(&path).unwrap(),
+                    manual: false,
                 },
                 kind: crate::platform::BuildKind::Game,
                 guest: Some("gb".into()),

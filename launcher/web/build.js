@@ -5,7 +5,7 @@ import { runWasi, Tree } from './wasi-host.js';
 import { decodeAudio, decodeAudioParts } from './audio.js';
 
 /** modules: {relift, clang, lld} compiled WebAssembly.Modules. Tree holds /tc, /runtime and either /w/<rom> or a project rooted at /w. */
-export async function buildProgram({ modules, tree, rom, originals = {}, jobs, checkpoint, log = () => {}, gate = async () => {} }) {
+export async function buildProgram({ modules, tree, rom, importGuest, originals = {}, jobs, checkpoint, log = () => {}, gate = async () => {} }) {
   const pack = JSON.parse(new TextDecoder().decode(tree.read('/runtime/manifest.json')));
   tree.mkdir('/cache');
   const jspi = ['nds', 'genesis'].includes(pack.guest);
@@ -23,7 +23,7 @@ export async function buildProgram({ modules, tree, rom, originals = {}, jobs, c
   const importing = !tree.isFile('/w/relift.toml');
   if (importing) {
     await gate('Importing source', 0, 0);
-    await lift(['import', rom]);
+    await lift(['import', rom, ...(importGuest ? ['--guest', importGuest] : [])]);
   }
   await gate('Lifting code', importing ? 1 : 0, 0);
   const bindings = importing ? [] : Object.entries(originals).flatMap(([slot, path]) =>

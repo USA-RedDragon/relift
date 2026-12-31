@@ -968,6 +968,7 @@ pub enum BuildInput {
     Raw {
         name: String,
         bytes: FileBytes,
+        manual: bool,
     },
     /// Files named relative to the reviewed project, including relift.toml.
     Project(Vec<(String, Vec<u8>)>),
