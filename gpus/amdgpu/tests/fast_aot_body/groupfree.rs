@@ -440,3 +440,133 @@ fn scalar_snapshot() {
         );
     }
 }
+
+const DRAW_CMP: u32 = 0xbf07_8008;
+const KEY_CMP: u32 = 0x7d84_0a80;
+const SELECT_KEY: u32 = 0x0214_0a80;
+const SKIP_ONE: u32 = 0xbf84_0001;
+const NOP: u32 = 0xbf80_0000;
+
+fn arm(read: u32, body: &[u32]) -> Vec<u32> {
+    let mut words = program(read, false);
+    words.splice(15..15, body.iter().copied());
+    words
+}
+
+#[test]
+fn loaded_diamond() {
+    let mut body = vec![
+        0xf400_0504,
+        0xfa00_0000,
+        LG0,
+        0xbf07_8014,
+        0xbf84_0002,
+        0xbe86_0380,
+        0xbf82_0001,
+        0xbe86_0384,
+    ];
+    let data = arm(0x7e14_0206, &body);
+    let c = checked(&data, false);
+    let proof = groupfree::prove(&c).expect("loaded uniform diamond");
+    assert_eq!(proof.uniform_words(), &[8, 9]);
+    assert!(proof.scalar_read_obligation().is_some());
+    body.extend([0xf400_0503, 0xfa00_0000, LG0]);
+    let address = arm(0x7e14_0214, &body);
+    let c = checked(&address, false);
+    assert_eq!(groupfree::prove(&c).unwrap().uniform_words(), &[7, 8, 9]);
+    for side in [5, 7] {
+        let mut mixed = body.clone();
+        mixed[side] = 0xbe86_0303;
+        let words = arm(0x7e14_0214, &mixed);
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), "scalarAddress");
+    }
+}
+
+#[test]
+fn path_wait_and_scc() {
+    let body = [
+        DRAW_CMP,
+        0xbf84_0004,
+        0xf400_0504,
+        0xfa00_0000,
+        LG0,
+        0xbf82_0001,
+        0xbe94_0380,
+    ];
+    let words = arm(0x7e14_0214, &body);
+    let c = checked(&words, false);
+    assert!(
+        groupfree::prove(&c)
+            .unwrap()
+            .scalar_read_obligation()
+            .is_some()
+    );
+    let mut stale = body;
+    stale[4] = NOP;
+    let words = arm(0x7e14_0214, &stale);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "scalarRead");
+    let body = [
+        DRAW_CMP,
+        0xbf84_0002,
+        DRAW_CMP,
+        0xbf82_0001,
+        0xbf06_8008,
+        0xbf85_0001,
+        KEY,
+    ];
+    let words = arm(KEY, &body);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap().scalar_read_obligation(), None);
+    for side in [2, 4] {
+        let mut varying = body;
+        varying[side] = 0xbf07_8003;
+        let words = arm(KEY, &varying);
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), "branchScc");
+    }
+}
+
+#[test]
+fn mandatory_effect_frontier() {
+    let mut words = program(KEY, false);
+    words.splice(18..18, [DRAW_CMP, SKIP_ONE, NOP]);
+    let c = checked(&words, false);
+    assert!(groupfree::prove(&c).is_ok());
+    words[19] = 0xbf84_0003;
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "armExport");
+    let mut words = program(KEY, false);
+    words.splice(7..7, [DRAW_CMP, SKIP_ONE]);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "armMessage");
+    let words = arm(KEY, &[DRAW_CMP, SKIP_ONE, FULL]);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "vertexMask");
+}
+
+#[test]
+fn joined_predicates() {
+    let words = arm(
+        SELECT_KEY,
+        &[DRAW_CMP, 0xbf84_0002, KEY_CMP, 0xbf82_0001, KEY_CMP],
+    );
+    let c = checked(&words, false);
+    assert!(groupfree::prove(&c).is_ok());
+    for (body, why) in [
+        (vec![DRAW_CMP, SKIP_ONE, KEY_CMP], "maskJoin"),
+        (vec![KEY_CMP, DRAW_CMP, SKIP_ONE, 0xbeea_0380], "maskJoin"),
+        (vec![KEY_CMP, DRAW_CMP, SKIP_ONE, 0xbeeb_0380], "maskJoin"),
+        (vec![KEY_CMP, DRAW_CMP, SKIP_ONE, 0xbe86_036a], "vote"),
+        (vec![KEY_CMP, DRAW_CMP, SKIP_ONE, 0x8586_6a80], "vote"),
+        (vec![KEY_CMP, DRAW_CMP, SKIP_ONE, 0xbe90_246a], "vote"),
+        (vec![KEY_CMP, 0xbf86_0001, NOP], "foreignBranch"),
+        (vec![DRAW_CMP, SKIP_ONE, 0x7da4_0a80], "crossLane"),
+        (vec![KEY_CMP, DRAW_CMP, SKIP_ONE, 0xbe86_036b], "vote"),
+    ] {
+        let words = arm(SELECT_KEY, &body);
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), why);
+    }
+}

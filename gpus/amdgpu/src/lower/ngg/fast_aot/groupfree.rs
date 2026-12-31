@@ -87,10 +87,12 @@ enum Word {
     PrimitiveLow,
     PrimitiveHigh,
     Ballot,
+    MaybeBallot,
     Other,
 }
 use Word::*;
 
+#[derive(Clone)]
 struct State {
     words: [Word; 128],
     scc: Word,
@@ -113,6 +115,46 @@ impl State {
             allocated: false,
             primitive: false,
         }
+    }
+
+    /// Agreement is on properties, not values across different arms.
+    /// For a fixed draw every wave followed the same predecessor. Never
+    /// forget a possible M0 write by degrading Request back to Other.
+    fn meet(&mut self, incoming: &Self) -> Check {
+        if self.allocated != incoming.allocated
+            || self.primitive != incoming.primitive
+            || self.words[124] != incoming.words[124]
+        {
+            return Err("protocolJoin");
+        }
+        for (here, &there) in self.words.iter_mut().zip(&incoming.words) {
+            if *here != there {
+                *here = if matches!(*here, Ballot | MaybeBallot)
+                    || matches!(there, Ballot | MaybeBallot)
+                {
+                    MaybeBallot
+                } else {
+                    Other
+                };
+            }
+        }
+        if self.scc != incoming.scc {
+            self.scc = Other;
+        }
+        Ok(())
+    }
+
+    fn branch(&self, name: &str, row: &RegisterAccess) -> Check {
+        if !matches!(name, "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1") {
+            return Err("foreignBranch");
+        }
+        if row.read != [Scc].into() || !row.write.is_empty() {
+            return Err("branchEffect");
+        }
+        if self.scc != Constant {
+            return Err("branchScc");
+        }
+        Ok(())
     }
 
     fn word(&self, n: u32) -> Word {
@@ -381,11 +423,73 @@ impl State {
     }
 }
 
-/// A fixed straight-line protocol issues one request and forwards v0 before
+/// Forward edges only. A node below the furthest destination already
+/// encountered can be bypassed, so cannot issue a mandatory effect.
+/// With a unique final exit this covers nested arms and crossing edges.
+fn paths(c: &Contract<'_>) -> Check<Option<ScalarReadObligation>> {
+    let nodes = &c.graph().graph().nodes;
+    if c.graph().cyclic() {
+        return Err("cycle");
+    }
+    let mut pending = vec![None; nodes.len()];
+    pending[0] = Some(State::new());
+    let mut frontier = 0;
+    let mut scalar_reads = None;
+    for (k, (node, row)) in nodes.iter().zip(c.access()).enumerate() {
+        let mut state = pending[k].take().ok_or("predecessor")?;
+        let i = &node.inst;
+        if row
+            .read
+            .iter()
+            .any(|r| matches!(r, Scalar(n) if state.word(*n) == MaybeBallot))
+        {
+            return Err("maskJoin");
+        }
+        if k < frontier {
+            match i.name() {
+                "EXP" => return Err("armExport"),
+                "S_SENDMSG" => return Err("armMessage"),
+                _ => (),
+            }
+            if ["SSRC0", "SSRC1"]
+                .iter()
+                .any(|field| matches!(i.field(field), Some(251 | 252)))
+            {
+                return Err("armVote");
+            }
+        }
+        match node.flow {
+            Flow::Branch { .. } => state.branch(i.name(), row)?,
+            Flow::Jump(_) if i.name() == "S_BRANCH" => (),
+            Flow::End if k + 1 != nodes.len() => return Err("earlyEnd"),
+            Flow::Next(_) | Flow::End => state.step(i, row)?,
+            _ => return Err("control"),
+        }
+        if i.encoding().name == "ENC_SMEM" {
+            scalar_reads = Some(ScalarReadObligation::DrawWideScalarSnapshot);
+        }
+        for to in node.flow.successors() {
+            if to <= k {
+                return Err("backEdge");
+            }
+            frontier = frontier.max(to);
+            if let Some(previous) = &mut pending[to] {
+                previous.meet(&state)?;
+            } else {
+                pending[to] = Some(state.clone());
+            }
+        }
+    }
+    Ok(scalar_reads)
+}
+
+/// On every path the protocol issues one request and forwards v0 before
 /// any vector write. All later vector work runs under exactly the low vertex
 /// mask. Inductively each active word depends only on the same key's earlier
 /// words and invariant scalars; selects use a same-key compare or the bit
 /// of an exact low-vertex mask, zero or ones chosen by a draw-invariant SCC.
+/// Every branch reads a draw-invariant SCC, subject to the certificate's
+/// scalar read obligation even when the load reaches control indirectly.
 /// Following each forwarded local index therefore recovers the same vertex
 /// bits for each occurrence in order, even across reuse or duplication.
 pub fn prove<'a>(c: &'a Contract<'a>) -> Check<Certificate<'a>> {
@@ -396,17 +500,7 @@ pub fn prove<'a>(c: &'a Contract<'a>) -> Check<Certificate<'a>> {
     {
         return Err("domain");
     }
-    let mut state = State::new();
-    let mut scalar_reads = None;
-    for (node, row) in graph.graph().nodes.iter().zip(c.access()) {
-        if !matches!(node.flow, Flow::Next(_) | Flow::End) {
-            return Err("control");
-        }
-        state.step(&node.inst, row)?;
-        if node.inst.encoding().name == "ENC_SMEM" {
-            scalar_reads = Some(ScalarReadObligation::DrawWideScalarSnapshot);
-        }
-    }
+    let scalar_reads = paths(c)?;
     fast_wait::prove(graph)?;
     let mut uniform = BTreeSet::new();
     let mut vertex = false;
