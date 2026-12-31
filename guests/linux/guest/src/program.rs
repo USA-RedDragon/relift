@@ -467,6 +467,8 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
         .collect();
     if o.machine == relift_objfile::Machine::X86_64 {
         relative_cases(o, &mut roots);
+    } else if o.machine == relift_objfile::Machine::X86 {
+        got_cases(o, &mut roots);
     }
     let arm_pads = arm_exidx(o, p.image.base, &image, &mut roots);
     let pads = o
@@ -591,6 +593,125 @@ fn relative_cases(o: &Object, roots: &mut Vec<Root>) {
     roots.extend(targets.into_iter().map(|addr| Root {
         addr,
         kind: RootKind::Pointer,
+        name: None,
+    }));
+}
+
+/// An i386 PIC load of a signed word followed by addition of the GOT base.
+/// Return the address, and whether the destination is jumped to directly.
+fn got_load(bytes: &[u8], got: u64) -> Option<(u64, bool)> {
+    let &[0x8b, mode, sib, a, b, c, d, 0x01, add, ..] = bytes else {
+        return None;
+    };
+    let dest = (mode >> 3) & 7;
+    let base = sib & 7;
+    let index = (sib >> 3) & 7;
+    if mode & 0xc7 != 0x84
+        || sib >> 6 != 2
+        || index == 4
+        || index == base
+        || base == dest
+        || add != (0xc0 | (base << 3) | dest)
+    {
+        return None;
+    }
+    let at = got.checked_add_signed(i64::from(i32::from_le_bytes([a, b, c, d])))?;
+    Some((at, bytes.get(9..11) == Some(&[0xff, 0xe0 | dest])))
+}
+
+/// A call between a guard and an indexed jump can obscure both the index
+/// and the GOT register. Seed possible destinations, never a closed table:
+/// neither the register values nor an index bound follow from these bytes.
+/// Require an adjacent independently referenced table and decoded starts
+/// inside the same sized function for the entire read-only interval.
+fn got_cases(o: &Object, roots: &mut Vec<Root>) {
+    use relift_guest::Frontend;
+    use relift_ir::{Flow, Next};
+    use std::collections::BTreeSet;
+
+    let mut bases = o
+        .symbols
+        .iter()
+        .filter(|s| s.defined && s.name == "_GLOBAL_OFFSET_TABLE_")
+        .map(|s| s.value);
+    let Some(got) = bases.next() else { return };
+    if bases.any(|at| at != got) {
+        return;
+    }
+    let mut targets = BTreeSet::new();
+    let fe = crate::lift::frontend_i386();
+    for sym in o.symbols.iter().filter(|s| {
+        s.defined
+            && s.kind == relift_objfile::SymbolKind::Function
+            && (11..=65536).contains(&s.size)
+    }) {
+        if !o.is_code(sym.value) || sym.value.checked_add(sym.size).is_none() {
+            continue;
+        }
+        let Some(bytes) = o.read(sym.value, sym.size as usize) else {
+            continue;
+        };
+        if !bytes
+            .windows(11)
+            .any(|w| got_load(w, got).is_some_and(|(_, jump)| jump))
+        {
+            continue;
+        }
+        let mut tables = BTreeMap::new();
+        let mut starts = BTreeSet::new();
+        let mut after_call = false;
+        let mut offset = 0;
+        while offset < bytes.len() {
+            let pc = sym.value + offset as u64;
+            let tail = &bytes[offset..];
+            let Ok(block) = fe.lift(tail, pc) else { break };
+            if block.len == 0 || block.len as usize > tail.len() {
+                break;
+            }
+            starts.insert(pc);
+            if let Some((at, jump)) = got_load(tail, got) {
+                *tables.entry(at).or_insert(false) |= jump && after_call;
+            }
+            offset += block.len as usize;
+            if matches!(block.exit.flow, Flow::Call { .. }) {
+                after_call = true;
+            } else if block.exit.next != Next::Const(sym.value + offset as u64) {
+                after_call = false;
+            }
+        }
+        for ((&start, &crossed), &end) in tables.iter().zip(tables.keys().skip(1)) {
+            let size = end - start;
+            if !crossed
+                || !start.is_multiple_of(4)
+                || !(8..=16384).contains(&size)
+                || !size.is_multiple_of(4)
+                || !o.segment_at(start).is_some_and(|s| {
+                    s.perm.read && !s.perm.exec && !s.perm.write && s.contains(end)
+                })
+            {
+                continue;
+            }
+            let Some(data) = o.read(start, size as usize) else {
+                continue;
+            };
+            let cases: Option<Vec<_>> = data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&word| {
+                    let delta = i32::from_le_bytes(word);
+                    let target = got.checked_add_signed(i64::from(delta))?;
+                    (starts.contains(&target) && o.is_code(target)).then_some(target)
+                })
+                .collect();
+            if let Some(cases) = cases {
+                targets.extend(cases);
+            }
+        }
+    }
+    roots.extend(targets.into_iter().map(|addr| Root {
+        addr,
+        kind: RootKind::Computed,
         name: None,
     }));
 }
@@ -1111,6 +1232,117 @@ mod tests {
                 .value,
             entry + 0x20
         );
+    }
+
+    fn got_switch() -> Placed {
+        use relift_objfile::{Binding, Symbol, SymbolKind};
+
+        let mut p = place(vec![input("tiny", Role::Main, TINY32)], Vec::new())
+            .unwrap()
+            .modules
+            .remove(0);
+        let o = &mut p.object;
+        o.segments.retain(|s| s.perm.exec);
+        o.segments.truncate(1);
+        let code = &mut o.segments[0];
+        let at = code.addr;
+        code.data = vec![
+            0x83, 0xff, 8, 0x74, 16, 0xe8, 54, 0, 0, 0, 0x8b, 0x8c, 0xbb, 0x80, 0xff, 0xff, 0xff,
+            0x01, 0xd9, 0xff, 0xe1, 0xc3, 0x8b, 0x94, 0x83, 0xa0, 0xff, 0xff, 0xff, 0x01, 0xda,
+            0xff, 0xe2,
+        ];
+        code.data.resize(40, 0x90);
+        for _ in 0..8 {
+            code.data.extend([0x31, 0xc0, 0xc3]);
+        }
+        code.data.push(0xc3);
+        code.mem_size = code.data.len() as u64;
+        let mut table = code.clone();
+        table.addr += 128;
+        table.perm.exec = false;
+        table.perm.write = false;
+        table.data = (0..9i32)
+            .flat_map(|i| (40 + 3 * i - 256).to_le_bytes())
+            .collect();
+        table.mem_size = table.data.len() as u64;
+        o.segments.push(table);
+        o.sections.clear();
+        o.unwind = None;
+        o.entry = at;
+        o.symbols = vec![
+            Symbol {
+                name: "switch".into(),
+                kind: SymbolKind::Function,
+                bind: Binding::Local,
+                value: at,
+                size: 65,
+                defined: true,
+            },
+            Symbol {
+                name: "_GLOBAL_OFFSET_TABLE_".into(),
+                kind: SymbolKind::Other,
+                bind: Binding::Local,
+                value: at + 256,
+                size: 0,
+                defined: true,
+            },
+        ];
+        p.image = o.image(u64::MAX).unwrap();
+        p
+    }
+
+    #[test]
+    fn i386_got_cases_are_entries_not_a_bound() {
+        let p = got_switch();
+        let at = p.object.entry;
+        let cases = |p: &Placed| {
+            module(p)
+                .roots
+                .into_iter()
+                .filter(|r| r.kind == RootKind::Computed)
+                .map(|r| r.addr - at)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(cases(&p), [40, 43, 46, 49, 52, 55, 58, 61]);
+        let m = module(&p);
+        let a = relift_analyze::discover(&crate::lift::frontend_i386(), &m);
+        let f = &a.functions[&at];
+        assert!(
+            relift_analyze::unresolved_transfers(f, &[])
+                .iter()
+                .any(|t| t.pc == at + 19)
+        );
+        for callee in [[0x8b, 0x7c, 0x24, 4, 0xc3], [0x89, 0x6c, 0x24, 4, 0xc3]] {
+            let mut foreign = p.clone();
+            let code = &mut foreign.object.segments[0];
+            code.data.splice(64.., callee);
+            code.mem_size = code.data.len() as u64;
+            foreign.image = foreign.object.image(u64::MAX).unwrap();
+            assert_eq!(cases(&foreign), cases(&p));
+            let a = relift_analyze::discover(&crate::lift::frontend_i386(), &module(&foreign));
+            assert!(!a.functions[&at].tables.contains_key(&(at + 19)));
+        }
+        let mut broken = p.clone();
+        broken.object.segments[0].data[5..10].fill(0x90);
+        assert!(cases(&broken).is_empty());
+        let mut broken = p.clone();
+        broken.object.segments[1].data[28..32].fill(0);
+        assert!(cases(&broken).is_empty());
+        let mut broken = p.clone();
+        broken.object.segments[0].data[12] = 0xfb;
+        assert!(cases(&broken).is_empty());
+        let mut broken = p.clone();
+        broken.object.segments[1].data[0] += 1;
+        assert!(cases(&broken).is_empty());
+        let mut broken = p.clone();
+        broken.object.segments[1].perm.write = true;
+        assert!(cases(&broken).is_empty());
+        let mut broken = p.clone();
+        broken.object.symbols[0].size = 60;
+        assert!(cases(&broken).is_empty());
+        let mut broken = p;
+        broken.object.segments[0].data[22] = 0x90;
+        assert!(cases(&broken).is_empty());
     }
 
     #[test]
