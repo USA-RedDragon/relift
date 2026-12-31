@@ -255,6 +255,20 @@ static bool dcc_targets(rl_ps_colors *set, uint8_t key)
     return dcc_initial();
 }
 
+static void span_rectangle(rl_orbis_pm4 *p, uint32_t abi[2][36], float z)
+{
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    const float corners[][8] = {
+        { -1, -1, z, 1, 1, 0, 0, 1 }, { 1, -1, z, 1, 1, 0, 0, 1 }, { -1, 1, z, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+}
+
 TEST(orbis_ps_spans_dcc_draw)
 {
     rl_ps_colors set;
@@ -267,22 +281,13 @@ TEST(orbis_ps_spans_dcc_draw)
         return;
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     CHECK(p);
-    p->read = rl_orbis_agc_read;
-    p->write = rl_orbis_agc_write;
     uint32_t abi[2][36] = { { 0 } };
-    const float corners[][8] = {
-        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
-    };
-    memcpy(abi[0], corners, sizeof corners);
+    span_rectangle(p, abi, .5f);
     rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
     rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
     rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
         .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = DW, .height = DH,
                     .max_depth = 1, .right = 64, .bottom = 6 } };
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
     static uint8_t reference[PAD], metadata[RL_ORBIS_PAGE];
     const uint8_t states[] = { 0xff, 0, 0x40, 0x80, 0xc0, 0x10 };
     for (unsigned i = 0; i < sizeof states; ++i) {
@@ -425,5 +430,186 @@ TEST(orbis_ps_spans_dcc_stop)
         CHECK(reason && !strcmp(reason, "PS spans unsupported DCC key"));
         CHECK(!s && dcc_intact());
     }
+}
+
+enum { ZOFF = 2 * 65536, SOFF = 4 * 65536, SAMPLES = W * DH };
+
+static bool depth_targets(rl_ps_colors *set, rl_orbis_depth *z, unsigned b, bool swizzled, bool stencil)
+{
+    *set = (rl_ps_colors){ .count = 1, .format = 4, .shader_mask = 15, .depth = true };
+    set->colors[0] = (rl_orbis_color){ .image = { tiled, W, DH, 1024, 4, RL_ORBIS_64KB_R_X, DX, 128 },
+                                       .write_mask = 8, .dcc_base = linear, .dcc_bytes = 4096 };
+    *z = (rl_orbis_depth){ .test = true, .write = true, .compare = 7,
+        .image = { tiled + ZOFF, W, DH, swizzled ? 256 * b : (W * b + 255) & ~255u, b,
+                   swizzled ? RL_ORBIS_64KB_Z_X : 0, swizzled ? 0x42 : 0, swizzled ? 128 : DH } };
+    if (stencil) {
+        z->stencil_test = z->stencil_write = true;
+        z->stencil = (rl_orbis_attachment){ tiled + SOFF, W, DH, 256, 1, RL_ORBIS_64KB_Z_X, 0xcf, 256 };
+        z->front = z->back = (rl_orbis_stencil_face){ .compare = 7, .pass = 3, .reference = 0xa6, .mask = 255, .write_mask = 255 };
+    }
+    memset(expected, 0x71, sizeof expected);
+    for (unsigned i = ZOFF; i < SOFF; ++i)
+        expected[i] = (uint8_t)(0x30 + (i * 3 + i / 251) % 15);
+    memset(expected + SOFF, 0x59, 65536);
+    memset(keys, 0x37, sizeof keys);
+    for (unsigned y = 0; y < DH; y += 8)
+        for (unsigned x = 0; x < W; x += 8)
+            keys[rl_orbis_gfx10_key_offset(x, y, DX)] = 0;
+    return dcc_initial();
+}
+
+static bool depth_collect(rl_ps_spans *s, const rl_orbis_depth *z)
+{
+    uint8_t depth[4 * SAMPLES], stencil[SAMPLES];
+    unsigned b = z->image.bytes_per_pixel;
+    if (!rl_ps_spans_seed(s, 0, pixels, 4 * SAMPLES) ||
+        !rl_ps_spans_seed(s, RL_PS_SPANS_DEPTH, depth, b * SAMPLES) ||
+        (z->stencil_test && !rl_ps_spans_seed(s, RL_PS_SPANS_STENCIL, stencil, SAMPLES)))
+        return false;
+    uint32_t value = b == 2 ? 0xffff : 0x3f800000;
+    for (unsigned y = 1; y < 6; ++y) {
+        for (unsigned x = 3; x < W - 1; ++x) {
+            unsigned i = y * W + x;
+            pixels[4 * i + 3] = 255;
+            memcpy(depth + b * i, &value, b);
+            if (z->stencil_write)
+                stencil[i] = z->front.reference;
+        }
+    }
+    return !rl_ps_spans_collect(s, 0, pixels, 4 * SAMPLES) &&
+           (!z->write || !rl_ps_spans_collect(s, RL_PS_SPANS_DEPTH, depth, b * SAMPLES)) &&
+           (!z->stencil_write || !rl_ps_spans_collect(s, RL_PS_SPANS_STENCIL, stencil, SAMPLES));
+}
+
+TEST(orbis_ps_spans_depth_draw)
+{
+    rl_ps_colors set;
+    CHECK(setup(&set));
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    uint32_t abi[2][36] = { { 0 } };
+    span_rectangle(p, abi, 1);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = RL_ORBIS_PRIM_RECTANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = W, .height = DH,
+                    .max_depth = 1, .left = 3, .top = 1, .right = W - 1, .bottom = 6 } };
+    static uint8_t reference[PAD], metadata[RL_ORBIS_PAGE];
+    for (unsigned i = 0; i < 8; ++i) {
+        CHECK(depth_targets(&set, &d.depth, i == 0 || i == 2 ? 2 : 4, i >= 2, i >= 4));
+        if (i == 5)
+            d.depth.front.reference = d.depth.back.reference = 0x59;
+        if (i == 6) {
+            d.depth.front.pass = d.depth.back.pass = 0;
+            d.depth.stencil_write = false;
+        }
+        if (i == 7)
+            d.depth.write = false;
+        d.color[0] = set.colors[0];
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK(rl_orbis_agc_read(tiled, reference, PAD));
+        CHECK(rl_orbis_agc_read(linear, metadata, sizeof metadata));
+        CHECK(memcmp(reference, expected, ZOFF));
+        CHECK(metadata[rl_orbis_gfx10_key_offset(128, 8, DX)] == 255);
+        CHECK((memcmp(reference + ZOFF, expected + ZOFF, SOFF - ZOFF) != 0) == d.depth.write);
+        CHECK((memcmp(reference + SOFF, expected + SOFF, 65536) != 0) == (i == 4 || i == 7));
+        CHECK(dcc_initial());
+        rl_ps_spans *s = NULL;
+        CHECK(!rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &d.depth));
+        CHECK(depth_collect(s, &d.depth) && dcc_intact());
+        atomic_bool cancel = false;
+        CHECK(!rl_ps_spans_commit(s, &cancel));
+        rl_ps_spans_free(s);
+        CHECK(rl_orbis_agc_read(tiled, actual, PAD) && !memcmp(actual, reference, PAD));
+        CHECK(rl_orbis_agc_read(linear, observed, sizeof observed) && !memcmp(observed, metadata, sizeof metadata));
+    }
+    rl_orbis_pm4_free(p);
+}
+
+static void *change_aspect(void *arg)
+{
+    size_t at = *(size_t *)arg;
+    return rl_orbis_agc_write(tiled + at, expected + at, 1) ? NULL : expected;
+}
+
+TEST(orbis_ps_spans_depth_stale)
+{
+    rl_ps_colors set;
+    rl_orbis_depth z;
+    CHECK(setup(&set));
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(depth_targets(&set, &z, 4, true, true));
+        if (i == 1) {
+            z.stencil_write = false;
+            z.front.pass = z.back.pass = 0;
+        }
+        rl_ps_spans *s = NULL;
+        CHECK(!rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &z));
+        CHECK(depth_collect(s, &z) && dcc_intact());
+        uint64_t off;
+        CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 1, 256, 5, 2, 0xcf, &off));
+        size_t at = i == 2 ? ZOFF : SOFF + off;
+        expected[at] ^= 7;
+        pthread_t writer;
+        void *result;
+        CHECK_EQ(pthread_create(&writer, NULL, change_aspect, &at), 0);
+        CHECK_EQ(pthread_join(writer, &result), 0);
+        CHECK(!result);
+        atomic_bool cancel = false;
+        const char *reason = rl_ps_spans_commit(s, &cancel);
+        CHECK(reason && !strcmp(reason, "PS spans version"));
+        CHECK(dcc_intact());
+        rl_ps_spans_free(s);
+    }
+}
+
+TEST(orbis_ps_spans_depth_stop)
+{
+    rl_ps_colors set;
+    rl_orbis_depth z;
+    CHECK(setup(&set));
+    CHECK(depth_targets(&set, &z, 4, true, true));
+    rl_ps_spans *s = NULL;
+    z.htile = (rl_orbis_attachment){ .address = tiled + SECOND, .pitch = 32768, .storage_rows = 1 };
+    const char *reason = rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &z);
+    CHECK(reason && !strcmp(reason, "PS spans HTILE"));
+    CHECK(!s && dcc_intact());
+    z.htile = (rl_orbis_attachment){ 0 };
+    z.stencil.address = z.image.address;
+    CHECK(rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &z));
+    CHECK(!s && dcc_intact());
+    z.stencil.address = tiled + SOFF;
+    z.image.bytes_per_pixel = 2;
+    CHECK(rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &z));
+    CHECK(!s && dcc_intact());
+    z.image.bytes_per_pixel = 4;
+    z.stencil.mode = RL_ORBIS_64KB_R_X;
+    CHECK(rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &z));
+    CHECK(!s && dcc_intact());
+    z.stencil.mode = RL_ORBIS_64KB_Z_X;
+    atomic_bool cancel = false;
+    CHECK(!rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &z));
+    CHECK(rl_ps_spans_seed(s, RL_PS_SPANS_DEPTH, pixels, 4 * SAMPLES));
+    memcpy(actual, pixels, 4 * SAMPLES);
+    memset(pixels, 0, 4 * SAMPLES);
+    CHECK(rl_ps_spans_seed(s, RL_PS_SPANS_DEPTH, pixels, 4 * SAMPLES));
+    CHECK(!memcmp(actual, pixels, 4 * SAMPLES));
+    CHECK(!rl_ps_spans_collect(s, 0, pixels, 4 * SAMPLES));
+    memset(pixels, 0, 4 * SAMPLES);
+    CHECK(!rl_ps_spans_collect(s, RL_PS_SPANS_DEPTH, pixels, 4 * SAMPLES));
+    CHECK(rl_ps_spans_collect(s, RL_PS_SPANS_STENCIL, pixels, SAMPLES - 1));
+    CHECK(rl_ps_spans_commit(s, &cancel));
+    CHECK(dcc_intact());
+    rl_ps_spans_free(s);
+    s = NULL;
+    CHECK(!rl_ps_spans_begin_depth(&s, RL_PS_ISOLATED_FIXTURE, &set, &z));
+    CHECK(depth_collect(s, &z));
+    atomic_store(&cancel, true);
+    CHECK(rl_ps_spans_commit(s, &cancel));
+    CHECK(dcc_intact());
+    rl_ps_spans_free(s);
 }
 #endif

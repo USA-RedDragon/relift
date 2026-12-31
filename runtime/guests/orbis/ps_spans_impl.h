@@ -16,13 +16,15 @@ typedef struct ps_plane {
     uint8_t *original, *packed;
     ps_change *changes;
     struct ps_plane *keys;
-    bool ready;
+    bool ready, read_only;
 } ps_plane;
 
+enum { PS_SPAN_PLANES = 8 + 8 + 2 };
+
 struct rl_ps_spans {
-    ps_plane planes[16];
+    ps_plane planes[PS_SPAN_PLANES];
     uint64_t topology, map;
-    unsigned colors, count;
+    unsigned colors, depth, count;
     bool closed;
 };
 
@@ -47,11 +49,9 @@ static bool ps_plane_storage(ps_plane *p, size_t bytes)
     return true;
 }
 
-static const char *ps_plane_prepare(rl_ps_spans *s, ps_plane *p, const rl_orbis_color *color)
+static const char *ps_plane_image(ps_plane *p, rl_orbis_attachment image, uint32_t tile_mode)
 {
-    if (color->extra_layers)
-        return "PS spans layers";
-    p->image = color->image;
+    p->image = image;
     const rl_orbis_attachment *a = &p->image;
     uint32_t b = a->bytes_per_pixel;
     uint64_t bytes = (uint64_t)a->pitch * a->storage_rows;
@@ -59,7 +59,7 @@ static const char *ps_plane_prepare(rl_ps_spans *s, ps_plane *p, const rl_orbis_
         a->width > a->pitch / b || a->height > a->storage_rows || bytes > SIZE_MAX / 2 ||
         a->address > UINT64_MAX - bytes)
         return "PS spans extent";
-    if (a->mode == RL_ORBIS_64KB_R_X) {
+    if (a->mode == tile_mode) {
         if ((a->address & 65535) || a->pitch % b ||
             !rl_orbis_gfx10_layout_init(&p->layout, a->mode, b, a->pitch / b, a->pipe_bank_xor) ||
             a->storage_rows % p->layout.height)
@@ -67,8 +67,19 @@ static const char *ps_plane_prepare(rl_ps_spans *s, ps_plane *p, const rl_orbis_
     } else if (a->mode || a->pipe_bank_xor) {
         return "PS spans layout";
     }
+    return ps_plane_storage(p, (size_t)bytes) ? NULL : "PS spans storage";
+}
+
+static const char *ps_plane_prepare(rl_ps_spans *s, ps_plane *p, const rl_orbis_color *color)
+{
+    if (color->extra_layers)
+        return "PS spans layers";
+    const rl_orbis_attachment *a = &color->image;
+    const char *reason = ps_plane_image(p, *a, RL_ORBIS_64KB_R_X);
+    if (reason)
+        return reason;
     if (color->dcc_bytes || color->dcc_base) {
-        if (a->mode != RL_ORBIS_64KB_R_X || color->format != RL_ORBIS_RGBA8 || b != 4 ||
+        if (a->mode != RL_ORBIS_64KB_R_X || color->format != RL_ORBIS_RGBA8 || a->bytes_per_pixel != 4 ||
             !color->dcc_base || (color->dcc_base & 4095) || color->dcc_base > (UINT64_C(1) << 48) - color->dcc_bytes ||
             color->dcc_bytes != rl_orbis_gfx10_dcc_bytes(a->width, a->height))
             return "PS spans DCC layout";
@@ -77,7 +88,31 @@ static const char *ps_plane_prepare(rl_ps_spans *s, ps_plane *p, const rl_orbis_
         if (!ps_plane_storage(p->keys, color->dcc_bytes))
             return "PS spans storage";
     }
-    return ps_plane_storage(p, (size_t)bytes) ? NULL : "PS spans storage";
+    return NULL;
+}
+
+static const char *ps_depth_prepare(rl_ps_spans *s, const rl_orbis_depth *z)
+{
+    const rl_orbis_attachment *a = &z->image, *st = &z->stencil;
+    if (z->htile.pitch || z->htile.address || z->htile_zs || z->htile_tc)
+        return "PS spans HTILE";
+    if (!z->test || z->extra_layers || (a->bytes_per_pixel != 2 && a->bytes_per_pixel != 4) ||
+        a->pitch % a->bytes_per_pixel || (z->stencil_write && !z->stencil_test))
+        return "PS spans depth layout";
+    for (unsigned i = 0; i < s->colors; ++i)
+        if (s->planes[i].image.width != a->width || s->planes[i].image.height != a->height)
+            return "PS spans depth extent";
+    ps_plane *p = &s->planes[s->count++];
+    p->read_only = !z->write;
+    const char *reason = ps_plane_image(p, *a, RL_ORBIS_64KB_Z_X);
+    if (reason || !z->stencil_test)
+        return reason;
+    if (a->bytes_per_pixel != 4 || a->mode != RL_ORBIS_64KB_Z_X || st->mode != a->mode ||
+        st->bytes_per_pixel != 1 || st->width != a->width || st->height != a->height)
+        return "PS spans stencil layout";
+    p = &s->planes[s->count++];
+    p->read_only = !z->stencil_write;
+    return ps_plane_image(p, *st, RL_ORBIS_64KB_Z_X);
 }
 
 static const char *ps_spans_capture_locked(rl_ps_spans *s)
@@ -169,7 +204,14 @@ static const char *ps_plane_stage(ps_plane *p)
 
 const char *rl_ps_spans_begin(rl_ps_spans **out, rl_ps_ownership ownership, const rl_ps_colors *set)
 {
-    if (!out || *out || ownership != RL_PS_ISOLATED_FIXTURE || !set || !set->count || set->count > 8 || set->depth)
+    return rl_ps_spans_begin_depth(out, ownership, set, NULL);
+}
+
+const char *rl_ps_spans_begin_depth(rl_ps_spans **out, rl_ps_ownership ownership, const rl_ps_colors *set,
+                                    const rl_orbis_depth *z)
+{
+    if (!out || *out || ownership != RL_PS_ISOLATED_FIXTURE || !set || !set->count || set->count > 8 ||
+        set->depth != (z != NULL))
         return "PS spans needs isolated colors";
     rl_ps_spans *s = calloc(1, sizeof *s);
     if (!s)
@@ -178,6 +220,9 @@ const char *rl_ps_spans_begin(rl_ps_spans **out, rl_ps_ownership ownership, cons
     const char *reason = NULL;
     for (unsigned i = 0; !reason && i < s->colors; ++i)
         reason = ps_plane_prepare(s, &s->planes[i], &set->colors[i]);
+    s->depth = s->count;
+    if (!reason && z)
+        reason = ps_depth_prepare(s, z);
     if (!reason) {
         if (rl_ps_versions_lock()) {
             reason = ps_spans_capture_locked(s);
@@ -199,6 +244,18 @@ const char *rl_ps_spans_begin(rl_ps_spans **out, rl_ps_ownership ownership, cons
         if (!reason)
             reason = ps_plane_stage(keys);
     }
+    for (unsigned i = s->depth; !reason && i < s->count; ++i) {
+        ps_plane *p = &s->planes[i];
+        const rl_orbis_attachment *a = &p->image;
+        if (a->mode) {
+            if (!ps_plane_tiles(p, NULL))
+                reason = "PS spans depth conversion";
+        } else {
+            size_t stride = (size_t)a->width * a->bytes_per_pixel;
+            for (size_t y = 0; y < a->height; ++y)
+                memcpy(p->packed + y * stride, p->original + y * a->pitch, stride);
+        }
+    }
     if (reason)
         rl_ps_spans_free(s);
     else
@@ -206,12 +263,23 @@ const char *rl_ps_spans_begin(rl_ps_spans **out, rl_ps_ownership ownership, cons
     return reason;
 }
 
+static unsigned ps_plane_index(const rl_ps_spans *s, unsigned slot)
+{
+    if (slot == RL_PS_SPANS_DEPTH || slot == RL_PS_SPANS_STENCIL)
+        return s->depth + (slot - RL_PS_SPANS_DEPTH);
+    return slot < s->colors ? slot : s->count;
+}
+
 bool rl_ps_spans_seed(const rl_ps_spans *s, unsigned slot, uint8_t *pixels, size_t bytes)
 {
-    if (!s || s->closed || slot >= s->colors || !pixels)
+    if (!s || s->closed || !pixels)
         return false;
-    const ps_plane *p = &s->planes[slot];
-    if (!p->keys || p->ready || bytes != (size_t)p->image.width * p->image.height * 4)
+    unsigned i = ps_plane_index(s, slot);
+    if (i >= s->count)
+        return false;
+    const ps_plane *p = &s->planes[i];
+    if ((i < s->colors && !p->keys) || p->ready ||
+        bytes != (size_t)p->image.width * p->image.height * p->image.bytes_per_pixel)
         return false;
     memcpy(pixels, p->packed, bytes);
     return true;
@@ -237,9 +305,10 @@ const char *rl_ps_spans_collect(rl_ps_spans *s, unsigned slot, const uint8_t *pi
     if (!s || s->closed)
         return "PS spans closed";
     s->closed = true;
-    if (slot >= s->colors || s->planes[slot].ready)
+    unsigned i = ps_plane_index(s, slot);
+    if (i >= s->count || s->planes[i].ready || s->planes[i].read_only)
         return "PS spans slot";
-    ps_plane *p = &s->planes[slot];
+    ps_plane *p = &s->planes[i];
     if (!ps_plane_pack(p, pixels, bytes))
         return "PS spans conversion";
     const char *reason = ps_plane_stage(p);
@@ -280,11 +349,11 @@ const char *rl_ps_spans_commit(rl_ps_spans *s, const atomic_bool *cancelled)
         return "PS spans closed";
     s->closed = true;
     for (unsigned i = 0; i < s->count; ++i)
-        if (!s->planes[i].ready)
+        if (!s->planes[i].ready && !s->planes[i].read_only)
             return "PS spans incomplete";
     if (!cancelled || !rl_ps_versions_lock())
         return "PS spans writers";
-    uint8_t *guest[16];
+    uint8_t *guest[PS_SPAN_PLANES];
     const char *reason = ps_spans_current_locked(s, guest);
     if (!reason && atomic_load_explicit(cancelled, memory_order_acquire))
         reason = "PS spans cancelled";
