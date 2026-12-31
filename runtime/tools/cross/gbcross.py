@@ -15,8 +15,8 @@ parallel-rdp's C++ in the runtime (linked against the target's libc++); the
 Master System program from a generated cartridge whose frame interrupt counts
 and plays a tone, lifted from a generated exec trace. `relift build` runs on this host and
 leaves the generated C and its compile commands in its cache; this script
-compiles those sources, the runtime and, for the Game Boy, the Rust device
-library again for TARGET and links them without the SDL3 window, sound,
+compiles those sources, the runtime and, for the Game Boy and Nintendo 64 Transfer Pak,
+the Rust device library again for TARGET and links them without the SDL3 window, sound,
 libopus or a linked MoltenVK: the host build is made headless by pointing
 RELIFT_SDL3_DIR, RELIFT_OPUS_DIR and RELIFT_MOLTENVK_DIR at nothing, so the
 host's own libraries never reach the cross build. With --run the program
@@ -387,6 +387,8 @@ def rust_library(args, tool, env, manifest, name):
 
 
 def device_library(args, tool, env):
+    if args.guest not in ("gb", "n64"):
+        return None
     if args.device_library:
         return os.path.abspath(args.device_library)
     return rust_library(args, tool, env, os.path.join(ROOT, "guests", "gb", "devices", "Cargo.toml"), "relift_gb_devices")
@@ -647,7 +649,7 @@ def main():
         game, rt = host_build(args, env)
         runtime_libs(args, tool)
         print("runtime libraries build")
-        devlib = device_library(args, tool, env) if args.guest == "gb" else None
+        devlib = device_library(args, tool, env)
         objs, n = compile_all(args, tool, [("program", game), ("rt", rt)])
         print(f"{n} files compile")
         if args.guest == "n64":

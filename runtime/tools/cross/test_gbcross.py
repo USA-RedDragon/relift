@@ -60,6 +60,15 @@ class CrossBuildTest(unittest.TestCase):
                 self.assertTrue(Path(work, "out/android-arm64/program").is_file())
                 self.assertFalse(Path(work, "rt-android-arm64/obj/guests/macos").exists())
 
+    def test_cartridge_library_selection(self):
+        from types import SimpleNamespace
+        library = os.path.abspath("librelift_gb_devices.a")
+        for guest in ("gb", "gba", "n64", "nds", "sms"):
+            with self.subTest(guest=guest):
+                args = SimpleNamespace(guest=guest, device_library=library)
+                expected = library if guest in ("gb", "n64") else None
+                self.assertEqual(gbcross.device_library(args, None, {}), expected)
+
     def test_make_builds_only_the_selected_guest(self):
         from types import SimpleNamespace
         for guest in ("gb", "gba", "n64", "nds", "sms"):
