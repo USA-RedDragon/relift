@@ -149,6 +149,27 @@ impl Controls {
         sh: &BTreeMap<u32, u32>,
         ctx: &BTreeMap<u32, u32>,
     ) -> Result<Self, &'static str> {
+        Self::check_tables(kind, wave, sh, ctx, false)
+    }
+
+    /// Single-phase Wave64 geometry. This is a separate conditional group
+    /// domain, never the point-launch catalog or a vertex independence proof.
+    pub fn unit_from_tables(
+        kind: u8,
+        wave: WaveSize,
+        sh: &BTreeMap<u32, u32>,
+        ctx: &BTreeMap<u32, u32>,
+    ) -> Result<Self, &'static str> {
+        Self::check_tables(kind, wave, sh, ctx, true)
+    }
+
+    fn check_tables(
+        kind: u8,
+        wave: WaveSize,
+        sh: &BTreeMap<u32, u32>,
+        ctx: &BTreeMap<u32, u32>,
+        unit: bool,
+    ) -> Result<Self, &'static str> {
         if kind != 2 {
             return Err("FAST stage");
         }
@@ -178,9 +199,13 @@ impl Controls {
             (rsrc2 & 64, 0, "FAST TRAP_PRESENT"),
             (rsrc2 & 0xff80, 0, "FAST EXCP_EN"),
             (rsrc2 >> 18 & 1, 0, "FAST OC_LDS_EN"),
-            (rsrc2 >> 19 & 255, 1, "FAST LDS_SIZE"),
+            (rsrc2 >> 19 & 255, u32::from(!unit), "FAST LDS_SIZE"),
             (rsrc2 >> 28, 0, "FAST SHARED_VGPR_CNT"),
-            (subgroup & 511, 128, "FAST amplification"),
+            (
+                subgroup & 511,
+                if unit { 1 } else { 128 },
+                "FAST amplification",
+            ),
             (subgroup >> 9, 0, "FAST subgroup controls"),
         ] {
             if bits != expected {
@@ -204,6 +229,11 @@ impl Controls {
             return Err("FAST user count");
         }
         Ok(key)
+    }
+
+    /// Only the factor-one constructor permits zero allocated blocks.
+    pub fn single_phase(self) -> bool {
+        self.rsrc2 >> 19 & 255 == 0
     }
 
     pub fn users(self) -> u32 {
@@ -243,6 +273,10 @@ pub enum Obligation {
     /// One direct, non-indexed AUTO point, one instance, zero offsets,
     /// no predicate, restart, stereo or streamout; triangle strip output.
     DirectPointDraw,
+    /// Prove the actual factor-one group, topology, allocation limits,
+    /// primitive order, vertex reuse and entry values. No point launch,
+    /// group decomposition or independent vertex execution is implied.
+    UnitGroupDraw,
     /// Match raw words, all header controls, Wave64 and FAST geometry
     /// at the draw. The static key never supplies missing live registers.
     MatchingProgramAndControls,
@@ -297,7 +331,7 @@ pub struct Contract<'a> {
     access: Vec<RegisterAccess>,
     pub(in crate::lower) narrow: ProofSet,
     limits: Limits,
-    barrier: usize,
+    barrier: Option<usize>,
     open: Open,
 }
 
@@ -309,8 +343,37 @@ impl<'a> Contract<'a> {
     pub const DX10_CLAMP: bool = true;
 
     pub fn check(graph: OrdinaryGraph<'a>, controls: Controls) -> Result<Self, String> {
-        use Obligation::*;
-        let barrier = phase(&graph)?;
+        const fn required(draw: Obligation) -> [Obligation; 18] {
+            use Obligation::*;
+            [
+                draw,
+                MatchingProgramAndControls,
+                NoSystemDebugger,
+                WaveMembership,
+                EntryValues,
+                UserPlacement,
+                LaneReadiness,
+                CounterRetirement,
+                FloatSemantics,
+                ImmutableReadAuthority,
+                DescriptorPolicy,
+                LdsOwnershipAndVisibility,
+                OneReachedAllocation,
+                AllocationVisibility,
+                PhysicalSlots,
+                LinkedOutputs,
+                CapacityAndDisjointBindings,
+                FaultFreeCommit,
+            ]
+        }
+        const POINT: [Obligation; 18] = required(Obligation::DirectPointDraw);
+        const UNIT: [Obligation; 18] = required(Obligation::UnitGroupDraw);
+        let barrier = if controls.single_phase() {
+            unit_phase(&graph)?;
+            None
+        } else {
+            Some(phase(&graph)?)
+        };
         let (rows, narrow) = checked_access(&graph, controls.users())?;
         let (request, exports) = slots(&graph, controls)?;
         let (limits, entry) = requirements(&graph, &rows, controls)?;
@@ -337,26 +400,11 @@ impl<'a> Contract<'a> {
                 entry,
                 request,
                 exports,
-                required: &[
-                    DirectPointDraw,
-                    MatchingProgramAndControls,
-                    NoSystemDebugger,
-                    WaveMembership,
-                    EntryValues,
-                    UserPlacement,
-                    LaneReadiness,
-                    CounterRetirement,
-                    FloatSemantics,
-                    ImmutableReadAuthority,
-                    DescriptorPolicy,
-                    LdsOwnershipAndVisibility,
-                    OneReachedAllocation,
-                    AllocationVisibility,
-                    PhysicalSlots,
-                    LinkedOutputs,
-                    CapacityAndDisjointBindings,
-                    FaultFreeCommit,
-                ],
+                required: if controls.single_phase() {
+                    &UNIT
+                } else {
+                    &POINT
+                },
             },
         })
     }
@@ -370,8 +418,8 @@ impl<'a> Contract<'a> {
     pub fn limits(&self) -> &Limits {
         &self.limits
     }
-    /// Dense ordinal, not a byte address or original word index.
-    pub fn barrier(&self) -> usize {
+    /// Dense ordinal of the guest exchange, absent in the unit domain.
+    pub fn barrier(&self) -> Option<usize> {
         self.barrier
     }
     pub fn access(&self) -> &[RegisterAccess] {
@@ -441,6 +489,29 @@ fn effect(i: &Inst) -> Result<(), &'static str> {
         "ENC_MUBUF" if i.field("LDS") != Some(0) => Err("FAST buffer to LDS"),
         _ => Ok(()),
     }
+}
+
+/// No inter-wave exchange, including implicit transfers to LDS. The same
+/// forward graph and issue-time effect checks still apply to every path.
+fn unit_phase(graph: &OrdinaryGraph<'_>) -> Result<(), &'static str> {
+    for node in &graph.graph().nodes {
+        let i = &node.inst;
+        if i.name() == "S_BARRIER" {
+            return Err("FAST unit barrier");
+        }
+        if i.encoding().name == "ENC_DS"
+            || i.name().starts_with("DS_")
+            || i.name().contains("_LDS")
+            || i.field("LDS").is_some_and(|bits| bits != 0)
+        {
+            return Err("FAST unit LDS");
+        }
+        effect(i)?;
+        if node.flow == Flow::End && i.raw[0] != 0xbf810000 {
+            return Err("FAST END controls");
+        }
+    }
+    Ok(())
 }
 
 /// OrdinaryGraph already rejects indirect exits, traps and non-forward
@@ -569,7 +640,7 @@ fn requirements(
     let mut limits = Limits {
         sgprs: 0,
         vgprs: 0,
-        lds_words: 128,
+        lds_words: if controls.single_phase() { 0 } else { 128 },
         wave_variants: [1, 2],
         slots: 128,
     };

@@ -21,6 +21,9 @@ mod global;
 #[path = "fast_aot_body/modes.rs"]
 mod modes;
 
+#[path = "fast_aot_body/unit.rs"]
+mod unit;
+
 #[path = "fast_aot_body/wide.rs"]
 mod wide;
 

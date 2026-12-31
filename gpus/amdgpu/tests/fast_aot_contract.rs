@@ -87,7 +87,7 @@ fn branches_leave_explicit_obligations() {
     assert_eq!(c.limits().lds_words, 128);
     assert_eq!(c.limits().vgprs, 8);
     assert_eq!(c.limits().sgprs, 18);
-    assert_eq!(c.barrier(), 3);
+    assert_eq!(c.barrier(), Some(3));
     assert_eq!(c.open().request, 6);
     assert_eq!(c.open().exports.len(), 2);
     assert_eq!(

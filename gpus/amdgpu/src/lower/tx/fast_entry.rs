@@ -29,6 +29,7 @@ type Inspect = fn(&mut Tx, Wave, &Plan) -> Res<()>;
 
 #[derive(Default)]
 pub(super) struct Hooks {
+    pub(super) single_phase: bool,
     pub(super) init: Option<Step>,
     pub(super) publish: Option<Step>,
     pub(super) exchange: Option<Step>,
@@ -184,7 +185,7 @@ pub(super) fn lower_keyed(
     options.wave64 = true;
     options.float_mode = 0xc0;
     options.ieee = false;
-    options.workgroup.as_mut().unwrap().lds_blocks = 1;
+    options.workgroup.as_mut().unwrap().lds_blocks = u32::from(!hooks.single_phase);
     let entry = EntryLayout::new(waves, users.len(), rows.len(), &hooks)?;
     let plan = Plan {
         entry,
@@ -251,6 +252,10 @@ fn load(t: &mut Tx, base: u32, offset: u32) -> u32 {
 }
 
 impl Plan {
+    pub(super) fn single_phase(&self) -> bool {
+        self.hooks.single_phase
+    }
+
     pub(super) fn begin(&self, t: &mut Tx) -> Res<Wave> {
         t.waves = Some(self.waves);
         let local = t.io_var(STORAGE_INPUT, t.u32t, None, Some(29));

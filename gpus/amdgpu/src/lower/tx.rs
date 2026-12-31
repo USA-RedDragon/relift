@@ -3187,7 +3187,8 @@ fn translate_observed(
             }
         }
     }
-    let phases = fast.is_some()
+    let single_phase = fast.is_some_and(fast_entry::Plan::single_phase);
+    let phases = fast.is_some() && !single_phase
         || o.workgroup.is_some()
             && p.iter().zip(&live).any(|(i, &l)| l && is_branch(i.name()))
             && p.iter()
@@ -3488,7 +3489,7 @@ fn translate_observed(
     let [header, body, cont, merge, sw_merge, dflt] = [(); 6].map(|_| t.m.id());
     t.m.emit_void(op::BRANCH, &[header]);
     t.m.emit_void(op::LABEL, &[header]);
-    let active = remaining.map(|_| {
+    let active = (remaining.is_some() || single_phase).then(|| {
         let r = t.ld(running);
         let active = t.nz(r);
         if let Some(wave) = worker {

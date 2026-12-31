@@ -304,16 +304,19 @@ pub fn emit_with_images<'a>(
     let images = super::fast_images::key(&code);
     let image_capacity = if images == 0 { 0 } else { capacity };
     let scratch_words = fast_slots::scratch_words(params);
+    let single_phase = contract.controls().single_phase();
     let hooks = Hooks {
+        single_phase,
         scratch_words,
         scalar_reads: Some(scalar_reads),
-        init: Some(if math_bank {
-            init::<true>
-        } else {
-            init::<false>
+        init: Some(match (math_bank, single_phase) {
+            (true, false) => init::<true, true>,
+            (false, false) => init::<false, true>,
+            (true, true) => init::<true, false>,
+            (false, true) => init::<false, false>,
         }),
-        publish: Some(fast_lds::publish),
-        exchange: Some(fast_lds::exchange),
+        publish: (!single_phase).then_some(fast_lds::publish),
+        exchange: (!single_phase).then_some(fast_lds::exchange),
         emit: Some(issue),
         commit: links.is_none().then_some(fast_commit::commit),
         linked: links.as_ref().map(Links::leader),
@@ -385,7 +388,7 @@ pub(super) fn layout(code: &[Inst], waves: u32) -> Res<Option<fast_slots::Layout
     .map_err(stop)
 }
 
-fn init<const BANK: bool>(t: &mut Tx, wave: Wave) -> Res<()> {
+fn init<const BANK: bool, const LDS: bool>(t: &mut Tx, wave: Wave) -> Res<()> {
     if t.native_flush || !t.flush || t.ieee || t.half_mode != 0xc0 || !t.wave64 {
         return Err(stop("FAST wave form mode"));
     }
@@ -393,7 +396,10 @@ fn init<const BANK: bool>(t: &mut Tx, wave: Wave) -> Res<()> {
     t.dx10_clamp = Some(Contract::DX10_CLAMP);
     t.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
     t.wave_math = Some(BANK);
-    fast_lds::init(t, wave)
+    if LDS {
+        fast_lds::init(t, wave)?;
+    }
+    Ok(())
 }
 
 /// Preserve both pre-write sources, including VCC-as-data, across blocks.
