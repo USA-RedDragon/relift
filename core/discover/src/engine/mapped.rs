@@ -130,6 +130,8 @@ pub trait Map: Arch {
     fn refine(&self, _: &Fetch, _: bool, _: &mut [Val]) -> bool {
         false
     }
+    /// Observe a discovered edge before merging its state at the destination.
+    fn observe_edge(&self, _: Site, _: u64) {}
     /// Roots found by correlating vector installations and computed sites
     /// in the current code map. These roots never suppress a diagnostic.
     fn table_roots(&self, _: &Report) -> Vec<TableRoots> {
@@ -632,6 +634,7 @@ impl<M: Map> Sources<'_, M> {
         }
     }
     fn edge(&mut self, from: Site, pc: u64, path: Path, st: State) {
+        self.map.observe_edge(from, pc);
         if let Some(a) = self.map.insn_addr(pc)
             && !self.map.code(a)
         {

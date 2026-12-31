@@ -153,6 +153,97 @@ fn unrelated_returns_do_not_exchange_window_banks() {
     assert!(!has(&r, 1, 0x8003) && !has(&r, 0, 0x8023));
 }
 
+fn flagged_table() -> Vec<u8> {
+    let mut rom = cart(1);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0xa6, 0x40, 0xbd, 0x19, 0xe0, 0xd0, 1, 0x60, 0xa5, 0x40, 0x0a, 0xaa, 0xbd, 0x1d, 0xe0,
+            0x85, 0x30, 0xbd, 0x1e, 0xe0, 0x85, 0x31, 0x6c, 0x30, 0,
+        ],
+    );
+    fixed(&mut rom, 0xe019, &[0, 1, 0, 2]);
+    fixed(
+        &mut rom,
+        0xe01d,
+        &[0, 0xe1, 0x25, 0xe0, 0x10, 0xe1, 0x20, 0xe1],
+    );
+    for addr in [0xe025, 0xe100, 0xe110, 0xe120] {
+        fixed(&mut rom, addr, &[0x60, 0]);
+    }
+    rom
+}
+
+#[test]
+fn flags_select_words_before_an_out_of_order_handler() {
+    let rom = flagged_table();
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(!r.ambient_returns);
+    assert!(has(&r, FIXED_SOURCE, 0xe120));
+    assert!(has(&r, FIXED_SOURCE, 0xe025));
+    assert!(!has(&r, FIXED_SOURCE, 0xe100));
+    assert!(!has(&r, FIXED_SOURCE, 0xe110));
+    assert!((0xe019..0xe025).all(|p| !has(&r, FIXED_SOURCE, p)));
+}
+
+#[test]
+fn flags_require_the_same_selector_and_an_enabled_code_boundary() {
+    for (addr, byte) in [
+        (0xe009, 0x41),
+        (0xe005, 0xf0),
+        (0xe007, 0xea),
+        (0xe003, 0x18),
+        (0xe004, 0x01),
+        (0xe01a, 0),
+        (0xe01f, 0x27),
+        (0xe024, 0x20),
+    ] {
+        let mut rom = flagged_table();
+        fixed(&mut rom, addr, &[byte]);
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        for target in [0xe025, 0xe100, 0xe110, 0xe120] {
+            assert!(!has(&r, FIXED_SOURCE, target), "{addr:x} -> {target:x}");
+        }
+    }
+}
+
+#[test]
+fn a_second_entry_or_an_interior_target_invalidates_the_flag_table() {
+    for entry in [0xe002, 0xe005, 0xe008, 0xe00c, 0xe016] {
+        let rom = flagged_table();
+        let r = analyze(&Image::new(&rom), &[entry], Config::default());
+        assert!(!has(&r, FIXED_SOURCE, 0xe120), "{entry:x}");
+    }
+    for target in [0xe019u16, 0xe01c, 0xe01e, 0xe024] {
+        let mut rom = flagged_table();
+        fixed(&mut rom, 0xe023, &target.to_le_bytes());
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert!(!has(&r, FIXED_SOURCE, 0xe025), "{target:x}");
+    }
+}
+
+#[test]
+fn a_late_jump_past_the_flag_check_retracts_provisional_roots() {
+    let mut rom = flagged_table();
+    fixed(&mut rom, 0xe025, &[0x4c, 8, 0xe0]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(!has(&r, FIXED_SOURCE, 0xe025));
+    assert!(!has(&r, FIXED_SOURCE, 0xe120));
+}
+
+#[test]
+fn a_disabled_first_word_cannot_override_the_flag_check() {
+    let mut rom = flagged_table();
+    fixed(&mut rom, 0xe01d, &[0x25, 0xe0]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(!has(&r, FIXED_SOURCE, 0xe110));
+    assert!(has(&r, FIXED_SOURCE, 0xe120));
+    fixed(&mut rom, 0xe023, &[0x1b, 0xe0]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(!has(&r, FIXED_SOURCE, 0xe025));
+}
+
 #[test]
 fn a_pulled_index_needs_the_boundary_of_a_parallel_table() {
     for (parallel, clobber) in [(false, false), (true, false), (true, true)] {

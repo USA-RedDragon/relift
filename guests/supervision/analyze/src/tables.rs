@@ -3,10 +3,52 @@ use super::*;
 use relift_cpu_mos6502::dispatch::Table;
 use relift_discover::engine::mapped::{self, Site, TableRoots};
 
+/// A flagged dispatch is provisional until the last discovered edge. If a
+/// later root bypasses its guard, discard the walk and retry without flags.
+pub(super) struct Incoming {
+    predecessor: Vec<Option<u32>>,
+    required: BTreeSet<(u16, u16)>,
+}
+
+impl Incoming {
+    pub(super) fn new(enabled: bool) -> Self {
+        Self {
+            predecessor: if enabled {
+                vec![None; BANK]
+            } else {
+                Vec::new()
+            },
+            required: BTreeSet::new(),
+        }
+    }
+
+    pub(super) fn observe(&mut self, from: u32, to: u16) {
+        if let Some(slot) = self.predecessor.get_mut(usize::from(to - FIXED)) {
+            let first = slot.get_or_insert(from);
+            if *first != from {
+                *first = u32::MAX;
+            }
+        }
+    }
+
+    fn unique(&self, from: u16, to: u16) -> bool {
+        from >= FIXED
+            && to >= FIXED
+            && self.predecessor.get(usize::from(to - FIXED)) == Some(&Some(u32::from(from)))
+    }
+
+    pub(super) fn valid(&self) -> bool {
+        self.required
+            .iter()
+            .all(|&(from, to)| self.unique(from, to))
+    }
+}
+
 pub fn roots(
     img: &Image,
     report: &mapped::Report,
     stores: &BTreeSet<u16>,
+    incoming: &mut Incoming,
     decode: impl Fn(u64, Option<u32>) -> bool,
 ) -> Vec<TableRoots> {
     let mut slots = BTreeMap::<_, BTreeSet<_>>::new();
@@ -121,11 +163,24 @@ pub fn roots(
             if site.source != start.source && site.source != FIXED_SOURCE {
                 continue;
             }
-            if let Some(targets) = table.targets(
-                |p| img.byte(p, bank.map(|b| b as u8)),
-                |p| p >= WINDOW && decode(p.into(), bank),
-                |p| jump.is_some() && boundary(p),
-            ) {
+            let read = |p| img.byte(p, bank.map(|b| b as u8));
+            let code = |p: u16| p >= WINDOW && decode(p.into(), bank);
+            let targets = if indexed.is_some()
+                && start.source == FIXED_SOURCE
+                && let Some(flags) = table.flagged(start.addr as u16, at)
+            {
+                if !flags.edges().all(|(from, to)| incoming.unique(from, to)) {
+                    continue;
+                }
+                let Some(targets) = flags.targets(read, code, boundary) else {
+                    continue;
+                };
+                incoming.required.extend(flags.edges());
+                Some(targets)
+            } else {
+                table.targets(read, code, |p| jump.is_some() && boundary(p))
+            };
+            if let Some(targets) = targets {
                 out.push(TableRoots {
                     site,
                     bank,

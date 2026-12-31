@@ -363,6 +363,43 @@ impl Table {
         ))
     }
 
+    /// Check whether this indexed load belongs to a flag-gated inline table.
+    /// A zero flag returns. A nonzero flag reloads the same selector and
+    /// doubles it. The gap between the arrays gives the number of selectors.
+    pub fn flagged<'a>(&self, pc: u16, at: impl Fn(u16) -> Option<&'a [u8]>) -> Option<Flagged> {
+        let start = pc.checked_sub(12)?;
+        let [0xa6, selector] = *at(start)? else {
+            return None;
+        };
+        let [0xbd, l, h] = *at(start + 2)? else {
+            return None;
+        };
+        let flags = u16::from_le_bytes([l, h]);
+        let count = self.low.checked_sub(flags)?;
+        let end = self.low.checked_add(count.checked_mul(2)?)?;
+        if !(1..=128).contains(&count)
+            || pc.checked_add(13)? != flags
+            || at(start + 5)? != [0xd0, 1]
+            || at(start + 7)? != [0x60]
+            || at(start + 8)? != [0xa5, selector]
+            || at(start + 10)? != [0x0a]
+            || at(start + 11)? != [0xaa]
+            || !matches!(at(pc)?, [0xbd, _, _])
+            || !matches!(at(pc + 3)?, [0x85, _])
+            || !matches!(at(pc + 5)?, [0xbd, _, _])
+            || !matches!(at(pc + 8)?, [0x85, _])
+            || !matches!(at(pc + 10)?, [0x6c, _, _])
+        {
+            return None;
+        }
+        Some(Flagged {
+            start,
+            flags,
+            words: self.low,
+            end,
+        })
+    }
+
     /// Require a bounded index or a code boundary at the first entry.
     /// Reject the whole vector when any selected destination fails to decode.
     pub fn targets(
@@ -406,5 +443,53 @@ impl Table {
             return None;
         }
         Some(targets)
+    }
+}
+
+/// Adjacent flag and word arrays immediately following an indirect jump.
+#[derive(Clone, Copy, Debug)]
+pub struct Flagged {
+    start: u16,
+    flags: u16,
+    words: u16,
+    end: u16,
+}
+
+impl Flagged {
+    /// Each edge must be the only incoming edge at its destination.
+    pub fn edges(&self) -> impl Iterator<Item = (u16, u16)> {
+        let mut prev = self.start;
+        [2, 5, 8, 10, 11, 12, 15, 17, 20, 22]
+            .into_iter()
+            .map(move |offset| {
+                let next = self.start + offset;
+                (std::mem::replace(&mut prev, next), next)
+            })
+    }
+
+    /// Only enabled words are pointers. An enabled handler must independently
+    /// confirm the end of the table, even when the first handler is elsewhere.
+    pub fn targets(
+        &self,
+        read: impl Fn(u16) -> Option<u8>,
+        code: impl Fn(u16) -> bool,
+        boundary: impl Fn(u16) -> bool,
+    ) -> Option<Vec<u16>> {
+        let mut targets = Vec::new();
+        for i in 0..self.words - self.flags {
+            let addr = self.words + i * 2;
+            if i != 0 && (boundary(self.flags + i) || boundary(addr) || boundary(addr + 1)) {
+                return None;
+            }
+            if read(self.flags + i)? == 0 {
+                continue;
+            }
+            let target = u16::from_le_bytes([read(addr)?, read(addr + 1)?]);
+            if (self.start..self.end).contains(&target) || !code(target) {
+                return None;
+            }
+            targets.push(target);
+        }
+        targets.contains(&self.end).then_some(targets)
     }
 }

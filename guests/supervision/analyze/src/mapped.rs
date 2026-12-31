@@ -12,7 +12,13 @@ use relift_discover::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
-struct Cart<'a>(&'a Image, Options, RefCell<BTreeSet<u16>>, bool);
+struct Cart<'a> {
+    image: &'a Image,
+    options: Options,
+    jumps: RefCell<BTreeSet<u16>>,
+    scoped: bool,
+    incoming: RefCell<super::tables::Incoming>,
+}
 impl Arch for Cart<'_> {
     fn aw(&self) -> u32 {
         16
@@ -40,7 +46,7 @@ impl Arch for Cart<'_> {
     }
     fn rom(&self, a: u32, n: u8) -> Option<u32> {
         (n == 1)
-            .then(|| self.0.byte(a as u16, None))
+            .then(|| self.image.byte(a as u16, None))
             .flatten()
             .map(u32::from)
     }
@@ -66,22 +72,22 @@ impl Map for Cart<'_> {
         if is_entry(pc) {
             Some(RAM_SOURCE)
         } else {
-            self.0.source(real(pc), b.map(|v| v as u8))
+            self.image.source(real(pc), b.map(|v| v as u8))
         }
     }
     fn window(&self, pc: u64) -> bool {
         !is_entry(pc) && (WINDOW..FIXED).contains(&real(pc))
     }
     fn banks(&self) -> u32 {
-        self.0.banks() as u32
+        self.image.banks() as u32
     }
     fn fetch(&self, pc: u64, b: Option<u32>) -> Option<Fetch> {
         let mut bytes = if is_entry(pc) {
             vec![0; 8]
         } else {
-            self.0.window(real(pc), b.map(|v| v as u8))
+            self.image.window(real(pc), b.map(|v| v as u8))
         };
-        let l = lift_bytes(&bytes, pc, &self.1).ok()?;
+        let l = lift_bytes(&bytes, pc, &self.options).ok()?;
         let op = bytes.first().copied();
         bytes.truncate(usize::from(l.len));
         Some(Fetch {
@@ -96,28 +102,37 @@ impl Map for Cart<'_> {
         })
     }
     fn byte(&self, a: u32, b: Option<u32>) -> Option<u8> {
-        self.0.byte(a as u16, b.map(|v| v as u8))
+        self.image.byte(a as u16, b.map(|v| v as u8))
     }
     fn write(&self, m: &mut Mapping, a: std::ops::RangeInclusive<u32>, v: Option<u32>) {
         if v == Some(0x4C) && a.start() == a.end() && *a.start() <= 0x1FFD {
-            self.2.borrow_mut().insert(*a.start() as u16);
+            self.jumps.borrow_mut().insert(*a.start() as u16);
         }
         if a.contains(&SYS.into()) {
             let v = v.filter(|_| a.start() == a.end());
-            m.bank = v.map(|x| self.0.bank_of(x as u8).into());
+            m.bank = v.map(|x| self.image.bank_of(x as u8).into());
             m.masked = if v.is_some_and(|x| x & 1 == 0) { 2 } else { 0 }
         }
     }
+    fn observe_edge(&self, from: mapped::Site, pc: u64) {
+        if (u64::from(FIXED)..=u64::from(u16::MAX)).contains(&pc) {
+            self.incoming.borrow_mut().observe(from.addr, pc as u16);
+        }
+    }
     fn table_roots(&self, report: &mapped::Report) -> Vec<mapped::TableRoots> {
-        super::tables::roots(self.0, report, &self.2.borrow(), |pc, bank| {
-            self.fetch(pc, bank).is_some()
-        })
+        super::tables::roots(
+            self.image,
+            report,
+            &self.jumps.borrow(),
+            &mut self.incoming.borrow_mut(),
+            |pc, bank| self.fetch(pc, bank).is_some(),
+        )
     }
     fn scoped_returns(&self) -> bool {
-        self.3
+        self.scoped
     }
     fn continuation_roots(&self) -> bool {
-        self.3
+        self.scoped
     }
     fn redispatch(&self) -> bool {
         true
@@ -132,8 +147,14 @@ impl Map for Cart<'_> {
 /// Discover from all vectors and optional roots under an unknown bank.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
-    let walk = |scoped, steps| {
-        let cart = Cart(img, options(), RefCell::default(), scoped);
+    let run = |scoped, steps: usize, flags| {
+        let cart = Cart {
+            image: img,
+            options: options(),
+            jumps: RefCell::default(),
+            scoped,
+            incoming: RefCell::new(super::tables::Incoming::new(flags)),
+        };
         let result = mapped::discover(
             &cart,
             (
@@ -151,7 +172,22 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
             },
             mapped::Lifts::Stream,
         );
-        (result, cart.2.into_inner())
+        (
+            result,
+            cart.jumps.into_inner(),
+            cart.incoming.into_inner().valid(),
+        )
+    };
+    let walk = |scoped, steps| {
+        let (result, jumps, valid) = run(scoped, steps, true);
+        if valid {
+            return (result, jumps);
+        }
+        let spent = result.steps;
+        drop(result);
+        let (mut clean, jumps, _) = run(scoped, steps.saturating_sub(spent as usize), false);
+        clean.steps += spent;
+        (clean, jumps)
     };
     let budget = img.banks().saturating_mul(BANK * 6);
     let (mut r, mut jumps) = walk(true, cfg.steps.min(budget));
