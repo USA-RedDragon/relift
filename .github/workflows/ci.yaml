@@ -2143,7 +2143,11 @@ jobs:
       - name: the other end-to-end tests of relift (macOS)
         run: |
           bash scripts/ci/clang-profile-preflight.sh
+          sdk=$(xcrun --sdk macosx --show-sdk-path)
+          test -r "$sdk/usr/include/stdlib.h"
+          export SDKROOT="$sdk"
           export PATH="$(dirname "$(xcrun --find clang)"):$PATH"
+          printf '#include <stdlib.h>\n' | cc -fsyntax-only -x c -
           scripts/ci/tests.sh e2e-rest
         env:
           RELIFT_CI: "1"
