@@ -475,7 +475,13 @@ fn project(
                 continue;
             }
         }
-        if o.user_sgprs != 0 && wave.vertices && !wave.position && !projected {
+        let late_row = global
+            && wave.position
+            && !wave.layer
+            && reads.window.is_some()
+            && last_global.is_some_and(|last| n <= last)
+            && i.name() != "EXP";
+        if o.user_sgprs != 0 && wave.vertices && (!wave.position || late_row) && !projected {
             if reads.window.is_none() {
                 if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
                     return unsupported(i, "NGG clobbered user data");

@@ -3036,6 +3036,33 @@ fn ngg_table_accepts_each_proved_global_row_without_count_cap() {
 }
 
 #[test]
+fn ngg_global_rows_after_position_feed_waited_parameters() {
+    let mut words = indexed_global_program();
+    words[119] = 0xbf8c_3f70;
+    words[133] = 0x1312_1110;
+    for at in [126, 125, 124, 122, 120] {
+        let mut late = words.clone();
+        late[at..134].rotate_right(2);
+        let catalog = ngg_catalog_mode(&late, 8, 2, 0xc0).expect("late GLOBAL projection");
+        assert_eq!(catalog.entries.len(), 2);
+        assert_eq!(catalog.ngg_parameters.len(), 1);
+        assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+        assert!(
+            catalog
+                .entries
+                .keys()
+                .all(|k| k.tables.unwrap().global == Some((0, 2, 3)))
+        );
+        let mut pending = late.clone();
+        pending[130] = 0xbf8c_3f71;
+        assert!(ngg_catalog_mode(&pending, 8, 2, 0xc0).is_err());
+        late[128] |= 4;
+        let err = ngg_catalog_mode(&late, 8, 2, 0xc0).err().unwrap();
+        assert!(err.contains("NGG GLOBAL load form"), "{err}");
+    }
+}
+
+#[test]
 fn ngg_global_pointer_pair() {
     let mut words = indexed_global_program();
     words[133] = 0x1312_1110;
