@@ -519,7 +519,8 @@ fn capture_exec(moves: &[Inst], users: u32, wide: bool) -> Result<(u128, &[Inst]
 }
 
 /// Only complete P1/P2 pairs using the original perspective-center I/J.
-/// Both destinations must be disjoint from the barycentric pair (HALF_LDS).
+/// Under the same 32-bank LDS model as sampled interpolation, only the
+/// final P1 may consume I in place. Its P2 still needs the original J.
 fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u32, String> {
     const PERSP_PARAM0: u32 = 256;
     const PARAM0_ZW: u32 = 128;
@@ -568,7 +569,7 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
     if !tail.is_empty() {
         return Err("unpaired interpolation".into());
     }
-    for [p1, p2] in pairs {
+    for (index, [p1, p2]) in pairs.iter().enumerate() {
         if p1.name() != "V_INTERP_P1_F32"
             || p2.name() != "V_INTERP_P2_F32"
             || p1.encoding().name != "ENC_VINTRP"
@@ -580,7 +581,7 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
             return Err("expected paired ATTR0 P1 and P2 from center I/J".into());
         }
         let dst = (p1.raw[0] >> 18 & 255) as usize;
-        if dst < 2 {
+        if dst == 1 || dst == 0 && index + 1 != pairs.len() {
             return Err("interpolation overwrites I/J".into());
         }
         defined[dst] = true;
