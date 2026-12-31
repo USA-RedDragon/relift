@@ -68,6 +68,14 @@ typedef struct rlvk_dev {
     const void *device_pnext;
     /** @brief vkWaitSemaphores (Vulkan 1.2), for timeline values the host signals; NULL on an older device. */
     rlvk_result(RLVK_CALL *checked_WaitSemaphores)(rlvk_handle device, const void *wait_info, uint64_t timeout);
+    /** @brief Optional client dispatch, initialized under the creation lock before publication. */
+    struct {
+        const struct rlvk_dev *owner;
+        rlvk_handle device;
+        rlvk_gipa_fn resolver;
+        void (*load)(struct rlvk_dev *);
+        rlvk_proc entries[32];
+    } extra;
 } rlvk_dev;
 
 /** @brief A buffer and its memory; map is set for a host-visible one. */
@@ -94,6 +102,8 @@ typedef struct rl_vkdev_build {
      */
     const uint32_t *have;
     uint32_t *want;
+    /** @brief One client may populate extra after the checked device dispatch is ready. */
+    void (*load_extra)(rlvk_dev *);
 } rl_vkdev_build;
 
 /**

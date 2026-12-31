@@ -30,19 +30,25 @@
 #include "resident_budget.h"
 #include <relift/hwprofile.h>
 #include "vkg_types.h"
-#include "vkacct_native.h"
+#include "draw_procs.h"
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define DRAW_PROCS(X) \
-    X(CreateSampler) X(DestroySampler) X(CreateImage) X(GetImageMemoryRequirements) X(AllocateMemory) X(BindImageMemory) X(CreateImageView) \
-    X(CreateRenderPass) X(CreateFramebuffer) X(CreateShaderModule) X(CreatePipelineLayout) X(CreateGraphicsPipelines) \
-    X(CreateComputePipelines) X(CmdDispatch) \
-    X(CreateCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyBufferToImage) \
-    X(CmdBeginRenderPass) X(CmdBindPipeline) X(CmdDraw) X(CmdEndRenderPass) X(CmdCopyImageToBuffer) X(EndCommandBuffer) \
-    X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(DestroyRenderPass) X(DestroyFramebuffer) X(DestroyImageView)
+void rl_orbis_draw_load(rlvk_dev *v)
+{
+    _Static_assert(DRAW_PROC_COUNT <= sizeof v->extra.entries / sizeof *v->extra.entries, "draw dispatch capacity");
+#define RESOLVE(name) v->extra.entries[DRAW_SLOT_##name] = rl_vkacct_native(v->vkGetDeviceProcAddr(v->device, "vk" #name));
+    DRAW_PROCS(RESOLVE)
+    RESOLVE(CmdClearColorImage)
+    RESOLVE(CmdDrawIndexedIndirect)
+#undef RESOLVE
+    v->extra.device = v->device;
+    v->extra.resolver = v->vkGetDeviceProcAddr;
+    v->extra.load = rl_orbis_draw_load;
+    v->extra.owner = v;
+}
 
 enum { MAX_COLORS = 8, STORE = MAX_COLORS + 1, MAX_STORES = 2, SAMPLED = STORE + MAX_STORES,
        MAX_SAMPLED = 4, SHADOW_WORDS = 128 };
@@ -462,6 +468,8 @@ static bool check_bounds_writes(rl_vkdev_build *b)
 static bool enable_draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
+    if (!b->load_extra)
+        b->load_extra = rl_orbis_draw_load;
     size_t geometry = offsetof(VkPhysicalDeviceFeatures, geometryShader) / sizeof(uint32_t);
     b->want[geometry] = b->have[geometry];
     geometry_shader = b->have[geometry] != 0;
@@ -2062,7 +2070,7 @@ static void plan_dcc_clear(draw_job *j, const rl_orbis_color *c)
                         return;
         }
     }
-    j->clear = (PFN_vkCmdClearColorImage)(uintptr_t)j->v->vkGetDeviceProcAddr(j->v->device, "vkCmdClearColorImage");
+    j->clear = (PFN_vkCmdClearColorImage)DRAW_PROC(j->v, CmdClearColorImage);
     float rgb = key & 128 ? 1.0f : 0.0f;
     j->clear_value = (VkClearColorValue){ .float32 = { rgb, rgb, rgb, key & 64 ? 1.0f : 0.0f } };
 }
@@ -2093,7 +2101,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     const rlvk_dev *v = j->v;
     j->device = (VkDevice)(uintptr_t)v->device;
 #define LOAD(name)                                                                                                  \
-    if (!(j->name = (PFN_vk##name)rl_vkacct_native(v->vkGetDeviceProcAddr(v->device, "vk" #name))))                 \
+    if (!(j->name = (PFN_vk##name)DRAW_PROC(v, name)))                                                              \
         return false;
     DRAW_PROCS(LOAD)
 #undef LOAD
@@ -3352,8 +3360,7 @@ static const char *take_sample(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_
         VkImageViewCreateInfo info = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .image = c->image, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
             .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-        PFN_vkCreateImageView create = (PFN_vkCreateImageView)
-            rl_vkacct_native(s->v->vkGetDeviceProcAddr(s->v->device, "vkCreateImageView"));
+        PFN_vkCreateImageView create = (PFN_vkCreateImageView)DRAW_PROC(s->v, CreateImageView);
         if (!create || rl_vkdev_result(create(device, &info, NULL, &view)))
             return "view";
     }
@@ -5608,7 +5615,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         if (l->maxStorageBufferRange < NGG_BYTES || l->maxPerStageDescriptorStorageBuffers < 3 ||
             l->maxDescriptorSetStorageBuffers < 5)
             return rl_orbis_pm4_fail(p, k, "NGG storage buffer or descriptor limit");
-        indirect = (PFN_vkCmdDrawIndexedIndirect)(uintptr_t)v->vkGetDeviceProcAddr(v->device, "vkCmdDrawIndexedIndirect");
+        indirect = (PFN_vkCmdDrawIndexedIndirect)DRAW_PROC(v, CmdDrawIndexedIndirect);
         if (!indirect)
             return rl_orbis_pm4_fail(p, k, "NGG missing vkCmdDrawIndexedIndirect");
         waves = 1;

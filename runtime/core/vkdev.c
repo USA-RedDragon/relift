@@ -759,6 +759,7 @@ static bool prepare_fg(rlvk_dev *d, rl_vkdev_build *b, uint32_t which)
 rlvk_result rl_vkdev_attempt(rlvk_dev *d, rlvk_device_create_info ci)
 {
     uint32_t original[55];
+    d->extra.owner = NULL;
     void *merged = merge_features(&ci, original);
     rlvk_result result = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
     if (result != RLVK_SUCCESS && merged)
@@ -896,6 +897,8 @@ static bool make_device(rlvk_dev *d)
     d->checked_DeviceWaitIdle = checked_DeviceWaitIdle;
     RLVK_DEVICE_FNS(RLVK_LOAD_D)
 #undef RLVK_LOAD_D
+    if (b.load_extra)
+        b.load_extra(d);
 #define RLVK_LOAD_W(name, ret, args)                                                                                 \
     d->name = (ret(RLVK_CALL *) args)d->vkGetDeviceProcAddr(d->device, #name);                                       \
     d->surfaces = d->surfaces && d->name;

@@ -2876,6 +2876,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - Ordered pixel snapshots can fetch one masked red channel from a single-level 64×64×32 R16_UNORM array before sampling a 2D image. For linked center XY with FP16 color, a samplerless first array slot remains reserved for that bounded path. The catalog does not distinguish its unchecked fetch from a guarded material fetch; do not substitute a smaller RGBA8 view or assume out-of-view R16 slices read zero. Stride-16 sampler reads use the unscaled byte limit, as in the indexed sampler: RDNA 2 Tables 33 and 37 disagree on the units of `NUM_RECORDS`. Probe the ambiguous range and check the array fetch and packed result against hardware.
 
+- PS5 draw device procedures are cached only on the device built with the draw hook. Copies and interposed resolvers still look up names. Instance queries, including compute grid dispatch, remain uncached. Device loss still stops the session; a new table is not recovery of lost resources.
+
 ### PS5 structured pixel sample inputs
 
 - Dense Wave64 center interpolation and mixed P0 need the same slot numbers and exported components in both stages. Sparse, defaulted or remapped inputs and entirely flat launches need distinct link proofs. The catalog encodes 1–31 parameters; device varying limits still apply.
