@@ -585,7 +585,7 @@ impl Case {
             if !self.empty {
                 publication[512..518].copy_from_slice(&[0, 1, 2, 2, 1, 3]);
             }
-            if self.extra == Extra::Linked {
+            if self.extra == Extra::Linked || self.clip_x {
                 let clip = if self.clip_x { 1 } else { 15 };
                 let key = [2, clip, 3, 0xfff, 0, 3, 4, 0xfff, 0];
                 assert_eq!(module.link_key, Some(key));
@@ -914,6 +914,76 @@ fn joined_half_and_publication() {
 #[test]
 fn joined_overlapping_mask() {
     joined(Extra::Compare, "alias");
+}
+
+/// The GE ballot overwrites 0.5 with the bit pattern of 1.0. Restore
+/// the vertex mask before consuming that word as data, not a predicate.
+fn ballot_product(words: &mut Vec<u32>, sample: bool, predicate: u32) {
+    let mul = (8 << 25) | (6 << 17) | (6 << 9) | 249;
+    let at = if sample {
+        for branch in &mut words[10..12] {
+            *branch += 2;
+        }
+        words.iter().position(|&w| w == 0x887c0802).unwrap()
+    } else {
+        assert_eq!(words[9], LG0);
+        10
+    };
+    words.splice(at..at, [mul, 0x0686_c66a]);
+    assert_eq!(words[6], 0xbefe0400);
+    let cmp = 0x7c00_0000 | predicate << 17 | 128 << 9 | 249;
+    words.splice(6..6, [0xbeea_03f0, 0xbefe_03f2, cmp, 0x8686_006a]);
+}
+
+#[test]
+fn fresh_ballot_product() {
+    let mut words = program(false);
+    ballot_product(&mut words, false, 6);
+    let c = contract(&words);
+    for waves in [1, 2] {
+        let module = emit(&c, waves, &USERS, false).unwrap();
+        Case {
+            extra: Extra::Product,
+            ..Case::default()
+        }
+        .check(&format!("ballot{waves}"), &module);
+    }
+}
+
+#[test]
+fn unmeasured_ballot_product() {
+    let mut words = program(false);
+    ballot_product(&mut words, false, 14);
+    let err = Contract::check(graph(&words), controls()).unwrap_err();
+    assert!(err.contains("V_CMP_NLT_F32"), "{err}");
+    assert!(err.contains("wave64 overlap"), "{err}");
+}
+
+#[test]
+fn single_clip_ballot_product() {
+    use relift_gpu_amdgpu::lower::fast_body::{Pixel, emit_keyed};
+    let mut words = extended(false, Extra::Linked);
+    ballot_product(&mut words, false, 6);
+    let site = words.iter().position(|&w| w == 0xf80008df).unwrap();
+    words[site..site + 2].copy_from_slice(&[0xf80008d1, 0xffffff0b]);
+    let pixel = Pixel {
+        channels: [0xfff, 0, 0, 0],
+        flat: 4,
+        controls: &[0, 1, 0x402],
+        provoking_last: false,
+    };
+    let c = Contract::check(graph(&words), clip_controls(9, 1)).unwrap();
+    for waves in [1, 2] {
+        let module = emit_keyed(&c, waves, &USERS, false, Some(pixel), None).unwrap();
+        let name = format!("clipballot{waves}");
+        fixture(&name, "reader", &module.reader);
+        Case {
+            extra: Extra::Product,
+            clip_x: true,
+            ..Case::default()
+        }
+        .check(&name, &module);
+    }
 }
 
 #[test]

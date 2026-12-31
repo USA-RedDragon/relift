@@ -48,7 +48,7 @@ fn compact_load_and_two_wave_ranges() {
     for (waves, ranges) in [(1, None), (2, Some(2))] {
         let m = emit_with_images(&c, waves, &PLACEMENT, false, None, ranges, 4).unwrap();
         assert_eq!((m.images, m.image_capacity, m.ranges), (2, 4, ranges));
-        save(&format!("load{waves}"), &m);
+        save(&format!("load{waves}"), &m, false);
     }
     for capacity in [0, 5, 6] {
         let err = emit_with_images(&c, 2, &PLACEMENT, false, None, Some(2), capacity).unwrap_err();
@@ -62,13 +62,27 @@ fn saved_sample_after_half_expansion() {
     let c = Contract::check(graph(&words), with_users(12)).unwrap();
     let m = emit_with_images(&c, 2, &PLACEMENT, false, None, Some(2), 4).unwrap();
     assert_eq!((m.images, m.image_capacity), (4, 4));
-    save("sample2", &m);
+    save("sample2", &m, false);
     let bad = body(true, false);
     let err = Contract::check(graph(&bad), with_users(12)).unwrap_err();
     assert!(err.ends_with("live high half at IMAGE_SAMPLE_LZ"), "{err}");
 }
 
-fn save(name: &str, m: &Conditional<'_>) {
+/// Lane zero samples red; the restored lanes retain their LDS depths.
+/// The scaled product after VM_CNT(0) must see the pre-sample ballot.
+#[test]
+fn sample_between_ballot_and_product() {
+    let mut words = body(true, true);
+    ballot_product(&mut words, true, 6);
+    let c = Contract::check(graph(&words), with_users(12)).unwrap();
+    for waves in [1, 2] {
+        let m = emit_with_images(&c, waves, &PLACEMENT, false, None, Some(2), 4).unwrap();
+        assert_eq!((m.images, m.image_capacity), (4, 4));
+        save(&format!("sampleballot{waves}"), &m, true);
+    }
+}
+
+fn save(name: &str, m: &Conditional<'_>, scaled: bool) {
     assert_eq!(m.users, PLACEMENT);
     assert_eq!(m.entry_users, USERS);
     assert_eq!(m.unsupplied_users, [10, 11, 12]);
@@ -146,7 +160,8 @@ fn save(name: &str, m: &Conditional<'_>) {
         .enumerate()
     {
         let z = if sample && k != 0 { 0.25 } else { 1.0 };
-        *pos = [X[k], Y[k], z, 1.0].map(f32::to_bits);
+        let depth = if scaled { z * 0.5 } else { z };
+        *pos = [X[k], Y[k], depth, 1.0].map(f32::to_bits);
         let at = 656 + 5 * k;
         scratch[at] = 15;
         scratch[at + 1..at + 5].copy_from_slice(pos);
