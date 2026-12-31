@@ -168,6 +168,9 @@ impl Plan {
         }
         let mut sites = vec![*sample];
         for (_, n) in images {
+            if super::super::class(&n.inst) != 1 {
+                return Err(stop("PIX1 UV later view class"));
+            }
             super::super::access(&n.inst).map_err(|_| stop("PIX1 UV later implicit or invalid"))?;
             sites.push(n.inst);
         }

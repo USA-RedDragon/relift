@@ -124,6 +124,14 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
 }
 
 pub(in crate::lower::tx) fn decode_form(i: &Inst, allow_line_fetch: bool) -> Res<Form> {
+    decode_shape(i, allow_line_fetch && samplerless(i.name()))
+}
+
+pub(super) fn decode_pixel_view(i: &Inst) -> Res<Form> {
+    decode_shape(i, matches!(i.op().opcode, 0 | 36 | 39))
+}
+
+fn decode_shape(i: &Inst, allow_line: bool) -> Res<Form> {
     let [w, z, ..] = i.raw;
     let refuse = |why: &str| stop(&format!("{} {why}", i.name()));
     let fetch = samplerless(i.name());
@@ -148,7 +156,7 @@ pub(in crate::lower::tx) fn decode_form(i: &Inst, allow_line_fetch: bool) -> Res
         ));
     }
     let dim = w >> 3 & 7;
-    let shape = if allow_line_fetch && fetch && dim == 0 {
+    let shape = if allow_line && dim == 0 {
         views::SHAPES[0]
     } else {
         views::shape(dim, i).map_err(refuse)?

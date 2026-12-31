@@ -153,6 +153,23 @@ fn indexed_material() {
     assert_eq!((p.uses[0].site, p.uses[0].id), (3, 1));
     assert_eq!(p.uses[0].sampler_sgpr, Some(16));
     dump("material", &p);
+    assert_eq!(p.slot_views, [1, 1]);
+    for dim in [5u32, 0, 2, 3] {
+        let mut typed = words.to_vec();
+        typed[7] = 0xf09c_0f00 | dim << 3;
+        typed.insert(7, 0x7e04_0280);
+        let module = lower_pixel_aot(&typed, &o, 0, limits).unwrap();
+        assert_eq!(module.slot_views, [dim, dim]);
+        assert_eq!(module.uses[0].dim, dim);
+        module.require_views(&[dim]).unwrap();
+        let why = module.require_views(&[1]).unwrap_err().to_string();
+        assert!(why.contains(&format!("PIX1 unsupported view DIM {dim}")));
+        let mut malformed = module;
+        malformed.uses[0].dim = 1;
+        assert!(malformed.require_views(&[dim]).is_err());
+        malformed.slot_views.clear();
+        assert!(malformed.require_views(&[dim]).is_err());
+    }
     let mut skip = words.to_vec();
     skip.splice(
         7..7,

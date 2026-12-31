@@ -4,7 +4,7 @@
 //! fine-rate position XY at every quad center and authorize the mip chain.
 
 use super::super::exits::{Action, Exits};
-use super::{DOMAIN, Inst, Res, Table, Tx, domain, guard, image_forms, op, operands, reject, stop};
+use super::{DOMAIN, Inst, Res, Table, Tx, guard, image_forms, op, operands, reject, stop};
 use crate::cfg::{Flow, Graph};
 
 #[cfg(test)]
@@ -140,6 +140,9 @@ impl Plan {
             return Err(stop("PIX1 derivative nonorthogonal axes"));
         }
         for site in &sites[1..] {
+            if super::class(site) != 1 {
+                return Err(stop("PIX1 derivative later view class"));
+            }
             super::access(site).map_err(|_| stop("PIX1 derivative later unproved image"))?;
         }
         Ok(Self { sites, uv: [u, v] })
@@ -215,7 +218,7 @@ impl Resources<'_> {
                 let mismatch = t.test(op::I_NOT_EQUAL, actual, expected);
                 reject(t, fault, mismatch, DOMAIN);
             }
-            self.table.dispatch(t, pair, |t, float, var| {
+            self.table.dispatch(t, pair, 1, |t, float, var| {
                 let (_, ty) = form.types(t, float);
                 let resource = t.m.emit(op::LOAD, ty, &[var]);
                 let rgba = t.m.t_vec(float, 4);
@@ -262,5 +265,5 @@ fn mip_domain(t: &mut Tx, fault: u32, mut words: [u32; 12]) {
     reject(t, fault, empty, DOMAIN);
     words[3] = t.opk(op::BITWISE_AND, words[3], !0xf0000);
     words[5] = t.cu(0);
-    domain(t, fault, words, false);
+    super::views::domain(t, fault, words, false, 1);
 }

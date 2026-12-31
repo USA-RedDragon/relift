@@ -5,7 +5,6 @@
 
 use super::super::super::{
     DECO_ARRAY_STRIDE, DECO_BINDING, DECO_BLOCK, DECO_DESCRIPTOR_SET, DECO_OFFSET, STORAGE_BUFFER,
-    fast_sample,
     fast_scalar::{guard, reject},
     inst,
 };
@@ -17,6 +16,7 @@ use std::ops::Range;
 pub(super) mod grad;
 #[cfg(test)]
 mod tests;
+mod views;
 
 const IMAGE: u32 = 1 << 10;
 const SAMPLER: u32 = 1 << 11;
@@ -36,13 +36,16 @@ pub(super) fn operands(i: &Inst, gradient: bool) -> Res<(Vec<u32>, Vec<u32>, Ran
     if i.isa != Isa::Ps5 || !matches!(i.encoding().name, "ENC_MIMG" | "MIMG_NSA1") {
         return Err(stop("PIX1 image encoding"));
     }
+    if gradient && class(i) != 1 {
+        return Err(stop("PIX1 derivative view class"));
+    }
     let sample = match (i.name(), i.op().opcode) {
         ("IMAGE_SAMPLE", 32) if gradient => true,
         ("IMAGE_LOAD", 0) => false,
         ("IMAGE_SAMPLE_L", 36) | ("IMAGE_SAMPLE_LZ", 39) => true,
         _ => return Err(stop("PIX1 image opcode or derivative proof")),
     };
-    if w >> 3 & 7 != 1 {
+    if !matches!(class(i), 0..=3 | 5) {
         return Err(stop("PIX1 image view"));
     }
     let opcode = 0xf000_0000 | (u32::from(i.op().opcode) << 18);
@@ -63,7 +66,7 @@ pub(super) fn operands(i: &Inst, gradient: bool) -> Res<(Vec<u32>, Vec<u32>, Ran
         }
         reads.extend(sampler..sampler + 4);
     }
-    Ok((reads, image_forms::decode(i)?.regs, dst..end))
+    Ok((reads, image_forms::decode_pixel_view(i)?.regs, dst..end))
 }
 
 fn storage(t: &mut Tx, binding: u32) -> u32 {
@@ -79,16 +82,39 @@ fn storage(t: &mut Tx, binding: u32) -> u32 {
     var
 }
 
+fn class(i: &Inst) -> u32 {
+    i.raw[0] >> 3 & 7
+}
+
+pub(super) fn slot_views(sites: &[Inst], capacity: u32) -> Res<Vec<u32>> {
+    let mut classes = Vec::new();
+    for i in sites {
+        let dim = class(i);
+        if !classes.contains(&dim) {
+            classes.push(dim);
+        }
+    }
+    if classes.len() > capacity as usize || classes.is_empty() != (capacity == 0) || capacity > 16 {
+        return Err(stop("PIX1 view capacity"));
+    }
+    Ok(classes
+        .into_iter()
+        .cycle()
+        .take(capacity as usize)
+        .collect())
+}
+
 pub(in crate::lower::tx::structured) struct Table<'a> {
     fault: u32,
     directory: u32,
     bindings: Vec<u32>,
+    slot_views: Vec<u32>,
     sites: &'a [Inst],
 }
 
 impl<'a> Table<'a> {
     /// Sites in final reachable MIMG order. Only dynamic use and word pairs
-    /// consume rows. All admitted uses have the same SPIR-V resource type.
+    /// consume rows. Every binding has exactly one static view class.
     pub(in crate::lower::tx::structured) fn init(
         t: &mut Tx,
         fault: u32,
@@ -119,10 +145,13 @@ impl<'a> Table<'a> {
             operands(i, gradient && k == 0)?;
         }
         let float = t.m.t_f32();
-        let (_, sampled) = image_forms::decode(&sites[0])?.types(t, float);
-        let bindings = (0..capacity)
-            .map(|_| image_forms::bind(t, sampled))
-            .collect();
+        let slot_views = slot_views(sites, capacity)?;
+        let mut bindings = Vec::new();
+        for &dim in &slot_views {
+            let i = sites.iter().find(|i| class(i) == dim).unwrap();
+            let (_, sampled) = image_forms::decode_pixel_view(i)?.types(t, float);
+            bindings.push(image_forms::bind(t, sampled));
+        }
         let directory = storage(t, 7);
         t.m.deco(directory, 24, &[]);
         let words = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[directory, 0]);
@@ -132,6 +161,7 @@ impl<'a> Table<'a> {
             fault,
             directory,
             bindings,
+            slot_views,
             sites,
         };
         guard(t, fault, |t| {
@@ -140,6 +170,13 @@ impl<'a> Table<'a> {
                 let mut union = id;
                 for word in rest {
                     union = t.op(op::BITWISE_OR, union, word);
+                }
+                let dim = table.slot_views[slot as usize];
+                for (index, i) in sites.iter().enumerate() {
+                    if class(i) != dim {
+                        let crossed = t.testk(op::I_EQUAL, id, index as u32 + 1);
+                        reject(t, fault, crossed, DIRECTORY);
+                    }
                 }
                 let inactive = t.testk(op::I_EQUAL, valid, 0);
                 let dirty = t.nz(union);
@@ -223,7 +260,7 @@ impl<'a> Table<'a> {
             return Err(stop("PIX1 sampler binding"));
         }
         let (regs, coords, _) = access(i)?;
-        let form = image_forms::decode(i)?;
+        let form = image_forms::decode_pixel_view(i)?;
         guard(t, self.fault, |t| {
             let mut words = [t.cu(0); 12];
             for (word, r) in words.iter_mut().zip(regs) {
@@ -231,16 +268,20 @@ impl<'a> Table<'a> {
             }
             let fetch = image_forms::samplerless(i.name());
             let pair = self.lookup(t, use_id, words, fetch);
-            domain(t, self.fault, words, fetch);
+            views::domain(t, self.fault, words, fetch, class(i));
             if !fetch {
-                for reg in coords {
+                for &reg in &coords {
                     let bits = t.vreg(reg, lane);
                     let exp = t.opk(op::BITWISE_AND, bits, 0x7f80_0000);
                     let bad = t.testk(op::I_EQUAL, exp, 0x7f80_0000);
                     reject(t, self.fault, bad, DOMAIN);
                 }
             }
-            self.dispatch(t, pair, |t, float, _| {
+            if class(i) == 3 {
+                let face = t.vreg(coords[2], lane);
+                views::face(t, self.fault, face, words[4]);
+            }
+            self.dispatch(t, pair, class(i), |t, float, _| {
                 image_forms::emit_lane(t, i, None, &form, float, lane)
             })
         })
@@ -250,6 +291,7 @@ impl<'a> Table<'a> {
         &self,
         t: &mut Tx,
         pair: u32,
+        view: u32,
         mut sample: impl FnMut(&mut Tx, u32, u32) -> Res<()>,
     ) -> Res<()> {
         guard(t, self.fault, |t| {
@@ -257,15 +299,16 @@ impl<'a> Table<'a> {
             let done = t.m.id();
             let mut switch = vec![pair, done];
             let labels: Vec<_> = (0..self.bindings.len())
+                .filter(|&k| self.slot_views[k] == view)
                 .map(|k| {
                     let label = t.m.id();
                     switch.extend([1 << k, label]);
-                    label
+                    (label, self.bindings[k])
                 })
                 .collect();
             t.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
             t.m.emit_void(op::SWITCH, &switch);
-            for (label, &var) in labels.into_iter().zip(&self.bindings) {
+            for (label, var) in labels {
                 t.m.emit_void(op::LABEL, &[label]);
                 t.sampler_var = Some(var);
                 let result = sample(t, float, var);
@@ -276,31 +319,5 @@ impl<'a> Table<'a> {
             t.m.emit_void(op::LABEL, &[done]);
             Ok(())
         })
-    }
-}
-
-/// Strict subset of draw.c descriptor_mimg and sampled_image: linear 2D
-/// identity RGBA8, default pitch, one level, no compression or metadata.
-fn domain(t: &mut Tx, fault: u32, words: [u32; 12], fetch: bool) {
-    for (index, mask, expected) in [
-        (1, 0x3fff_ff00, 56 << 20),
-        (2, 0xf000_3000, 0x8000_0000),
-        (3, u32::MAX, 0x9000_0fac),
-        (4, u32::MAX, 0),
-        (5, u32::MAX, 0),
-        (6, u32::MAX, 0),
-        (7, u32::MAX, 0),
-    ] {
-        let value = t.opk(op::BITWISE_AND, words[index], mask);
-        let bad = t.testk(op::I_NOT_EQUAL, value, expected);
-        reject(t, fault, bad, DOMAIN);
-    }
-    if !fetch {
-        let [.., control, lod, filter, border] = words;
-        let valid = fast_sample::valid(t, [control, lod, filter, border]);
-        let invalid = t.not_b(valid);
-        let high = t.testk(op::U_GREATER_THAN, lod, (15 * 256) << 12);
-        let bad = t.or_b(invalid, high);
-        reject(t, fault, bad, DOMAIN);
     }
 }

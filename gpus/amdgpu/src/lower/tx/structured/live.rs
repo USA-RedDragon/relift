@@ -36,13 +36,14 @@ pub struct PixelSite {
     pub node: u32,
 }
 
-/// One-based use within the explicit, float-returning 2D class.
+/// One-based use within the explicit, float-returning image table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PixelImageUse {
     pub id: u32,
     pub site: u32,
     pub opcode: u32,
     pub dmask: u32,
+    pub dim: u32,
     pub image_sgpr: u32,
     pub sampler_sgpr: Option<u32>,
 }
@@ -61,6 +62,8 @@ pub struct PixelAot {
     pub barycentric: bool,
     pub sites: Vec<PixelSite>,
     pub uses: Vec<PixelImageUse>,
+    /// Required guest DIM per binding. Refuse unsupported views before packing.
+    pub slot_views: Vec<u32>,
     pub limits: PixelLimits,
     pub color_format: u32,
     pub depth_format: u32,
@@ -74,6 +77,27 @@ pub struct PixelAot {
     pub flat: u32,
     /// Two bits per attribute for linked low and high half words.
     pub packed: u32,
+}
+
+impl PixelAot {
+    /// Check the owner's implemented view classes before preparing any rows.
+    /// This does not grant access to an image or prove a sampler policy.
+    pub fn require_views(&self, supported: &[u32]) -> Res<()> {
+        if self.slot_views.len() != self.limits.slots as usize {
+            return Err(stop("PIX1 view capacity"));
+        }
+        for &dim in &self.slot_views {
+            if !matches!(dim, 0..=3 | 5) || !supported.contains(&dim) {
+                return Err(stop(&format!("PIX1 unsupported view DIM {dim}")));
+            }
+        }
+        for usage in &self.uses {
+            if !self.slot_views.contains(&usage.dim) {
+                return Err(stop("PIX1 missing view class"));
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct Memory {
@@ -121,6 +145,7 @@ impl Memory {
                     site: sites.len() as u32 + 1,
                     opcode,
                     dmask: i.raw[0] >> 8 & 15,
+                    dim: i.raw[0] >> 3 & 7,
                     image_sgpr: (desc >> 16 & 31) * 4,
                     sampler_sgpr: (opcode != 0).then_some((desc >> 21 & 31) * 4),
                 });
@@ -452,6 +477,7 @@ pub fn lower_pixel_aot(
         barycentric,
         sites: memory.sites,
         uses: memory.uses,
+        slot_views: images::slot_views(&memory.images, limits.slots)?,
         limits,
         color_format: options.color_format,
         depth_format,

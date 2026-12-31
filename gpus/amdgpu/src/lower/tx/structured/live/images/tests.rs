@@ -32,8 +32,10 @@ fn descriptor_inputs_and_refusals() {
     resource.raw[1] |= 31 << 16;
     for (i, why) in [
         (site(32, 1), "derivative"),
-        (site(39, 2), "view"),
-        (site(39, 5), "view"),
+        (site(39, 4), "view"),
+        (site(39, 6), "view"),
+        (site(39, 7), "view"),
+        (site(0, 3), "cube"),
         (alias, "overlap"),
         (short, "span"),
         (packed, "controls"),
@@ -46,6 +48,10 @@ fn descriptor_inputs_and_refusals() {
 }
 
 fn fixture(code: u32, capacity: u32, use_id: u32) -> super::Res<Vec<u32>> {
+    fixture_sites([site(code, 1); 2], capacity, use_id)
+}
+
+fn fixture_sites(sites: [Inst; 2], capacity: u32, use_id: u32) -> super::Res<Vec<u32>> {
     let mut o = Options::graphics(Stage::Pixel, 32, 0);
     o.float_mode = 0xc0;
     o.ieee = false;
@@ -61,8 +67,6 @@ fn fixture(code: u32, capacity: u32, use_id: u32) -> super::Res<Vec<u32>> {
     let splice = t.m.body.len();
     let fault = t.var(0);
     let lane = t.cu(0);
-    let image = site(code, 1);
-    let sites = [image, image];
     let table = Table::init(&mut t, fault, capacity, &sites)?;
     let float = t.m.t_f32();
     let vec4 = t.m.t_vec(float, 4);
@@ -81,6 +85,8 @@ fn fixture(code: u32, capacity: u32, use_id: u32) -> super::Res<Vec<u32>> {
         let value = t.load_word(24 + reg);
         t.set_vreg(reg, lane, value);
     }
+    let level = t.load_word(29);
+    t.set_vreg(3, lane, level);
     let sentinel = t.cu(0.5f32.to_bits());
     for reg in 4..8 {
         t.set_vreg(reg, lane, sentinel);
@@ -152,5 +158,42 @@ fn bounded_switch() {
             )
             .unwrap();
         }
+    }
+}
+#[test]
+fn typed_views() {
+    let mixed = [site(39, 5), site(39, 2)];
+    access(&mixed[0]).expect("PIX1 array view required");
+    let error = fixture_sites(mixed, 1, 1).unwrap_err();
+    assert!(format!("{error:?}").contains("PIX1 view capacity"));
+    assert_eq!(super::slot_views(&mixed, 5).unwrap(), [5, 2, 5, 2, 5]);
+    for (name, code, dim, count) in [
+        ("array", 39, 5, 3),
+        ("array_l", 36, 5, 4),
+        ("array_load", 0, 5, 3),
+        ("line", 39, 0, 1),
+        ("line_l", 36, 0, 2),
+        ("line_load", 0, 0, 1),
+        ("volume", 39, 2, 3),
+        ("volume_l", 36, 2, 4),
+        ("volume_load", 0, 2, 3),
+        ("cube", 39, 3, 3),
+        ("cube_l", 36, 3, 4),
+    ] {
+        let i = site(code, dim);
+        assert_eq!(access(&i).unwrap().1, (0..count).collect::<Vec<_>>());
+        save(name, fixture_sites([i; 2], 2, 1).unwrap());
+    }
+    save("mixed", fixture_sites(mixed, 4, 2).unwrap());
+}
+
+fn save(name: &str, module: Vec<u32>) {
+    if let Some(dir) = std::env::var_os("PIXVIEWS_DIR") {
+        let bytes: Vec<_> = module.into_iter().flat_map(u32::to_le_bytes).collect();
+        relift_cache::write_if_changed(
+            &std::path::PathBuf::from(dir).join(format!("{name}.spv")),
+            &bytes,
+        )
+        .unwrap();
     }
 }
