@@ -24,7 +24,7 @@ static bool gm_set(rl_orbis_pm4 *p, uint32_t reg, uint32_t value)
     return rl_orbis_pm4_set(p, space, reg, &value, 1);
 }
 
-TEST(orbis_fast_geometry_correspondence)
+static void gm_correspondence(bool invalidate)
 {
     g_c = boot(NULL);
     CHECK(g_c != NULL);
@@ -88,6 +88,21 @@ TEST(orbis_fast_geometry_correspondence)
     input.wave[1] = &waves[1];
     CHECK(!rl_fast_geometry_match(p, &k, &d, &input, &out));
     CHECK(out.variant == &gm_build.candidate.variants[1] && out.wave[1] == &waves[1]);
+    if (invalidate) {
+        unsigned char accepted[sizeof out];
+        memcpy(accepted, &out, sizeof out);
+        CHECK(rl_orbis_queue_label(SHADER, NULL, bound, sizeof bound[0]));
+        uint32_t observed = 0;
+        CHECK(rl_orbis_read(SHADER, &observed, sizeof observed));
+        CHECK_EQ(observed, bound[0]);
+        const char *stop = rl_fast_geometry_match(p, &k, &d, &input, &out);
+        bool invalidation_refused = stop && !strcmp(stop, "FAST overwritten creation");
+        CHECK(invalidation_refused);
+        CHECK(!memcmp(accepted, &out, sizeof out));
+        rl_fast_writer_reset();
+        rl_orbis_pm4_free(p);
+        return;
+    }
     receipt.generation++;
     const char *why = rl_fast_geometry_match(p, &k, &d, &input, &out);
     bool stale_refused = why && !strcmp(why, "FAST stale geometry generation");
@@ -354,4 +369,14 @@ TEST(orbis_fast_geometry_correspondence)
 #undef GM_REFUSE
     rl_fast_writer_reset();
     rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_fast_geometry_correspondence)
+{
+    gm_correspondence(false);
+}
+
+TEST(orbis_fast_geometry_notice)
+{
+    gm_correspondence(true);
 }
