@@ -11,6 +11,8 @@ pub(super) mod checkeddesc;
 pub(super) mod coverage;
 pub(super) mod export;
 mod late;
+#[cfg(test)]
+mod maskwrites;
 pub(super) mod roots;
 pub use roots::CheckedRead;
 pub(super) mod scalar;

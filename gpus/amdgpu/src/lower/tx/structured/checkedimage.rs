@@ -290,6 +290,7 @@ pub(super) fn prove(
     }
     if rich {
         readcheck::roots::prove(graph, options, &mut proof)?;
+        readcheck::coverage::check_masks(graph, options.wave64)?;
     }
     Ok(proof)
 }

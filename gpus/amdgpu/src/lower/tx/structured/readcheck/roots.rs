@@ -125,13 +125,10 @@ pub(in super::super) fn prove(graph: &Graph, options: &Options, proof: &mut Proo
         let mask = if i.encoding().name == "ENC_SMEM" {
             let (dst, width) = Tx::pixel_snapshot_span(i)?;
             ((1u128 << width) - 1) << dst
+        } else if coverage::effect(i).is_some() || i.name() == facts::firstlane::NAME {
+            coverage::mask_writes(i).0
         } else if image_forms::sampled(i.name()) || dpp::present(i) {
             0
-        } else if let Some(effect) = coverage::effect(i) {
-            coverage::writes(i, effect, options.wave64)?
-        } else if i.name() == facts::firstlane::NAME {
-            facts::branch::writes(graph, n, options.wave64)?
-                .ok_or_else(|| stop("checked lane writer"))?
         } else {
             scalar::decode(i).map_or_else(|| scalar_writes(i, wave), |alu| alu.writes)
         };

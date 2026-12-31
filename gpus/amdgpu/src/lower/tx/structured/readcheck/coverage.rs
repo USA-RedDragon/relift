@@ -50,6 +50,32 @@ pub(in super::super) fn effect(i: &Inst) -> Option<Effect> {
     }
 }
 
+pub(super) fn mask_writes(i: &Inst) -> (u128, bool) {
+    let (dst, pair, scc) = match i.name() {
+        "S_WQM_B32" => (i.field("SDST"), false, true),
+        "S_WQM_B64" => (i.field("SDST"), true, true),
+        "S_MOV_B32" => (i.field("SDST"), false, false),
+        "S_MOV_B64" => (i.field("SDST"), true, false),
+        super::super::facts::firstlane::NAME => (i.field("VDST"), false, false),
+        _ => return (u128::MAX, true),
+    };
+    match dst {
+        Some(125) => (0, scc),
+        Some(d @ (0..=107 | 124 | 126..=127)) if !pair => (1 << d, scc),
+        Some(d @ (0..=106 | 126)) if d.is_multiple_of(2) => (3 << d, scc),
+        _ => (u128::MAX, true),
+    }
+}
+
+pub(in super::super) fn check_masks(graph: &super::Graph, wide: bool) -> Res<()> {
+    for node in &graph.nodes {
+        if let Some(op) = effect(&node.inst) {
+            writes(&node.inst, op, wide)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn writes(i: &Inst, op: Effect, wide: bool) -> Res<u128> {
     let width = MaskWidth::from_wide(wide);
     if matches!(op, Effect::Whole) {
