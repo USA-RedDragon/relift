@@ -100,10 +100,9 @@ impl Image {
     }
 }
 
-/// The address map the lifter classifies accesses with: work RAM and VRAM
-/// are memory; reads of the ROM are memory (the runtime keeps the bank
-/// shown in its copy); the registers, the open bus at `0x6000-0x7FFF` and
-/// writes to the ROM reach the machine.
+/// Work RAM and reads of VRAM and ROM are memory. VRAM writes go through
+/// the machine to advance the LCD scan before the byte changes, as do
+/// ROM writes, register accesses and the open bus at `0x6000-0x7FFF`.
 #[must_use]
 pub fn io_map() -> IoMap {
     let r = |first: u64, last: u64, read: AddrClass, write: AddrClass| IoRange {
@@ -117,7 +116,7 @@ pub fn io_map() -> IoMap {
         ranges: vec![
             r(0x0000, 0x1FFF, m, m),
             r(0x2000, 0x3FFF, d, d),
-            r(0x4000, 0x5FFF, m, m),
+            r(0x4000, 0x5FFF, m, d),
             r(0x6000, 0x7FFF, d, d),
             r(0x8000, 0xFFFF, m, d),
         ],
