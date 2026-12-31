@@ -3236,7 +3236,8 @@ TEST(framegen_translucent_shadow_preserves_interpolated_background)
 
 TEST(framegen_r158_composes_the_nearer_hud)
 {
-    CHECK(start());
+    if (!T_NEED_VK(rl_vkdev_probe()) || !T_CHECK_SETUP(start()))
+        return;
     int hud, bg;
     fg_fresh("2x");
     CHECK(fg_hud_pass(&hud, &bg, true, true, true, NULL, true, HUD_NEARER));
@@ -3246,7 +3247,8 @@ TEST(framegen_r158_composes_the_nearer_hud)
 
 TEST(framegen_r158_refuses_a_pair_with_an_unavailable_hud)
 {
-    CHECK(start());
+    if (!T_NEED_VK(rl_vkdev_probe()) || !T_CHECK_SETUP(start()))
+        return;
     int hud, bg;
     fg_fresh("2x");
     CHECK(!fg_hud_pass(&hud, &bg, true, true, true, NULL, true, HUD_UNAVAILABLE));

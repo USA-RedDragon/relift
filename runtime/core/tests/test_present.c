@@ -1852,6 +1852,8 @@ TEST(presenter_recycles_slots_between_display_samples)
 
 static int fg_off_retention_body(void *arg)
 {
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return 0;
     int *failures = arg;
     enum { W = 64, H = 32, FRAMES = 24 };
     const rl_window_backend *b = rl_window_backend_current();
@@ -2249,6 +2251,8 @@ static int fsr3_pairs_body(void *arg)
 #ifndef __ANDROID__
 static int real_skipped_frame_body(void *arg)
 {
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return 0;
     int *failures = arg;
     enum { W = 64, H = 32 };
     const rl_window_backend *b = rl_window_backend_current();
