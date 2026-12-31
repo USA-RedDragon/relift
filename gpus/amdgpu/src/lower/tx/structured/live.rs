@@ -13,6 +13,7 @@ mod images;
 mod loops;
 mod mrt;
 mod reads;
+mod slots;
 mod start;
 use crate::lower::{Register, RegisterAccess};
 use exits::Exits;
@@ -65,6 +66,9 @@ pub struct PixelAot {
     /// Required guest DIM plus comparison bit 8 per binding. Refuse unsupported views before packing.
     pub slot_views: Vec<u32>,
     pub limits: PixelLimits,
+    /// Zero-based binding ordinal per original use for the exact profile.
+    /// Empty for the dynamic profile or a shader without image operations.
+    pub exact_slots: Vec<u32>,
     pub color_format: u32,
     pub depth_format: u32,
     /// Require the full immutable graphics ABI 3 bank at set 1, binding 2.
@@ -107,10 +111,11 @@ pub(super) struct Memory {
     uses: Vec<PixelImageUse>,
     ids: Vec<Option<u32>>,
     images: Vec<Inst>,
+    layout: slots::Layout,
 }
 
 impl Memory {
-    fn collect(graph: &Graph, wide: bool, limits: PixelLimits) -> Res<Self> {
+    fn collect(graph: &Graph, wide: bool, limits: PixelLimits, exact: bool) -> Res<Self> {
         let mut rows = vec![None; graph.nodes.len()];
         let mut sites = Vec::new();
         let mut uses = Vec::new();
@@ -174,7 +179,7 @@ impl Memory {
         if (sites.len() == uses.len()) != (limits.ranges == 0) {
             return Err(stop("PIX1 range capacity"));
         }
-        if images.is_empty() != (limits.slots == 0) {
+        if !exact && images.is_empty() != (limits.slots == 0) {
             return Err(stop("PIX1 image capacity"));
         }
         Ok(Self {
@@ -183,6 +188,7 @@ impl Memory {
             uses,
             ids,
             images,
+            layout: slots::Layout::default(),
         })
     }
 }
@@ -251,7 +257,11 @@ impl<'a> Invocation<'a> {
             this.check(t);
         }
         if limits.slots != 0 {
-            this.table = Some(images::Table::init(t, fault, limits.slots, &memory.images)?);
+            this.table = Some(if memory.layout.slots.is_empty() {
+                images::Table::init(t, fault, limits.slots, &memory.images)?
+            } else {
+                images::Table::direct(t, fault, &memory.images, &memory.layout)?
+            });
             this.check(t);
         }
         Ok(this)
@@ -369,6 +379,26 @@ pub fn lower_pixel_aot(
     declared: u32,
     limits: PixelLimits,
 ) -> Res<PixelAot> {
+    lower(words, options, declared, limits, false)
+}
+
+impl PixelLimits {
+    /// Same contract as lower_pixel_aot, but require a single authorized
+    /// pair for each use across the entire draw. Key this distinct profile,
+    /// exact_slots and the returned limits, not the requested slot ceiling.
+    /// Bind every slot in first-use order, including on paths not taken.
+    pub fn lower_exact(self, words: &[u32], options: &Options, declared: u32) -> Res<PixelAot> {
+        lower(words, options, declared, self, true)
+    }
+}
+
+fn lower(
+    words: &[u32],
+    options: &Options,
+    declared: u32,
+    mut limits: PixelLimits,
+    exact: bool,
+) -> Res<PixelAot> {
     if options.stage != Stage::Pixel
         || options.known_answer
         || options.workgroup.is_some()
@@ -387,7 +417,8 @@ pub fn lower_pixel_aot(
     {
         return Err(stop("PIX1 numeric mode"));
     }
-    if !(1..=65536).contains(&limits.fuel) || limits.ranges > 64 || limits.slots > 16 {
+    let ceiling = if exact { slots::MAX } else { 16 };
+    if !(1..=65536).contains(&limits.fuel) || limits.ranges > 64 || limits.slots > ceiling {
         return Err(stop("PIX1 limits"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("PIX1 decode or control"))?;
@@ -422,7 +453,15 @@ pub fn lower_pixel_aot(
     let (shader_mask, depth_format) = mrt::requirements(&graph, &exits, options.color_format)?;
     let mut launch_options = options.clone();
     launch_options.combined_sampler = false;
-    let memory = Memory::collect(&graph, options.wave64, limits)?;
+    let mut memory = Memory::collect(&graph, options.wave64, limits, exact)?;
+    if exact {
+        memory.layout = slots::plan(&graph, wave);
+        let need = memory.layout.canonical.len() as u32;
+        if need > limits.slots || memory.layout.slots.len() != memory.images.len() {
+            return Err(stop("PIX1 exact slot capacity"));
+        }
+        limits.slots = need;
+    }
     facts::prove_live(&graph, &plan, &launch_options, &exits, &memory)?;
     let mut t = Tx::buffers(&launch_options, 1, true);
     t.projected_masks = true;
@@ -471,6 +510,11 @@ pub fn lower_pixel_aot(
     if t.quad || t.sample_rate || t.barycentric != barycentric {
         return Err(stop("PIX1 undeclared resource"));
     }
+    let slot_views = schedule
+        .live
+        .and_then(|invocation| invocation.table)
+        .map(|table| table.slot_views)
+        .unwrap_or_default();
     Ok(PixelAot {
         fragment: t.finish(main, splice, false),
         user_mask: u32::MAX >> (32 - options.user_sgprs),
@@ -479,7 +523,8 @@ pub fn lower_pixel_aot(
         barycentric,
         sites: memory.sites,
         uses: memory.uses,
-        slot_views: images::slot_views(&memory.images, limits.slots)?,
+        slot_views,
+        exact_slots: memory.layout.slots,
         limits,
         color_format: options.color_format,
         depth_format,

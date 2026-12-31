@@ -183,7 +183,7 @@ impl<'a> Slopes<'a> {
         fault: u32,
         capacity: u32,
     ) -> Res<Resources<'a>> {
-        let table = Table::build(t, fault, capacity, self.sites, true)?;
+        let table = Table::build(t, fault, capacity, self.sites, true, None)?;
         Ok(Resources {
             table,
             slopes: self,
@@ -218,20 +218,21 @@ impl Resources<'_> {
                 let mismatch = t.test(op::I_NOT_EQUAL, actual, expected);
                 reject(t, fault, mismatch, DOMAIN);
             }
-            self.table.dispatch(t, pair, 1, |t, float, var| {
-                let (_, ty) = form.types(t, float);
-                let resource = t.m.emit(op::LOAD, ty, &[var]);
-                let rgba = t.m.t_vec(float, 4);
-                let Slopes { uv, dx, dy, .. } = self.slopes;
-                const GRAD: u32 = 4;
-                let color = t.m.emit(
-                    op::IMAGE_SAMPLE_EXPLICIT_LOD,
-                    rgba,
-                    &[resource, uv, GRAD, dx, dy],
-                );
-                t.write_sample(i, dst.start, lane, float, color);
-                Ok(())
-            })
+            self.table
+                .dispatch(t, super::Binding::Switch(pair), 1, |t, float, var| {
+                    let (_, ty) = form.types(t, float);
+                    let resource = t.m.emit(op::LOAD, ty, &[var]);
+                    let rgba = t.m.t_vec(float, 4);
+                    let Slopes { uv, dx, dy, .. } = self.slopes;
+                    const GRAD: u32 = 4;
+                    let color = t.m.emit(
+                        op::IMAGE_SAMPLE_EXPLICIT_LOD,
+                        rgba,
+                        &[resource, uv, GRAD, dx, dy],
+                    );
+                    t.write_sample(i, dst.start, lane, float, color);
+                    Ok(())
+                })
         })
     }
 }

@@ -104,12 +104,18 @@ pub(super) fn slot_views(sites: &[Inst], capacity: u32) -> Res<Vec<u32>> {
         .collect())
 }
 
+enum Binding {
+    Direct(u32),
+    Switch(u32),
+}
+
 pub(in crate::lower::tx::structured) struct Table<'a> {
     fault: u32,
     directory: u32,
     bindings: Vec<u32>,
-    slot_views: Vec<u32>,
+    pub(super) slot_views: Vec<u32>,
     sites: &'a [Inst],
+    layout: Option<&'a super::slots::Layout>,
 }
 
 impl<'a> Table<'a> {
@@ -121,7 +127,23 @@ impl<'a> Table<'a> {
         capacity: u32,
         sites: &'a [Inst],
     ) -> Res<Self> {
-        Self::build(t, fault, capacity, sites, false)
+        Self::build(t, fault, capacity, sites, false, None)
+    }
+
+    pub(super) fn direct(
+        t: &mut Tx,
+        fault: u32,
+        sites: &'a [Inst],
+        layout: &'a super::slots::Layout,
+    ) -> Res<Self> {
+        Self::build(
+            t,
+            fault,
+            layout.canonical.len() as u32,
+            sites,
+            false,
+            Some(layout),
+        )
     }
 
     fn build(
@@ -130,8 +152,14 @@ impl<'a> Table<'a> {
         capacity: u32,
         sites: &'a [Inst],
         gradient: bool,
+        layout: Option<&'a super::slots::Layout>,
     ) -> Res<Self> {
-        if sites.is_empty() || sites.len() > u32::MAX as usize || !(1..=16).contains(&capacity) {
+        let max = if layout.is_some() {
+            super::slots::MAX
+        } else {
+            16
+        };
+        if sites.is_empty() || sites.len() > u32::MAX as usize || !(1..=max).contains(&capacity) {
             return Err(stop("PIX1 image capacity"));
         }
         if t.plane_image != 0
@@ -145,7 +173,15 @@ impl<'a> Table<'a> {
             operands(i, gradient && k == 0)?;
         }
         let float = t.m.t_f32();
-        let slot_views = slot_views(sites, capacity)?;
+        let slot_views = if let Some(layout) = layout {
+            layout
+                .canonical
+                .iter()
+                .map(|&id| class(&sites[id as usize - 1]))
+                .collect()
+        } else {
+            slot_views(sites, capacity)?
+        };
         let mut bindings = Vec::new();
         for &dim in &slot_views {
             let i = sites.iter().find(|i| class(i) == dim).unwrap();
@@ -163,9 +199,21 @@ impl<'a> Table<'a> {
             bindings,
             slot_views,
             sites,
+            layout,
         };
         guard(t, fault, |t| {
             for slot in 0..capacity {
+                if let Some(layout) = layout {
+                    for (index, expected) in
+                        [layout.canonical[slot as usize], 1].into_iter().enumerate()
+                    {
+                        let at = t.cu(slot * WIDTH + index as u32);
+                        let actual = t.ps5_table_word(directory, at);
+                        let bad = t.testk(op::I_NOT_EQUAL, actual, expected);
+                        reject(t, fault, bad, DIRECTORY);
+                    }
+                    continue;
+                }
                 let [id, valid, rest @ ..] = table.row(t, slot);
                 let mut union = id;
                 for word in rest {
@@ -267,7 +315,18 @@ impl<'a> Table<'a> {
                 *word = t.sreg(r);
             }
             let fetch = image_forms::samplerless(i.name());
-            let pair = self.lookup(t, use_id, words, fetch);
+            let direct = self.layout.map(|layout| layout.slots[use_id as usize - 1]);
+            let pair = if let Some(slot) = direct {
+                let [_, _, key @ ..] = self.row(t, slot);
+                for (index, (word, expected)) in words.into_iter().zip(key).enumerate() {
+                    let mismatch = t.test(op::I_NOT_EQUAL, word, expected);
+                    let reason = if index < 8 { IMAGE } else { SAMPLER };
+                    reject(t, self.fault, mismatch, reason);
+                }
+                Binding::Direct(self.bindings[slot as usize])
+            } else {
+                Binding::Switch(self.lookup(t, use_id, words, fetch))
+            };
             views::domain(t, self.fault, words, fetch, class(i));
             let level = matches!(i.name(), "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO");
             if level {
@@ -301,12 +360,21 @@ impl<'a> Table<'a> {
     fn dispatch(
         &self,
         t: &mut Tx,
-        pair: u32,
+        pair: Binding,
         view: u32,
         mut sample: impl FnMut(&mut Tx, u32, u32) -> Res<()>,
     ) -> Res<()> {
         guard(t, self.fault, |t| {
             let float = t.m.t_f32();
+            let pair = match pair {
+                Binding::Direct(var) => {
+                    t.sampler_var = Some(var);
+                    let result = sample(t, float, var);
+                    t.sampler_var = None;
+                    return result;
+                }
+                Binding::Switch(mask) => mask,
+            };
             let done = t.m.id();
             let mut switch = vec![pair, done];
             let labels: Vec<_> = (0..self.bindings.len())

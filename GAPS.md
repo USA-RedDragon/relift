@@ -2956,6 +2956,7 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 - The separate PIX1 center-UV experiment is not draw admission. It captures only a straight, whole-quad, linked FP32 P1/P2 slice before helper exit for a first plain 2D sample. Require the full raster, finite helper, resource and issue proofs. Generic Vulkan Grad does not establish PS5 mip selection. Later implicit samples, prior vector reads, changed I/J, bias and clamp remain stops.
 - Only proved local P behavior with one terminal MRT0 is in scope. Missing helper or wave proofs, implicit derivatives, unsupported memory forms, effects after export, uncertain wait completion, and unsupported control remain stops. Loop fuel exhaustion and missing grants or descriptor pairs invalidate the whole private result, not only the reporting pixel.
 - PIX1 2D comparison uses a separately typed single-level D32 view and exact comparison sampler. Unsupported hosts must reject before packing. Only level-zero gathers, identity RGBA8 size queries and fetches with checked integer zero mip are proved here; array comparison, automatic LOD queries, offsets and nonzero integer levels require separate proofs.
+- `PixelLimits::lower_exact` assigns up to 128 first-use slots; each use must have a single independently authorized pair across the whole draw. A changing loop source, alternative pair or unproved alias is not a host grant. The dynamic switch remains limited to 16.
 
 ### PS5 structured pixel sample inputs
 
