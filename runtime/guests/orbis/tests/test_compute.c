@@ -805,8 +805,10 @@ static int reject_missing_x2_feature(const char *arg)
     };
     rl_vkdev_require("Orbis test disables 64-bit buffer atomics", RLVK_API_VERSION_1_2,
                      RLVK_QUEUE_COMPUTE_BIT, disable_buffer_int64_atomics, NULL);
-    if (!rl_orbis_compute_require() || rl_vkdev_probe() != 1)
+    if (!rl_orbis_compute_require())
         return 2;
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return t_result();
     rl_orbis_compute kernel = {
         .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv,
         .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16,
@@ -3185,6 +3187,10 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         CHECK_EQ(k.base, first);
         if (dynamic)
             CHECK_EQ(k.bytes, third + 16 - first);
+        if (!T_NEED_VK(rl_vkdev_probe())) {
+            rl_orbis_pm4_free(p);
+            return;
+        }
         uint64_t mapped;
         size_t mapped_bytes;
         CHECK(!rl_orbis_compute_view_lock(k.base, &mapped, &mapped_bytes));
@@ -3243,8 +3249,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     TEST(orbis_compute_indexed_##NAME)                                   \
     {                                                                    \
         CHECK(rl_orbis_compute_require());                               \
-        if (((MODE) != 0 && (MODE) != 7) || T_NEED_VK(rl_vkdev_probe())) \
-            compute_indexed(indexed_##KERNEL[0], MODE);                  \
+        compute_indexed(indexed_##KERNEL[0], MODE);                      \
     }
 
 COMPUTE_INDEXED_CASE(shared, shared, 0)

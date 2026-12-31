@@ -1195,6 +1195,8 @@ TEST(pm4_gfx10_rectangle_dcc_expanded)
 {
     rl_shadow_enable(false);
     rectangle_blend(true);
+    if (t_stopped())
+        return;
     CHECK(rl_shadow_get().reads[SH_METADATA]);
     CHECK(rl_shadow_get().writes[SH_METADATA]);
 }
@@ -1608,6 +1610,8 @@ TEST(pm4_gfx10_triangle_mips_smooth)
 {
     rl_shadow_enable(false);
     triangle_mip_pixels(false);
+    if (t_stopped())
+        return;
     CHECK(rl_shadow_get().reads[SH_TEXTURE]);
     CHECK(rl_shadow_get().writes[SH_TARGET]);
 }

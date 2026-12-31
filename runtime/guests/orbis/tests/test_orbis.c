@@ -5948,6 +5948,7 @@ TEST(orbis_ps5_call_capture_private_before_fence)
               fwrite(rows, sizeof rows, 1, f) == 1 && fwrite(hdr, sizeof hdr, 1, f) == 1 &&
               fwrite(digest, sizeof digest, 1, f) == 1 &&
               fwrite(rows, sizeof rows, 1, f) == 1 && fclose(f) == 0);
+        g_data[0x48] = mode == 0;
         size_t preceding = mode ? 0 : sizeof first;
         memcpy(g_data + (WORDS - DATA), first, preceding);
         memcpy(g_data + (WORDS - DATA) + preceding, cmds, sizeof cmds);
@@ -5966,6 +5967,10 @@ TEST(orbis_ps5_call_capture_private_before_fence)
         int rc = in_child(run_it, &args, out, sizeof out);
         unsetenv("RELIFT_ORBIS_CALLS");
         unsetenv("RELIFT_ORBIS_CALL_BYTES");
+        if (!mode && (rc == 35 || rc == 36)) {
+            (void)T_NEED_VK(rc == 35 ? 0 : -1);
+            continue;
+        }
         CHECK_EQ(rc, 70);
         CHECK(strstr(out, mode ? "calls fence unchanged" : "calls after ordinary dispatch"));
         const char *leak = call_capture_output_leak(out, dir.path);
