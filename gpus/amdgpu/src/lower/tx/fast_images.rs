@@ -41,7 +41,10 @@ pub(super) fn words(classes: u32, capacity: u32) -> Res<u32> {
     if classes == 0 {
         return Ok(0);
     }
-    if !(1..=MAX).contains(&capacity) || classes & !7 != 0 {
+    if classes & !3 != 0 {
+        return Err(stop("FAST image class"));
+    }
+    if !(1..=MAX).contains(&capacity) {
         return Err(stop("FAST image capacity"));
     }
     Ok(2 + WIDTH * capacity * classes.count_ones())
