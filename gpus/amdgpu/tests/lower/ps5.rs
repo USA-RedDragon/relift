@@ -518,6 +518,51 @@ fn ps5_wave64_scalar_compare_alias_uses_original_pair() {
 }
 
 #[test]
+fn ps5_sdwa_float_inline_uses_the_compare_width() {
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
+    let o = Options {
+        wave64: true,
+        float_mode: 0xc0,
+        ieee: false,
+        ..Options::compute_wave(2, [64, 1, 1], 0, 0)
+    };
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0x5757_5757; 128],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    for (op, inline, rhs, control, expected) in [
+        (237, 242, 0x4400_3c00, 0x8686_0000, 0),
+        (237, 242, 0x7c00_0000, 0x8686_0000, u32::MAX),
+        (237, 242, 0x3c00_7c00, 0x8586_0000, 0),
+        (237, 248, 0x3118_4000, 0x8586_0000, 0),
+        (13, 242, 0x3f80_0000, 0x8686_0000, 0),
+    ] {
+        let code = prog(&[
+            vop2(26, 1, int(2), 0),
+            [sop1(3, 5, LIT), vec![rhs]].concat(),
+            vec![vopc(op, 249, 5)[0], control | inline],
+            vop1(1, 2, VCC_LO),
+            vop1(1, 3, VCC_HI),
+            global(28, 0, 1, 2, 0, 0),
+            global(28, 0, 1, 3, 0, 256),
+            sopp(12, 0),
+        ]);
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+        assert_eq!(r.abi[ABI_FAULT as usize], 0);
+        assert_eq!(r.mem, [expected; 128], "SDWA inline width {op}/{inline}");
+    }
+    let code = prog(&[vec![vopc(237, 249, 5)[0], 0x8685_00f2]]);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    let err = Isa::Ps5.lower(&p, &o).unwrap_err();
+    assert!(err.to_string().contains("upper half of SDWA inline"));
+}
+
+#[test]
 fn ps5_wave64_sdwa_vcc_scalar_aliases_snapshot_both_sources() {
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Options};
     let o = Options {

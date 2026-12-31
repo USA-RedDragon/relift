@@ -2086,6 +2086,17 @@ impl Tx {
                 }
                 _ if wide => Src::Uniform(self.scode64(i, code, o.format == "NUM_I64")?),
                 _ if sdwa && controls & 128 == 0 => Src::Vgpr(code),
+                _ if sdwa
+                    && float_compare
+                    && o.format == "NUM_F16"
+                    && matches!(code, 240..=248)
+                    && !(f == "VSRC1" && name.contains("_CLASS_")) =>
+                {
+                    if controls & 7 == 5 {
+                        return unsupported(i, "upper half of SDWA inline");
+                    }
+                    self.half_source(i, code)?
+                }
                 _ if sdwa => Src::Uniform(self.scode32(i, code)?),
                 "LITERAL" => Src::Uniform(self.cu(code)),
                 "VSRC1" => Src::Vgpr(code),
