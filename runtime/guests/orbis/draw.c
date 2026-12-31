@@ -476,11 +476,60 @@ static bool check_bounds_writes(rl_vkdev_build *b)
     return driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE && info.properties.driverVersion <= ((26u << 22) | (2u << 12) | 4u);
 }
 
+/** @brief Filled once under the core device creation lock before publication.
+ * Interposed copies and other devices keep the original live query path. */
+static struct {
+    const rlvk_dev *owner;
+    rlvk_handle instance, phys;
+    rlvk_gipa_fn resolver;
+    VkPhysicalDeviceProperties properties;
+    PFN_vkGetPhysicalDeviceFormatProperties query;
+    VkFormatProperties rgba, srgb;
+} draw_caps;
+
+static void load_draw_caps(rlvk_dev *v)
+{
+    rl_orbis_draw_load(v);
+    draw_caps.owner = NULL;
+    PFN_vkGetPhysicalDeviceProperties get = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)
+        v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
+    PFN_vkGetPhysicalDeviceFormatProperties query = (PFN_vkGetPhysicalDeviceFormatProperties)(uintptr_t)
+        v->gipa(v->instance, "vkGetPhysicalDeviceFormatProperties");
+    if (!get || !query)
+        return;
+    VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)v->phys;
+    get(phys, &draw_caps.properties);
+    query(phys, VK_FORMAT_R8G8B8A8_UNORM, &draw_caps.rgba);
+    query(phys, VK_FORMAT_R8G8B8A8_SRGB, &draw_caps.srgb);
+    draw_caps.query = query;
+    draw_caps.resolver = v->gipa;
+    draw_caps.instance = v->instance;
+    draw_caps.phys = v->phys;
+    draw_caps.owner = v;
+}
+
+static bool cached_caps(const rlvk_dev *v)
+{
+    return draw_caps.owner == v && draw_procs_ready(v) && draw_caps.instance == v->instance &&
+           draw_caps.phys == v->phys && draw_caps.resolver == v->gipa;
+}
+
+static void draw_format(const rlvk_dev *v, PFN_vkGetPhysicalDeviceFormatProperties query,
+                        VkFormat fmt, VkFormatProperties *out)
+{
+    if (fmt == VK_FORMAT_R8G8B8A8_UNORM && cached_caps(v))
+        *out = draw_caps.rgba;
+    else if (fmt == VK_FORMAT_R8G8B8A8_SRGB && cached_caps(v))
+        *out = draw_caps.srgb;
+    else
+        query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, out);
+}
+
 static bool enable_draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
     if (!b->load_extra)
-        b->load_extra = rl_orbis_draw_load;
+        b->load_extra = load_draw_caps;
     size_t geometry = offsetof(VkPhysicalDeviceFeatures, geometryShader) / sizeof(uint32_t);
     b->want[geometry] = b->have[geometry];
     geometry_shader = b->have[geometry] != 0;
@@ -3490,7 +3539,7 @@ static const char *take_sample(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_
     VkDevice device = (VkDevice)(uintptr_t)s->v->device;
     if (fmt != c->format) {
         VkFormatProperties props;
-        query((VkPhysicalDevice)(uintptr_t)s->v->phys, fmt, &props);
+        draw_format(s->v, query, fmt, &props);
         if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
             return "usage";
         VkImageViewCreateInfo info = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -5774,14 +5823,19 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         return rl_orbis_pm4_fail(p, k, "wireframe requires fillModeNonSolid and rectangularLines");
     if (!v || rl_vkdev_lost())
         return rl_orbis_pm4_fail(p, k, "Vulkan device unavailable or lost");
+    bool cached = cached_caps(v);
     VkPhysicalDeviceProperties props;
-    PFN_vkGetPhysicalDeviceProperties get = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
-    if (!get)
-        return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceProperties");
-    get((VkPhysicalDevice)(uintptr_t)v->phys, &props);
+    const VkPhysicalDeviceLimits *l = &draw_caps.properties.limits;
+    if (!cached) {
+        PFN_vkGetPhysicalDeviceProperties get = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)
+            v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
+        if (!get)
+            return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceProperties");
+        get((VkPhysicalDevice)(uintptr_t)v->phys, &props);
+        l = &props.limits;
+    }
     if (d->depth.bounds && (d->depth.write || d->depth.stencil_write) && broken_bounds_writes)
         return rl_orbis_pm4_fail(p, k, "unsupported llvmpipe depth bounds writes");
-    const VkPhysicalDeviceLimits *l = &props.limits;
     if (pair->abi && (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13))) {
         uint32_t clip = rl_orbis_pm4_reg(p, 0xA207) & 0xFu;
         unsigned count = clip == 15 ? 4u : clip == 7 ? 3u : clip == 3 ? 2u : clip == 1 ? 1u : 0u;
@@ -5853,8 +5907,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         return rl_orbis_pm4_fail(p, k, "MRT exceeds maxFragmentOutputAttachments");
     if (colors > 1 && !independent_blend)
         return rl_orbis_pm4_fail(p, k, "MRT requires independentBlend");
-    PFN_vkGetPhysicalDeviceFormatProperties query = (PFN_vkGetPhysicalDeviceFormatProperties)(uintptr_t)
-        v->gipa(v->instance, "vkGetPhysicalDeviceFormatProperties");
+    PFN_vkGetPhysicalDeviceFormatProperties query = cached ? draw_caps.query :
+        (PFN_vkGetPhysicalDeviceFormatProperties)(uintptr_t)v->gipa(v->instance, "vkGetPhysicalDeviceFormatProperties");
     if (!query)
         return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceFormatProperties");
     if (math_abi) {
@@ -5907,7 +5961,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         if (sample->depth_compare && (fmt != VK_FORMAT_D32_SFLOAT || !depth_compare_format(v, fmt)))
             return rl_orbis_pm4_fail(p, k, "IMAGE_SAMPLE_C_LZ lacks Vulkan sampled depth comparison format support");
         VkFormatProperties sample_props;
-        query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, &sample_props);
+        draw_format(v, query, fmt, &sample_props);
         uint32_t required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
         if (sample->mag_linear || sample->min_linear || sample->mip_linear)
             required |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
@@ -5949,7 +6003,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             return rl_orbis_pm4_fail(p, k, "pixel atomic staging exceeds 64 MiB");
     } else if (store) {
         VkFormatProperties rgba;
-        query((VkPhysicalDevice)(uintptr_t)v->phys, VK_FORMAT_R8G8B8A8_UNORM, &rgba);
+        draw_format(v, query, VK_FORMAT_R8G8B8A8_UNORM, &rgba);
         uint32_t flags = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
         if ((rgba.optimalTilingFeatures & flags) != flags || !l->maxPerStageDescriptorStorageImages)
             return rl_orbis_pm4_fail(p, k, "Vulkan lacks RGBA8 fragment storage image or transfers");
@@ -5959,7 +6013,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     for (unsigned i = 0; i < colors; i++) {
         const rl_orbis_attachment *b = &d->color[i].image;
         VkFormatProperties props_i;
-        query((VkPhysicalDevice)(uintptr_t)v->phys, color_format(&d->color[i]), &props_i);
+        draw_format(v, query, color_format(&d->color[i]), &props_i);
         uint32_t transfers = VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
         if ((rl_orbis_color_desc(&d->color[i])->export16 || d->color[i].format == RL_ORBIS_PACKED) &&
             (props_i.optimalTilingFeatures & transfers) != transfers)
