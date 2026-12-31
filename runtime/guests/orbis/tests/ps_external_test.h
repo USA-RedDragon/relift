@@ -54,6 +54,32 @@ TEST(orbis_ps_external_borrow)
     CHECK(external_stop(before, "PS external read"));
 }
 
+TEST(orbis_ps_external_label_read)
+{
+    uint64_t io = owner_setup();
+    uint32_t seed = 71, got = 0;
+    CHECK(io && rl_orbis_write(io, &seed, sizeof seed));
+    rl_ps_external before = external_before();
+    CHECK(before.map);
+    CHECK(rl_orbis_queue_label(io, &got, NULL, sizeof got));
+    CHECK_EQ(got, seed);
+    CHECK(external_stop(before, "PS external read"));
+    CHECK_EQ(external_before().reads, before.reads + 1);
+}
+
+TEST(orbis_ps_external_label_attempt)
+{
+    CHECK(owner_setup());
+    uint32_t seed = 73, got = 51;
+    CHECK(rl_orbis_agc_write(owner_ranges[2].addr, &seed, sizeof seed));
+    rl_ps_external before = external_before();
+    CHECK(before.map);
+    CHECK(!rl_orbis_queue_label(owner_ranges[2].addr, &got, NULL, sizeof got));
+    CHECK_EQ(got, 51);
+    CHECK(external_stop(before, "PS external read"));
+    CHECK_EQ(external_before().reads, before.reads + 1);
+}
+
 TEST(orbis_ps_external_pin)
 {
     CHECK(owner_setup());

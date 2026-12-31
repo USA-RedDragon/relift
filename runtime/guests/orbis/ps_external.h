@@ -15,7 +15,8 @@ typedef struct {
 rl_ps_external rl_ps_external_snapshot_locked(void);
 
 /** @brief Always returns a refusal. Compare under a fresh versions lock.
- * Events are global, including the walk's own transfers. */
+ * Events are global, including the walk's own transfers. Reads count attempts
+ * reaching locked GPU transfer or queue label checks, not successful copies. */
 const char *rl_ps_external_refusal_locked(rl_ps_external before);
 
 /** @brief Arm once before isolated submission, with no locks held. The first

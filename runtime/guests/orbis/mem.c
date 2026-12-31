@@ -3745,6 +3745,10 @@ bool rl_orbis_queue_label(uint64_t addr, void *dst, const void *src, size_t n)
 
     if (src)
         fragment_write_locked(addr, n);
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    else
+        external_event(&external_reads);
+#endif
     uint32_t need = src ? RL_ORBIS_PROT_GPU_WRITE : RL_ORBIS_PROT_GPU_READ;
     direct_view *v = direct_view_at(addr);
     bool ok = (!v || (!v->gpu_only && !v->alloc->amm_owned)) && image_gpu_access_locked(addr, n, need) &&
