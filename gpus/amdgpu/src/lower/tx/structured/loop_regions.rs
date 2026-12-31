@@ -10,7 +10,14 @@ use crate::cfg::progress::Bound;
 /// execute the same initial read, before any branch or resource use in the
 /// loop. The shared discard proof excludes root or index changes; a turn
 /// array is not a single immutable read. Both boundaries must be drained.
-pub(super) fn invariant_reads(graph: &Graph, p: &[crate::Inst], wave: WaveSize) -> Res<()> {
+/// For fully checked reads, the issue guards and fixed-point scalar facts
+/// replace the snapshot prefix only when all refills fit in one epoch.
+pub(super) fn invariant_reads(
+    graph: &Graph,
+    p: &[crate::Inst],
+    wave: WaveSize,
+    issued: Option<usize>,
+) -> Res<()> {
     if graph
         .nodes
         .windows(2)
@@ -32,7 +39,11 @@ pub(super) fn invariant_reads(graph: &Graph, p: &[crate::Inst], wave: WaveSize) 
     };
     if first <= last || last < head || p[head..last].iter().any(|i| image_forms::sampled(i.name()))
     {
-        return Err(stop("image loop scalar read after control or image"));
+        return match issued {
+            Some(0..=32) => Ok(()),
+            Some(_) => Err(stop("checked loop refill budget")),
+            None => Err(stop("image loop scalar read after control or image")),
+        };
     }
     let pending = |code: &[crate::Inst]| {
         code.iter()

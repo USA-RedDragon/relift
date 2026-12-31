@@ -19,6 +19,26 @@ pub(super) struct Recipe<'a> {
     pub(super) descriptors: &'a [super::CheckedDescriptor],
 }
 
+impl Proof {
+    /// Checked image construction has proved immutable root and offset
+    /// expressions on every incoming edge. Each reached run can miss once
+    /// per epoch. Charge demand bindings separately, even when grouped.
+    pub(super) fn issued_groups(&self, graph: &Graph, descriptors: usize) -> Option<usize> {
+        if graph
+            .nodes
+            .iter()
+            .enumerate()
+            .any(|(n, node)| node.inst.encoding().name == "ENC_SMEM" && self.reads[n].is_none())
+        {
+            return None;
+        }
+        let groups = self.runs.as_ref().map_or(self.sites.len(), |runs| {
+            runs.iter().filter(|&&len| len != 0).count()
+        });
+        Some(groups + descriptors)
+    }
+}
+
 impl Recipe<'_> {
     pub(super) fn bind<'g>(
         &self,
@@ -39,15 +59,18 @@ impl Recipe<'_> {
                 exit: Some(exit),
                 retired_scalar,
                 demand,
+                issued: None,
             };
             coverage::Coverage::checked(graph, wave, mode)?
         } else {
+            let issued = self.proof.issued_groups(graph, self.descriptors.len());
             let mode = coverage::CheckedMode {
                 demand,
+                issued,
                 ..Default::default()
             };
             let proof = coverage::Coverage::checked(graph, wave, mode)
-                .or_else(|_| coverage::Coverage::cohorts(graph, wave))?;
+                .or_else(|_| coverage::Coverage::checked_cohorts(graph, wave, issued))?;
             exports::prove(graph, options.color_format)?;
             proof
         };

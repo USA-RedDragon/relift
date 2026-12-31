@@ -46,6 +46,7 @@ pub(super) struct CheckedMode {
     pub(super) exit: Option<usize>,
     pub(super) retired_scalar: bool,
     pub(super) demand: bool,
+    pub(super) issued: Option<usize>,
 }
 
 impl<'g> Coverage<'g> {
@@ -78,7 +79,7 @@ impl<'g> Coverage<'g> {
             None
         };
         let control = if cyclic {
-            super::loop_regions::invariant_reads(graph, &p, wave)?;
+            super::loop_regions::invariant_reads(graph, &p, wave, mode.issued)?;
             super::loop_regions::uniform(graph, retirement, mode.demand)?
         } else {
             super::image_regions::Control::prove(graph, null)?

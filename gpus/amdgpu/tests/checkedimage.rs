@@ -148,6 +148,115 @@ fn checked_image_uniform_paths() {
     );
 }
 
+fn late_reads(rank: u32, count: usize) -> Vec<u32> {
+    let mut code = [&START[..], &[0xbe99_0380, 0xbe9a_0385]].concat();
+    let head = code.len();
+    code.extend(BEFORE);
+    code.extend(AFTER);
+    for _ in 1..count {
+        code.extend(READ);
+    }
+    code.extend([0xbf06_801a | (rank << 8), 0xbf84_0003]);
+    code.extend([0xf400_0640, 0xfa00_0044, READ[2]]);
+    code.extend([0x809a_811a, 0xbf07_821a]);
+    let back = i16::try_from(code.len() + 1 - head).unwrap();
+    code.push(0xbf85_0000 | u32::from((-back) as u16));
+    let mut end = END;
+    end[1] = 0x7e18_0219;
+    code.extend(end);
+    code
+}
+
+fn late_options() -> Options {
+    let mut options = Options::graphics(Stage::Pixel, 20, 0x302);
+    options.ps_live_inputs = Some(0x300);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.wave64 = true;
+    options.color_format = 9;
+    options.combined_sampler = true;
+    options
+}
+
+#[test]
+fn checked_image_late_loop_reads() {
+    let options = late_options();
+    for (name, rank) in [("later", 4), ("bypass", 6)] {
+        let code = late_reads(rank, 2);
+        let (module, sites) = lower_pixel_checked_images(&code, &options, &[], &[PAIR; 2])
+            .expect("checked loop demand after image and branch");
+        assert_eq!(
+            sites,
+            [64, 68].map(|offset| CheckedSite {
+                root: 0,
+                offset,
+                words: 1,
+            })
+        );
+        capture(
+            name,
+            &module,
+            &[
+                op::LOOP_MERGE,
+                op::IMAGE_SAMPLE_EXPLICIT_LOD,
+                op::IMAGE_SAMPLE_IMPLICIT_LOD,
+                op::ATOMIC_COMPARE_EXCHANGE,
+                op::ATOMIC_COMPARE_EXCHANGE,
+            ],
+        );
+        let (math, table) = CheckedSite::lower_image_math(&code, &options, &[PAIR; 2]).unwrap();
+        assert_eq!(table[2], 2);
+        capture(
+            &format!("{name}_math"),
+            &math,
+            &[op::ATOMIC_COMPARE_EXCHANGE; 2],
+        );
+    }
+}
+
+#[test]
+fn checked_image_late_loop_limits() {
+    let options = late_options();
+    let lower = |code: &[u32]| lower_pixel_checked_images(code, &options, &[], &[PAIR; 2]);
+    lower(&late_reads(4, 32)).expect("last refill");
+    let error = lower(&late_reads(4, 33)).unwrap_err();
+    assert!(error.to_string().contains("checked loop refill budget"));
+    let mut code = late_reads(4, 2);
+    let second = code.iter().position(|&w| w == 0xf400_0640).unwrap();
+    code[second + 2] = 0xbf80_0000;
+    let error = lower(&code).unwrap_err();
+    assert!(error.to_string().contains("pending") || error.to_string().contains("LGKM"));
+    code[second + 2] = READ[2];
+    code[second + 1] = (26 << 25) | 68;
+    let error = CheckedSite::lower_image_math(&code, &options, &[PAIR; 2]).unwrap_err();
+    assert!(error.to_string().contains("checked math recurrence"));
+}
+
+#[test]
+fn checked_image_late_descriptor_and_snapshot() {
+    let mut options = late_options();
+    options.user_sgprs = 2;
+    let prefix = [0xf410_0200, 0xfa00_0000, READ[2]];
+    let code = [&prefix[..], &late_reads(4, 2)].concat();
+    let pixel = relift_gpu_amdgpu::lower::lower_pixel_checked_descriptors(&code, &options)
+        .expect("one immutable descriptor producer");
+    assert_eq!(pixel.sites.len(), 3);
+    assert_eq!(pixel.descriptors.len(), 2);
+    let frozen = FrozenLoad {
+        site: 0,
+        dst: 8,
+        words: 16,
+        offset: 0,
+        guarded: false,
+    };
+    let error = lower_pixel_checked_images(&code, &options, &[frozen], &[[0, 8]; 2]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("image loop scalar read after control or image")
+    );
+}
+
 #[test]
 fn checked_gather_and_fetch() {
     let zero = [0x7e04_0280, 0x7e06_0280];

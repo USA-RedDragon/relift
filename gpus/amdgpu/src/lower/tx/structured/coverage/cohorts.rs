@@ -109,13 +109,21 @@ impl State {
 
 impl<'g> Coverage<'g> {
     pub(in super::super) fn cohorts(graph: &'g Graph, wave: WaveSize) -> Res<Self> {
+        Self::checked_cohorts(graph, wave, None)
+    }
+
+    pub(in super::super) fn checked_cohorts(
+        graph: &'g Graph,
+        wave: WaveSize,
+        issued: Option<usize>,
+    ) -> Res<Self> {
         let width = MaskWidth::new(wave);
         let nodes = &graph.nodes;
         let count = nodes.len();
         let cyclic = graph.shape == crate::cfg::Shape::ReducibleLoop;
         let control = if cyclic {
             let program: Vec<_> = nodes.iter().map(|n| n.inst).collect();
-            super::super::loop_regions::invariant_reads(graph, &program, wave)?;
+            super::super::loop_regions::invariant_reads(graph, &program, wave, issued)?;
             super::super::loop_regions::uniform(graph, None, false)?
         } else {
             Control::cohorts(graph)?
