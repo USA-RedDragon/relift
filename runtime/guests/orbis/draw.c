@@ -3145,6 +3145,8 @@ static unsigned indexed_constant_words(const rl_orbis_vertex_tables *table, unsi
 {
     if (table->constant_count == 1)
         return table->indexed_constant_words == 16 ? 16 : 8;
+    if (table->constant[slot].kind == 3)
+        return 4;
     return (table->indexed_narrow_mask & (1u << slot)) ? 8 : 16;
 }
 
@@ -3166,7 +3168,9 @@ static bool indexed_constants_valid(const rl_orbis_vertex_tables *table)
     for (unsigned i = 0; i < count; ++i) {
         uint32_t root = table->constant[i].root_offset, offset = table->constant[i].offset;
         bool buffer = table->constant[i].kind == 2 && indexed_constant_words(table, i) == 16;
-        if ((!buffer && table->constant[i].kind != 1) || root >= (1u << 20) || offset >= (1u << 20) || ((root | offset) & 3))
+        bool small = table->constant[i].kind == 3 && !(table->indexed_narrow_mask & (1u << i));
+        if ((!buffer && !small && table->constant[i].kind != 1) || root >= (1u << 20) ||
+            offset >= (1u << 20) || ((root | offset) & 3))
             return false;
         if (!destinations)
             continue;
@@ -3262,7 +3266,7 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     if (indexed_matrix && !indexed_constants_valid(table))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix constant metadata");
     for (unsigned i = 0; i < table->constant_count; i++) {
-        const bool narrow_matrix = indexed_matrix && indexed_constant_words(table, i) == 8;
+        const unsigned matrix_words = indexed_matrix ? indexed_constant_words(table, i) : 16;
         uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
         uint32_t root_offset = table->constant[i].root_offset;
         uint32_t pair = table->constant_pair[i];
@@ -3275,8 +3279,8 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         bool narrow_pointer = kind == 4 && table->version == 2 && table->constant_count == 1 &&
                               !table->indexed && !table->loop_count && !table->loop_nodes &&
                               root_offset < (1u << 20) && offset < (1u << 20) && !((root_offset | offset) & 3);
-        unsigned length = strip ? 4 * table->constant_words[i] : (narrow_matrix || narrow_pointer) ? 32 : 64;
-        if (kind == 1 || kind == 2 || (strip && kind == 3) || narrow_pointer) {
+        unsigned length = strip ? 4 * table->constant_words[i] : narrow_pointer ? 32 : 4 * matrix_words;
+        if (kind == 1 || kind == 2 || ((strip || indexed_matrix) && kind == 3) || narrow_pointer) {
             uint32_t words[4];
             const char *name = kind == 2 ? "NGG constant descriptor" : "NGG constant pointer";
             if (!constant_read(p, k, d, name, root, root_offset, kind == 2 ? 16 : 8, words))

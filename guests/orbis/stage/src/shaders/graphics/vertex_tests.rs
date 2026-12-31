@@ -2456,6 +2456,29 @@ fn indexed_matrix_two_constant_blocks() -> Vec<u32> {
 }
 
 #[test]
+fn ngg_indexed_matrix_four_word_pointer() {
+    let mut code = indexed_matrix_two_constant_blocks();
+    let narrow = code.iter().position(|&w| w == 0xf40c0d04).unwrap();
+    code.splice(
+        narrow..narrow,
+        [0xf4101004, 0xfa000080, 0xf4081504, 0xfa0000c0],
+    );
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    code.splice(pos..pos, [0xd541000a, 64 | (266 << 9) | (87 << 18)]);
+    let (table, _) = super::tables::normalize(&code, 8).expect("four-word indexed pointer");
+    let metadata = table.to_string();
+    assert!(metadata.contains(".version = 4,"));
+    assert!(metadata.contains("{ 3, 0, 192 }, { 1, 0, 64 }"));
+    assert!(metadata.contains(".indexed_narrow_mask = 8"));
+    assert_eq!(
+        ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap().entries.len(),
+        2
+    );
+    code[pos + 1] += 1 << 18;
+    assert!(ngg_catalog_mode(&code, 8, 2, 0xc0).is_err());
+}
+
+#[test]
 fn ngg_indexed_matrix_descriptor_and_pointer() {
     let mut code = indexed_matrix_two_constant_blocks();
     let pointer = code.iter().position(|&w| w == 0xf4040205).unwrap();

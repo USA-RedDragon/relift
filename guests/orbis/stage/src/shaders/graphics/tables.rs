@@ -462,8 +462,8 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
     table.global_pointer_offset = global_pointer_offset;
     let mut constant_blocks = Vec::new();
     if table.constant_words.contains(&4)
-        && (indexed_matrix
-            || global.is_some()
+        && !indexed_matrix
+        && (global.is_some()
             || table.constants != 3
             || table.constant_words.iter().filter(|&&n| n == 16).count() != 2)
     {
@@ -502,6 +502,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                 for (slot, block) in blocks.iter().enumerate() {
                     let load = graph.nodes[block.at].inst;
                     let words = match load.name() {
+                        "S_LOAD_DWORDX4" if matches!(block.source, ConstantSource::Pointer(_)) => 4,
                         "S_LOAD_DWORDX8" => 8,
                         "S_LOAD_DWORDX16" => 16,
                         "S_BUFFER_LOAD_DWORDX16"
