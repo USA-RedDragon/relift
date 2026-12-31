@@ -85,7 +85,7 @@ impl Wave {
         Ok(())
     }
 
-    fn wave_allocation(&mut self, p: &[Inst], n: usize) -> Res<usize> {
+    fn wave_allocation(&mut self, p: &[Inst], n: usize, wave64: bool) -> Res<usize> {
         let branch = &p[n];
         let Some(join) = crate::cfg::Layout::new(p)
             .and_then(|layout| layout.target(n))
@@ -95,6 +95,9 @@ impl Wave {
         };
         let arm = &p[n + 1..join];
         if arm.iter().any(|i| i.encoding().name == "ENC_DS") {
+            if wave64 {
+                return unsupported(branch, "NGG LDS requires Wave32");
+            }
             let words: Vec<_> = p
                 .iter()
                 .flat_map(|i| i.raw[..i.words()].iter().copied())
@@ -597,7 +600,7 @@ fn project(
         match i.name() {
             "S_INST_PREFETCH" | "S_NOP" | "S_WAITCNT" => (),
             "S_CBRANCH_SCC1" if wave.wave_index_scc && !wave.allocated => {
-                skip = wave.wave_allocation(p, n)?;
+                skip = wave.wave_allocation(p, n, o.wave64)?;
             }
             "S_SENDMSG"
                 if !wave.allocated

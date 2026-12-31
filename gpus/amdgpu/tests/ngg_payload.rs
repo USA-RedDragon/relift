@@ -355,3 +355,141 @@ fn ngg_scc_publication_misses() {
         assert!(!stop.contains("wave-zero v5 broadcast"), "{at}: {stop}");
     }
 }
+
+fn wave_exchange(reg: u32, operations: &[u32]) -> Vec<u32> {
+    let mut words = exchange();
+    words.splice(1..2, [0x9380ff03 | (reg << 16), 0x40018]);
+    words.splice(3..3, operations.iter().copied());
+    words
+}
+
+fn triple(a: u32, b: u32, c: u32) -> u32 {
+    a | (b << 9) | (c << 18)
+}
+
+#[test]
+fn ngg_wave_word_addresses() {
+    use relift_gpu_amdgpu::lower::ngg_lds_payload;
+    for r in [106, 107, 0, 3, 8, 105] {
+        for ops in [
+            vec![0xd7460001, triple(r, 133, 261), 0x34020282],
+            vec![0xd7460001, triple(261, 162, r)],
+            vec![0xd7460001, triple(261, 255, r), 34],
+            vec![0xd76f0001, triple(261, 130, r)],
+            vec![0x2c020a00 | r, 0x34020282],
+            vec![0xd5160001, triple(r, 261, 0), 0x34020282],
+            vec![0xd7470001, triple(r, 261, 130)],
+            vec![0xd7470001, triple(261, r, 130)],
+            vec![0x4a020a00 | r, 0x34020282],
+            vec![0xd5250001, triple(261, r, 0), 0x34020282],
+            vec![0x34020a00 | r, 0x34020282],
+            vec![0xd51a0001, triple(r, 261, 0), 0x34020282],
+            vec![0x7e020200 | r, 0x4a020b01, 0x34020282],
+            vec![0xd5810001, r, 0x4a020b01, 0x34020282],
+        ] {
+            let g = graph(&wave_exchange(r, &ops));
+            assert_eq!(analyze_ngg_paths(&g, 0), LAUNCH, "{r} {ops:x?}");
+            let events = ngg_lds_payload(&g, 6).unwrap();
+            assert_eq!(events.len(), 9);
+            for (lane, e) in (0..6).zip(&events) {
+                assert_eq!((e.lane, e.byte, e.value), (lane, lane * 4, lane));
+            }
+            for (lane, e) in (0..3).zip(&events[6..]) {
+                assert_eq!((e.lane, e.byte, e.value), (lane, lane * 4 + 12, lane + 3));
+                assert_eq!(e.writer_lane, lane + 3);
+                assert_eq!(e.writer, events[0].node);
+            }
+        }
+    }
+}
+
+fn wave_schedule() -> Vec<u32> {
+    let mut words = scheduled(&[0xd765000a, 0x000100c1, 0xd746000b, triple(106, 133, 266)]);
+    words[4] = 0x93eaff03;
+    words[17] = 0x876b8103;
+    words
+}
+
+#[test]
+fn ngg_wave_word_drain() {
+    use relift_gpu_amdgpu::lower::{analyze_ngg_triangle, ngg_lds_payload};
+    let words = wave_schedule();
+    let g = graph(&words);
+    assert_eq!(analyze_ngg_paths(&g, 0), LAUNCH);
+    assert_eq!(analyze_ngg_triangle(&g, Err("header".into())), "header");
+    assert_eq!(
+        analyze_ngg_triangle(&g, Ok(())),
+        "NGG LDS launch unproved; wave-zero v5 broadcast"
+    );
+    let mut control = words.clone();
+    control.drain(24..26);
+    let events = ngg_lds_payload(&g, 3).unwrap();
+    assert_eq!(events.len(), 33);
+    assert_eq!(Some(events.clone()), ngg_lds_payload(&graph(&control), 3));
+    for (reg, other) in [(107, 106), (24, 107)] {
+        let mut variant = words.clone();
+        variant[4] = 0x9380ff03 | (reg << 16);
+        variant[17] = 0x87008103 | (other << 16);
+        variant[25] = triple(reg, 133, 266);
+        assert_eq!(ngg_lds_payload(&graph(&variant), 3).unwrap(), events);
+    }
+    for (at, op) in [
+        (17, 0x876a8103),
+        (18, 0x906a8103),
+        (24, 0xd7460002),
+        (24, 0xd746010b),
+        (25, triple(106, 133, 258)),
+        (25, triple(106, 16, 266)),
+        (25, triple(106, 107, 266)),
+        (25, triple(106, 133, 266) | (1 << 31)),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = op;
+        assert!(ngg_lds_payload(&graph(&bad), 3).is_none(), "{at} {op:x}");
+    }
+}
+
+#[test]
+fn ngg_wave_word_misses() {
+    use relift_gpu_amdgpu::lower::{Options, Stage, lower_ngg_window, ngg_lds_payload};
+    let words = wave_exchange(106, &[0xd7470001, triple(106, 261, 130)]);
+    for (at, op) in [
+        (1, 0x93eaff04),
+        (2, 0x40017),
+        (2, 0x30018),
+        (3, 0xd7478001),
+        (4, triple(107, 261, 130)),
+        (4, triple(106, 262, 130)),
+        (4, triple(106, 261, 129)),
+        (4, triple(106, 261, 135)),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = op;
+        assert!(ngg_lds_payload(&graph(&bad), 6).is_none(), "{at} {op:x}");
+    }
+    for (at, op) in [
+        (1, 0xbe830380),
+        (3, 0x876a8103),
+        (3, 0x906a8103),
+        (3, 0x02140f02),
+    ] {
+        let mut bad = words.clone();
+        bad.insert(at, op);
+        assert!(ngg_lds_payload(&graph(&bad), 6).is_none(), "{op:x}");
+    }
+    for kill in [
+        vec![0xbe900380],
+        vec![0xbe900408],
+        vec![0xf4080402, 0xfa000010, WAIT],
+    ] {
+        let mut bad = wave_exchange(16, &[0xd7470001, triple(16, 261, 130)]);
+        bad.splice(3..3, kill);
+        assert!(ngg_lds_payload(&graph(&bad), 6).is_none());
+    }
+    let g = graph(&wave_schedule());
+    let program: Vec<_> = g.nodes.iter().map(|node| node.inst).collect();
+    let mut options = Options::graphics(Stage::Geometry, 4, 0);
+    options.wave64 = true;
+    let err = lower_ngg_window(&program, &options).unwrap_err();
+    assert!(err.to_string().contains("NGG LDS requires Wave32"), "{err}");
+}

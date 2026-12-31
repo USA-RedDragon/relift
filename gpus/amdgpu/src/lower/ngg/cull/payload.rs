@@ -65,13 +65,85 @@ fn integer(i: &Inst, src: u32) -> Option<u32> {
 
 type Registers = [Option<u32>; 256];
 
-fn vector(i: &Inst, lane: u32, v: &mut Registers) -> Option<()> {
-    let word = i.raw[0];
-    let src = |code: u32| match code {
+/// Plain, explicit word operands only. Missing operands are inline zero.
+/// No condition input or scalar output is implicit in this set. In the
+/// single-wave trace only proved wave words become inline zero (128).
+#[derive(Clone, Copy)]
+struct Address {
+    dst: u8,
+    sources: [u32; 3],
+}
+
+impl Address {
+    fn decode(i: &Inst, known: u128) -> Option<Self> {
+        if known == 0 || !crate::cfg::ngg::plain(i) {
+            return None;
+        }
+        let count = match i.name() {
+            "V_MOV_B32" => 1,
+            "V_LSHLREV_B32" | "V_LSHRREV_B32" | "V_ADD_NC_U32" => 2,
+            "V_LSHL_ADD_U32" | "V_ADD_LSHL_U32" | "V_LSHL_OR_B32" => 3,
+            _ => return None,
+        };
+        let mut sources = [128; 3];
+        sources[0] = i.field("SRC0")?;
+        if count >= 2 {
+            sources[1] = i
+                .field("SRC1")
+                .or_else(|| i.field("VSRC1").map(|v| v + 256))?;
+        }
+        if count == 3 {
+            sources[2] = i.field("SRC2")?;
+        }
+        let mut found = false;
+        for src in &mut sources {
+            match *src {
+                0..=107 if known & (1 << *src) != 0 => {
+                    *src = 128;
+                    found = true;
+                }
+                128..=208 | 240..=248 | 255..=511 => {}
+                _ => return None,
+            }
+        }
+        found.then_some(Self {
+            dst: i.field("VDST")? as u8,
+            sources,
+        })
+    }
+
+    fn independent(self, pending: u8) -> bool {
+        self.dst != pending && !self.sources.contains(&(256 + u32::from(pending)))
+    }
+
+    fn evaluate(self, i: &Inst, v: &mut Registers) -> Option<()> {
+        let [a, b, c] = self.sources.map(|code| value(i, v, code));
+        let (a, b, c) = (a?, b?, c?);
+        v[self.dst as usize] = Some(match i.name() {
+            "V_MOV_B32" => a,
+            "V_LSHLREV_B32" => b.wrapping_shl(a),
+            "V_LSHRREV_B32" => b.wrapping_shr(a),
+            "V_ADD_NC_U32" => a.wrapping_add(b),
+            "V_LSHL_ADD_U32" => a.wrapping_shl(b).wrapping_add(c),
+            "V_ADD_LSHL_U32" => a.wrapping_add(b).wrapping_shl(c),
+            "V_LSHL_OR_B32" => a.wrapping_shl(b) | c,
+            _ => return None,
+        });
+        Some(())
+    }
+}
+
+fn value(i: &Inst, v: &Registers, code: u32) -> Option<u32> {
+    match code {
         256..=511 => v[(code - 256) as usize],
         240..=248 => Some(F32_INLINE[(code - 240) as usize]),
         _ => integer(i, code),
-    };
+    }
+}
+
+fn vector(i: &Inst, lane: u32, v: &mut Registers) -> Option<()> {
+    let word = i.raw[0];
+    let src = |code| value(i, v, code);
     let dst = (word >> 17 & 255) as usize;
     match (i.name(), i.encoding().name) {
         ("V_MOV_B32", "ENC_VOP1" | "VOP1_INST_LITERAL") => v[dst] = Some(src(word & 511)?),
@@ -139,6 +211,7 @@ fn simulate(
     ordered: bool,
 ) -> Option<Vec<NggLdsAccess>> {
     let mut vcc = 0u128;
+    let mut wave = 0u128;
     if !(3..=32).contains(&vertices) || !vertices.is_multiple_of(3) {
         return None;
     }
@@ -165,13 +238,18 @@ fn simulate(
         let i = &node.inst;
         let word = i.raw[0];
         let name = i.name();
+        let address = Address::decode(i, wave);
         if let Some(reg) = pending
             && !matches!(name, "S_WAITCNT" | "S_LSHR_B32" | "S_CMP_GT_U32")
-            && (at <= last || !independent_vector(i, reg, load))
+            && (at <= last
+                || !address.map_or_else(
+                    || independent_vector(i, reg, load),
+                    |op| op.independent(reg),
+                ))
         {
             return None;
         }
-        if reads_vcc(i, vcc) {
+        if reads_vcc(i, vcc) && address.is_none() {
             *vcc_read = true;
             return None;
         }
@@ -188,6 +266,7 @@ fn simulate(
                 if dst + width > 106 || !dst.is_multiple_of(width) {
                     return None;
                 }
+                wave &= !(((1u128 << width) - 1) << dst);
                 merged &= !(dst..dst + width).contains(&3);
             }
             "S_LOAD_DWORDX4" => {
@@ -201,6 +280,7 @@ fn simulate(
                 if load & (dsts | pointer | offset) != 0 {
                     return None;
                 }
+                wave &= !dsts;
                 load |= dsts;
                 merged &= load & (1 << 3) == 0;
             }
@@ -223,13 +303,17 @@ fn simulate(
                 if dst >= VCC_LO {
                     vcc |= 1 << dst;
                 }
+                wave &= !(1 << dst);
                 merged &= dst != 3;
                 scc = None;
             }
-            "S_BFE_U32" if load == 0 && merged && word & 65535 == 0xff03 && i.raw[1] == 0x40018 => {
-                if dst > VCC_LO + 1 {
-                    return None;
-                }
+            "S_BFE_U32"
+                if load == 0
+                    && merged
+                    && word & 255 == 3
+                    && crate::cfg::ngg::wave_index(i, dst as usize) =>
+            {
+                wave |= 1 << dst;
                 if dst >= VCC_LO {
                     vcc |= 1 << dst;
                 }
@@ -292,7 +376,12 @@ fn simulate(
                 let exec = exec?;
                 for lane in 0..32 {
                     if exec & (1 << lane) != 0 {
-                        vector(i, lane, &mut regs[lane as usize])?;
+                        let v = &mut regs[lane as usize];
+                        if let Some(op) = address {
+                            op.evaluate(i, v)?;
+                        } else {
+                            vector(i, lane, v)?;
+                        }
                     }
                 }
             }
