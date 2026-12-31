@@ -1,0 +1,335 @@
+/** @file fast_pair.c
+ * @brief Pair sealed FAST and pixel emissions before any resource access. */
+#include "fast_pair.h"
+
+#include <string.h>
+
+static const char *raster_state(const rl_fast_pair_input *d)
+{
+    const rl_orbis_raster *r = &d->raster;
+    if (d->topology != RL_ORBIS_PRIM_TRIANGLES || d->reversed || d->restart || d->base_vertex ||
+        d->first_index || d->first_instance)
+        return "triangle order";
+    if (d->primitive_id)
+        return "primitive ID";
+    if (d->samples != 1 || d->sample_mask != 1 || d->sample_shading || d->alpha_to_coverage)
+        return "samples";
+    if (d->effects || d->queries || d->streamout || d->predication || d->logic_op)
+        return "effects";
+    if (r->provoking_last)
+        return "provoking vertex";
+    if (r->clockwise)
+        return "winding";
+    if (r->cull_front || r->cull_back)
+        return "culling";
+    if (!r->viewport_enabled || !r->w0_format || r->x != 0 || r->y != 0 || !d->width || !d->height ||
+        d->width > 16384 || d->height > 16384 || r->width != (float)d->width || r->height != (float)d->height ||
+        r->min_depth != 0 || r->max_depth != 1 || d->viewport_index)
+        return "viewport";
+    if (r->left || r->top || r->right != d->width || r->bottom != d->height)
+        return "scissor";
+    if (!r->dx_clip || r->wireframe || r->discard || r->depth_clamp || r->bias_constant != 0 ||
+        r->bias_slope != 0 || d->vrs)
+        return "raster";
+    if (d->depth || d->stencil || d->depth_format || d->pixel->depth_format)
+        return "depth";
+    if (d->colors != 1 || d->color_format != 9 || d->target_mask != 15 || d->shader_mask != 15 ||
+        d->pixel->color_format != 9 || d->unorm8 != 1 || d->blend || d->srgb || d->swap_rb || d->layer ||
+        d->pixel->shader_mask != (d->profile == RL_FAST_PS_CATALOG ? 0u : 15u))
+        return "color";
+    return NULL;
+}
+
+static bool effects(const rl_orbis_graphics *p)
+{
+    for (unsigned i = 0; i < 8; ++i)
+        if (p->typed_end[i])
+            return true;
+    for (unsigned i = 0; i < 7; ++i) {
+        if (p->ngg_wide[i])
+            return true;
+        for (unsigned j = 0; j < 5; ++j)
+            if (p->raw_extra[i][j])
+                return true;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        const rl_orbis_pixel_write *w = &p->writes[i];
+        if (w->sgpr || w->binding || w->op || w->width || w->dim)
+            return true;
+    }
+    return p->pixel_store || p->write_count || p->store_pair || p->store_offset || p->checked || p->packed_inputs ||
+           p->logexp_abi || p->trig || p->tables || p->pixel_load_count || p->pixel_loads || p->pixel_predicates ||
+           p->pixel_predicate_count || p->pixel_eval || p->pixel_paths || p->pixel_path_count || p->param_spv ||
+           p->param_spv_bytes || p->param_error || p->rect_param_spv || p->rect_param_spv_bytes || p->rect_param_error ||
+           p->raw_pair || p->raw_base_lshift || p->raw_size_word || p->raw_size_lshift || p->raw_size_rshift ||
+           p->raw_quads || p->formatted_fetch || p->multiplier.user_pair || p->multiplier.pointer_offset ||
+           p->multiplier.value_offset || p->local_native_center || p->texture_explicit_lod || p->depth_compare_sample ||
+           p->unit_depth_samples;
+}
+
+/** @brief Legacy independent rows omit channel metadata. Prove a complete
+ * straight-line subset: inline moves, optional flat P0.x, one RGBA export.
+ * No source memory, branches, user data, discard or shader writes. */
+static const char *catalog(const rl_fast_pair_input *d)
+{
+    const rl_orbis_graphics *p = d->pixel;
+    size_t n = d->original.count;
+    if (!p->code || !d->original.data || n < 4 || n > 260 || p->code_bytes != 4 * n ||
+        memcmp(p->code, d->original.data, p->code_bytes))
+        return "PS code";
+    if (d->int64 != 1 || d->fragment_atomics != 1 || d->private_abi != 1)
+        return "PS capability";
+    const uint32_t *code = p->code;
+    bool flat = d->input_count != 0;
+    if (d->input_count > 1 || p->requirements != (flat ? RL_ORBIS_PS_FLAT_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS) ||
+        p->flat_params || (flat && code[0] != 0xbefc0300u))
+        return "PS flags";
+    for (unsigned i = 0; i < 4; ++i)
+        if (p->param_channels[i])
+            return "channels";
+    bool defined[256] = { false }, read = false;
+    for (size_t i = flat ? 1 : 0; i < n - 3; ++i) {
+        uint32_t word = code[i], src = word & 511;
+        if (flat && (word & ~0x03fc0000u) == 0xc8020002u) {
+            read = true;
+            defined[(word >> 18) & 255] = true;
+        } else if ((word & ~0x01fe01ffu) == 0x7e000200u &&
+                   ((src >= 128 && src <= 192) || (src >= 240 && src <= 248))) {
+            defined[(word >> 17) & 255] = true;
+        } else {
+            return "PS instruction";
+        }
+    }
+    if (flat != read || code[n - 3] != 0xf800180fu || code[n - 1] != 0xbf810000u)
+        return "PS export";
+    for (unsigned i = 0; i < 4; ++i)
+        if (!defined[(code[n - 2] >> (8 * i)) & 255])
+            return "PS undefined source";
+    return NULL;
+}
+
+static const char *links(const rl_fast_pair_input *d)
+{
+    const rl_fast_candidate *c = d->candidate;
+    const uint32_t *k = c->link_key, *e = c->link_extension;
+    const rl_orbis_graphics *p = d->pixel;
+    uint32_t n = k[2], inputs = k[5];
+    if (n > 32 || inputs > n || (!inputs && n))
+        return "link count";
+    uint32_t version = !n ? 1 : n <= 9 ? 2 : 3;
+    uint32_t words = !n ? 901 : (version == 2 ? 910 : 914) + 512 * n;
+    if (c->publication_abi != version || k[0] != (n ? version : 0) || c->publication_words != words ||
+        c->scratch_words != 16 + 640 * (3 + (n < 9 ? 9 : n)))
+        return "ABI";
+    if (c->out_config != (n ? 2 * (n - 1) : 0x80))
+        return "geometry";
+    uint32_t mask = inputs == 32 ? UINT32_MAX : (1u << inputs) - 1;
+    if (inputs != d->input_count || d->input_written != mask)
+        return "input count";
+    if (4 * inputs > d->max_outputs || 4 * inputs > d->max_inputs)
+        return "device";
+    bool legacy = d->profile == RL_FAST_PS_CATALOG;
+    uint32_t flat = legacy ? (inputs ? 1u : 0u) : p->flat_params;
+    if (flat != k[6] || (flat & ~mask))
+        return "FLAT_SHADE";
+    uint32_t writes[] = { k[3], k[4], e[0], e[1] };
+    uint32_t reads[] = { k[7], k[8], e[2], e[3] };
+    for (unsigned i = 0; i < 32; ++i) {
+        unsigned s = 4 * (i % 8);
+        unsigned w = (writes[i / 8] >> s) & 15, r = (reads[i / 8] >> s) & 15;
+        unsigned actual = legacy ? (i == 0 && inputs) : (p->param_channels[i / 8] >> s) & 15;
+        if (!!w != (i < n) || !!r != (i < inputs) || r != actual || (r & ~w))
+            return "channels";
+        unsigned control = d->controls[i];
+        if (i >= inputs) {
+            if (control)
+                return "undeclared control";
+            continue;
+        }
+        if (control & 0x320)
+            return "DEFAULT_VAL";
+        if ((control & 31) != i)
+            return "OFFSET";
+        if (((control >> 10) & 1) != ((flat >> i) & 1))
+            return "FLAT_SHADE";
+        if (control & ~0x41fu)
+            return "input mode";
+    }
+    return NULL;
+}
+
+/** @brief Reflect direct decorations of trusted, validated compiler output.
+ * Not a SPIR-V verifier. No external bytecode or decoration groups. */
+typedef struct {
+    uint32_t id, storage, location, builtin, set, binding;
+    bool flat, readonly;
+} interface_var;
+
+static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair_input *d)
+{
+    const uint32_t *w = module.data;
+    size_t end = module.count;
+    if (!w || end < 6 || end > 1048576 || w[0] != 0x07230203 || !w[3] || w[4])
+        return "module header";
+    interface_var vars[36];
+    size_t count = 0;
+    uint32_t main_id = 0, mode = 0;
+    bool legacy = !vertex && d->profile == RL_FAST_PS_CATALOG;
+    for (size_t at = 5; at < end; at += w[at] >> 16) {
+        const uint32_t *a = w + at;
+        uint32_t size = a[0] >> 16, op = a[0] & 65535;
+        if (!size || size > end - at)
+            return "module extent";
+        if (op == 15) {
+            if (main_id || size < 5 || a[1] != (vertex ? 0u : 4u) || a[3] != 0x6e69616d || a[4])
+                return "module entry";
+            main_id = a[2];
+        } else if (op == 16) {
+            if (vertex || mode || size != 3 || a[2] != 7)
+                return "execution mode";
+            mode = a[1];
+        } else if (op == 17) {
+            if (size != 2 || (a[1] != 1 && !(legacy && a[1] == 11)))
+                return "module capability";
+        } else if (op == 59) {
+            if (size < 4)
+                return "variable";
+            if (a[3] == 7)
+                continue;
+            if ((a[3] != 1 && a[3] != 3 && a[3] != 12) || count == 36 || !a[2])
+                return "variable class";
+            vars[count++] = (interface_var){ a[2], a[3], UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, false, false };
+        } else if (op == 10 || (op >= 73 && op <= 75) || op == 331 || op == 332 || op == 99 ||
+                   (op >= 227 && op <= 242 && !(legacy && op == 241)) || (op == 252 && !legacy)) {
+            return "module effects";
+        }
+    }
+    if (!main_id || (!vertex && mode != main_id))
+        return "module entry";
+    for (size_t at = 5; at < end; at += w[at] >> 16) {
+        const uint32_t *a = w + at;
+        if ((a[0] & 65535) != 71)
+            continue;
+        unsigned size = a[0] >> 16;
+        if (size < 3)
+            return "decoration";
+        for (size_t i = 0; i < count; ++i) {
+            interface_var *v = &vars[i];
+            if (v->id != a[1])
+                continue;
+            if (a[2] == 14 && size == 3 && !v->flat)
+                v->flat = true;
+            else if (a[2] == 24 && size == 3 && !v->readonly)
+                v->readonly = true;
+            else {
+                uint32_t *field = a[2] == 11 ? &v->builtin : a[2] == 30 ? &v->location :
+                                  a[2] == 33 ? &v->binding : a[2] == 34 ? &v->set : NULL;
+                if (!field || size != 4 || *field != UINT32_MAX || a[3] == UINT32_MAX)
+                    return "decoration";
+                *field = a[3];
+            }
+        }
+    }
+    uint32_t locations = 0, bindings = 0, builtins = 0, color = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const interface_var *v = &vars[i];
+        if (v->storage == 12) {
+            if (v->location != UINT32_MAX || v->builtin != UINT32_MAX || v->flat)
+                return "descriptor interface";
+            if (vertex && (v->set || v->binding != 2 || !v->readonly))
+                return "reader descriptor";
+            if (!vertex && !v->set && v->binding == 2)
+                return "descriptor collision";
+            if (!vertex && (!legacy || v->set != 1 || v->binding > 1))
+                return "PS descriptor";
+            if (bindings & (1u << v->binding))
+                return "duplicate descriptor";
+            bindings |= 1u << v->binding;
+        } else if (v->set != UINT32_MAX || v->binding != UINT32_MAX || v->readonly) {
+            return "IO descriptor";
+        } else if (v->builtin != UINT32_MAX) {
+            unsigned bit = v->storage == 1 ? 1 : 2;
+            if (!vertex || v->location != UINT32_MAX || v->flat || (builtins & bit) ||
+                v->builtin != (bit == 1 ? 42u : 0u))
+                return "builtin";
+            builtins |= bit;
+        } else if (!vertex && v->storage == 3) {
+            if (color || v->flat || v->location)
+                return "fragment color";
+            color = 1;
+        } else {
+            if (v->storage != (vertex ? 3u : 1u) || v->location >= d->input_count ||
+                (locations & (1u << v->location)))
+                return "location";
+            if (v->flat != ((d->candidate->link_key[6] >> v->location) & 1))
+                return "module interpolation";
+            locations |= 1u << v->location;
+        }
+    }
+    if (bindings != (vertex ? 4u : legacy ? 3u : 0u) || locations != d->input_written ||
+        builtins != (vertex ? 3u : 0u) || color != (vertex ? 0u : 1u))
+        return "incomplete interface";
+    return NULL;
+}
+
+const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_input *d, rl_fast_pair *out)
+{
+    if (!d || !out || d->version != 1 || d->complete != 1 || d->unknown)
+        return "schema";
+    if (!match || match != d->match || !d->candidate || match->candidate != d->candidate ||
+        !d->variant || match->variant != d->variant || !d->pixel || d->pixel_count != 1)
+        return "identity";
+    const rl_fast_candidate *c = match->candidate;
+    const rl_fast_variant *v = match->variant;
+    const rl_orbis_fast_launch *l = &match->launch;
+    const rl_orbis_graphics *p = d->pixel;
+    if ((v != &c->variants[0] && v != &c->variants[1]) || d->reader.data != c->reader.data ||
+        d->reader.count != c->reader.count || d->fragment.data != p->spv || p->spv_bytes % 4 ||
+        d->fragment.count != p->spv_bytes / 4)
+        return "identity";
+    if (c->version != 1 || c->stage != 2 || c->wave_size != 64 || v->waves != (v == &c->variants[0] ? 1u : 2u) ||
+        l->wave_size != 64 || l->stages != 0x82030 || l->primitive != RL_ORBIS_PRIM_POINTS || l->count != 1 ||
+        l->instances != 1 || l->out_primitive != 2 || c->idx_format != 1 || l->idx_format != 1 || l->pos_format != 4 ||
+        l->out_config != c->out_config)
+        return "geometry";
+    if (c->pos_format != 4 || c->vs_out_cntl || c->link_key[1] || d->clip)
+        return "clip";
+    bool legacy = d->profile == RL_FAST_PS_CATALOG;
+    if (!legacy && (d->profile != RL_FAST_PS_AUTHORED || p->requirements != RL_ORBIS_PS_PERSP_PARAM0 ||
+                    !d->input_count || p->code || p->code_bytes || d->original.data || d->original.count))
+        return "PS flags";
+    if (p->stage != 1 || p->wave_size != 64 || p->user_sgprs || p->rsrc1_mode != 0xc0000 || p->dx10_clamp_key ||
+        d->rsrc1 != p->rsrc1_mode || d->rsrc2 || d->input_addr != (legacy ? 0u : 2u) ||
+        d->input_addr != d->input_ena || p->ps_input_addr != d->input_addr || d->baryc)
+        return "pixel launch";
+    if (effects(p))
+        return "PS side effects";
+    const char *stop = raster_state(d);
+    if (!stop)
+        stop = links(d);
+    if (!stop && legacy)
+        stop = catalog(d);
+    if (!stop)
+        stop = reflect(d->reader, true, d);
+    if (!stop)
+        stop = reflect(d->fragment, false, d);
+    if (stop)
+        return stop;
+    *out = (rl_fast_pair){ c, v, p, d->reader, d->fragment, d->input_count, d->profile, d->width, d->height };
+    return NULL;
+}
+
+const char *rl_orbis_fast_pair_record(const rl_fast_pair *pair, rl_fast_words record)
+{
+    if (!pair || !pair->candidate || !record.data || record.count != pair->candidate->publication_words)
+        return "record extent";
+    const rl_fast_candidate *c = pair->candidate;
+    if (c->publication_abi == 1)
+        return record.count == 901 && !pair->count ? NULL : "record extent";
+    if ((c->publication_abi != 2 && c->publication_abi != 3) || record.count < (c->publication_abi == 2 ? 910u : 914u))
+        return "record extent";
+    if (memcmp(record.data + 901, c->link_key, sizeof c->link_key) ||
+        (c->publication_abi == 3 && memcmp(record.data + 910, c->link_extension, sizeof c->link_extension)))
+        return "record key";
+    return NULL;
+}
