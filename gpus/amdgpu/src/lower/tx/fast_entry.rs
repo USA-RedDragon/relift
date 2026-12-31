@@ -37,6 +37,7 @@ pub(super) struct Hooks {
     pub(super) exchange: Option<Step>,
     pub(super) emit: Option<Emit>,
     pub(super) scalar_reads: Option<Vec<u128>>,
+    pub(super) guarded: Option<u8>,
     pub(super) narrow: crate::lower::ngg::fast_narrow::ProofSet,
     pub(super) inspect: Option<Inspect>,
     pub(super) commit: Option<Step>,
@@ -462,6 +463,18 @@ impl Plan {
             return t.when(ok, |t| emit(t, wave, k, i));
         };
         let mask = *masks.get(k).ok_or_else(|| stop("scalar proof"))?;
+        let guarded = self.hooks.guarded.map(|r| (r, t.reg_var(true, 0x1_0006)));
+        let ok = if let Some((r, ready)) = guarded
+            && mask & (1_u128 << r) != 0
+        {
+            let value = t.ld(ready);
+            let absent = t.testk(op::I_EQUAL, value, 0);
+            let bad = t.and_b(ok, absent);
+            wave.fail(t, bad, USERS);
+            wave.ok(t)
+        } else {
+            ok
+        };
         t.access = Some(super::RegisterAccess::default());
         if let Some(proof) = self.hooks.narrow.get(&k) {
             t.narrow_tracking = Some(proof.tracking(i).ok_or_else(|| stop("sibling site"))?);
@@ -473,6 +486,18 @@ impl Plan {
             return Err(stop("sibling proof not consumed"));
         }
         let actual = t.access.take().ok_or_else(|| stop("scalar observation"))?;
+        if let Some((r, ready)) = guarded
+            && actual
+                .write
+                .contains(&super::Register::Scalar(u32::from(r)))
+        {
+            let healthy = wave.ok(t);
+            t.when(healthy, |t| {
+                let one = t.cu(1);
+                t.st(ready, one);
+                Ok(())
+            })?;
+        }
         if actual
             .read
             .iter()

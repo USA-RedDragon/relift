@@ -1,4 +1,6 @@
 //! Conditional software Wave64 modules. Not draw admission or an ordinary VS.
+mod cap;
+
 use super::fast_entry::{self, Hooks, Wave};
 pub use super::fast_entry::{COMPACT_SLOTS, EntryLayout};
 use super::fast_links::Links;
@@ -121,6 +123,7 @@ pub struct Requirements {
     pub scalars: Vec<u8>,
     pub rows: Vec<(u8, u64)>,
     proven: BTreeMap<usize, u128>,
+    guarded: Option<u8>,
 }
 
 impl Requirements {
@@ -188,10 +191,9 @@ pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
             }
         }
     }
-    if scalars.len() > contract.controls().users() as usize {
-        return Err("FAST user capacity".into());
-    }
+    let guarded = cap::refine(contract, &mut scalars, &mut proven)?;
     Ok(Requirements {
+        guarded,
         proven,
         scalars: scalars.into_iter().collect(),
         rows: rows.into_iter().collect(),
@@ -350,6 +352,7 @@ pub fn emit_with_images<'a>(
         single_phase,
         scratch_words,
         scalar_reads: Some(scalar_reads),
+        guarded: key.guarded,
         init: Some(match (math_bank, single_phase) {
             (true, false) => init::<true, true>,
             (false, false) => init::<false, true>,
