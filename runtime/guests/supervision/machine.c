@@ -127,8 +127,12 @@ static void lcd_slot(sv_machine *m)
         return;
     l->line = 0;
     l->field ^= 1u;
-    if (!l->field)
+    if (!l->field) {
+        for (uint32_t y = 0; y < SV_LCD_H; y++)
+            for (uint32_t x = 0; x < SV_LCD_W; x++)
+                l->picture[y][x] = (uint8_t)(l->plane[0][y][x] | l->plane[1][y][x] << 1);
         l->frames++;
+    }
 }
 
 static uint32_t tap_bit(const sv_machine *m) { return m->sys & SV_SYS_SLOW_TIMER ? 13u : 7u; }
@@ -436,7 +440,7 @@ uint32_t sv_code_source(const sv_machine *m, uint16_t addr, uint32_t *off)
 
 uint8_t sv_pixel(const sv_machine *m, uint32_t x, uint32_t y)
 {
-    return (uint8_t)(m->lcd.plane[0][y][x] | m->lcd.plane[1][y][x] << 1);
+    return m->lcd.picture[y][x];
 }
 
 static const uint32_t original[4] = {0x93C29Au, 0x83B08Fu, 0x5E8677u, 0x456967u};

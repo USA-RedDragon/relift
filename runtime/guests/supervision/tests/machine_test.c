@@ -175,6 +175,23 @@ TEST(sv_display_off_blanks_and_wide_lines_step_0x70)
 #define FRAME 78720u
 #define LINE 246u
 
+TEST(sv_render_keeps_the_completed_pair_while_the_next_field_scans)
+{
+    static uint32_t pic[SV_LCD_W * SV_LCD_H];
+    boot(2);
+    plot(0, 0, 3, 0x30);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_catch_up(&m, FRAME);
+    sv_write(&m, SV_VRAM_BASE, 0, FRAME);
+    sv_catch_up(&m, FRAME + LINE);
+    CHECK_EQ(m.lcd.plane[0][0][0], 0);
+    sv_render(&m, pic, SV_LCD_W);
+    CHECK_EQ(pic[0], sv_rgb(3));
+    sv_catch_up(&m, 2u * FRAME);
+    sv_render(&m, pic, SV_LCD_W);
+    CHECK_EQ(pic[0], sv_rgb(0));
+}
+
 TEST(sv_lcd_enable_waits_for_the_frame_and_writes_blank_it)
 {
     boot(2);

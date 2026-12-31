@@ -113,6 +113,8 @@ typedef struct sv_lcd {
     bool quirk, on, blank;
     /** @brief Bit planes: plane[f][y][x] is what field f last sent to pixel (x, y). */
     uint8_t plane[2][SV_LCD_H][SV_LCD_W];
+    /** @brief Tone codes of the last completed pair, independent of the live scan. */
+    uint8_t picture[SV_LCD_H][SV_LCD_W];
     /** @brief Frames (field pairs) completed. */
     uint64_t frames;
 } sv_lcd;
@@ -170,7 +172,7 @@ uint32_t sv_bank_index(const sv_machine *m, uint8_t b);
 uint32_t sv_code_source(const sv_machine *m, uint16_t addr, uint32_t *off);
 /** @brief The clocks of one field at the current sizes. */
 uint64_t sv_field_clocks(const sv_machine *m);
-/** @brief The 2-bit level of pixel (x, y) from the two fields' planes. */
+/** @brief The 2-bit level of pixel (x, y) from the last completed pair of fields. */
 uint8_t sv_pixel(const sv_machine *m, uint32_t x, uint32_t y);
 /** @brief The RGB of a 2-bit level (0 lightest). */
 uint32_t sv_rgb(uint8_t level);
