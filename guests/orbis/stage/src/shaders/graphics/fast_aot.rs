@@ -6,7 +6,7 @@ use super::super::{OrdinaryLaunch, ordinary_launch};
 use super::{table, word};
 use relift_gpu_amdgpu::cfg::Graph;
 use relift_gpu_amdgpu::lower::fast_aot::{Contract, Controls};
-use relift_gpu_amdgpu::lower::fast_body::COMPACT_SLOTS;
+use relift_gpu_amdgpu::lower::fast_body::{COMPACT_SLOTS, Conditional, Pixel, emit_keyed};
 use relift_gpu_amdgpu::lower::fast_graph::OrdinaryGraph;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -106,15 +106,125 @@ fn binary(words: &[u32], waves: Option<u32>) -> Result<Value, String> {
     Ok(json!({"sha256": digest(words), "words": words}))
 }
 
+/// A sealed pair borrowed from one checked contract. Both workers, all live
+/// requirements and the original (not normalized) words remain available.
+/// No JSON importer, user-supplied emitter or runtime catalog insertion.
+pub struct PointPair<'a> {
+    pub sh: &'a BTreeMap<u32, u32>,
+    pub context: &'a BTreeMap<u32, u32>,
+    pub variants: [Conditional<'a>; 2],
+}
+
+impl PointPair<'_> {
+    pub const VERSION: u32 = 1;
+}
+
+/// Present only a complete compiler-produced pair for a single authored key.
+/// Entry versions 1 through 4 are independent of the legacy inventory format.
+/// The consumer receives no grant, actual wave count, placement or entry values.
+pub fn with_point_pair<T>(
+    header: &[u8],
+    code: &[u8],
+    users: &[u8],
+    math_bank: bool,
+    pixel: Option<Pixel<'_>>,
+    ranges: Option<u32>,
+    consume: impl FnOnce(&PointPair<'_>) -> T,
+) -> Result<T, String> {
+    let key = Key::read(header, code, users, math_bank)?;
+    if header[92] != 4 || key.sh.len() != 4 || key.context.len() != 6 {
+        return Err("FAST point register set".into());
+    }
+    let contract = key.contract()?;
+    let emit = |waves| emit_keyed(&contract, waves, users, math_bank, pixel, ranges);
+    let variants = [emit(1)?, emit(2)?];
+    let [a, b] = &variants;
+    if a.waves != 1
+        || b.waves != 2
+        || a.original != key.original
+        || b.original != key.original
+        || a.users != users
+        || b.users != users
+        || a.entry_users != b.entry_users
+        || a.unsupplied_users != b.unsupplied_users
+        || a.rows != b.rows
+        || a.math_bank != math_bank
+        || b.math_bank != math_bank
+        || a.ranges != ranges
+        || b.ranges != ranges
+        || a.images != b.images
+        || a.image_capacity != b.image_capacity
+        || a.link_key != b.link_key
+        || a.link_extension != b.link_extension
+        || a.publication_words != b.publication_words
+        || a.scratch_words != b.scratch_words
+        || a.entry_layout.version != b.entry_layout.version
+        || a.reader.is_empty()
+        || a.reader != b.reader
+        || a.compute.is_empty()
+        || b.compute.is_empty()
+        || a.compute == b.compute
+    {
+        return Err("FAST inconsistent point pair".into());
+    }
+    Ok(consume(&PointPair {
+        sh: &key.sh,
+        context: &key.context,
+        variants,
+    }))
+}
+
 impl Key {
-    fn check(&self) -> Result<Contract<'_>, String> {
+    fn read(header: &[u8], code: &[u8], users: &[u8], math_bank: bool) -> Result<Self, String> {
+        if header.len() < 96 || &header[..8] != b"1234\x18\0\0\0" || header[90] != 2 {
+            return Err("FAST geometry header".into());
+        }
+        if code.is_empty()
+            || !code.len().is_multiple_of(4)
+            || code.len() != word(&header[68..]) as usize
+        {
+            return Err("FAST code extent".into());
+        }
+        let loads = &[(0, header)];
+        let sh = table(loads, 0, header, 32, usize::from(header[92])).ok_or("FAST SH table")?;
+        let context = table(loads, 0, header, 24, 6).ok_or("FAST context table")?;
+        if sh.contains_key(&0x48) {
+            return Err("FAST vertex program".into());
+        }
+        if super::Catalog::default()
+            .lower(loads, 0, 0, header, code)
+            .is_ok()
+        {
+            return Err("FAST ordinary row wins".into());
+        }
+        Ok(Self {
+            original: code
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(u32::from_le_bytes)
+                .collect(),
+            sh,
+            context,
+            users: users.to_vec(),
+            math_bank,
+        })
+    }
+
+    fn contract(&self) -> Result<Contract<'_>, String> {
         let controls = Controls::from_tables(2, Contract::WAVE, &self.sh, &self.context)?;
         let [r1, r2] = controls.gs_resources();
         ordinary_launch(r1, r2)?;
         let graph = Graph::decode_fragment(OrdinaryLaunch, &self.original)
             .map_err(|error| format!("FAST ordinary graph {error:?}"))?;
         let graph = OrdinaryGraph::compare(&self.original, &graph)?;
-        let contract = Contract::check(graph, controls)?;
+        Contract::check(graph, controls)
+    }
+
+    fn check(&self) -> Result<Contract<'_>, String> {
+        let contract = self.contract()?;
+        let controls = contract.controls();
         if contract
             .graph()
             .graph()
@@ -212,40 +322,7 @@ impl Catalog {
         math_bank: bool,
         emitter: &impl Emitter,
     ) -> Result<(), String> {
-        if header.len() < 96 || &header[..8] != b"1234\x18\0\0\0" || header[90] != 2 {
-            return Err("FAST geometry header".into());
-        }
-        if code.is_empty()
-            || !code.len().is_multiple_of(4)
-            || code.len() != word(&header[68..]) as usize
-        {
-            return Err("FAST code extent".into());
-        }
-        let loads = &[(0, header)];
-        let sh = table(loads, 0, header, 32, usize::from(header[92])).ok_or("FAST SH table")?;
-        let context = table(loads, 0, header, 24, 6).ok_or("FAST context table")?;
-        if sh.contains_key(&0x48) {
-            return Err("FAST vertex program".into());
-        }
-        if super::Catalog::default()
-            .lower(loads, 0, 0, header, code)
-            .is_ok()
-        {
-            return Err("FAST ordinary row wins".into());
-        }
-        let key = Key {
-            original: code
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .copied()
-                .map(u32::from_le_bytes)
-                .collect(),
-            sh,
-            context,
-            users: users.to_vec(),
-            math_bank,
-        };
+        let key = Key::read(header, code, users, math_bank)?;
         let contract = key.check()?;
         let required = emitter.requirements(&contract)?;
         if required.math_table_required && !math_bank {
