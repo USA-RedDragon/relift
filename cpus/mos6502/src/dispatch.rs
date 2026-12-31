@@ -38,21 +38,42 @@ pub fn callback<'a>(pc: u16, at: impl Fn(u16) -> Option<&'a [u8]>) -> Option<(u1
     if store(last)? != slot.checked_add(1)? {
         return None;
     }
-    let mut pc = pc.wrapping_add(2 + last.len() as u16);
-    for _ in 0..64 {
+    let jump = consume(pc.wrapping_add(2 + last.len() as u16), slot, at, |_| false)?;
+    Some((slot, u16::from_le_bytes([lo, hi]), jump))
+}
+
+fn consume<'a>(
+    mut pc: u16,
+    slot: u16,
+    at: impl Fn(u16) -> Option<&'a [u8]>,
+    ram: impl Fn(u16) -> bool,
+) -> Option<u16> {
+    if (0xff..=0x1ff).contains(&slot) {
+        return None;
+    }
+    for _ in 0..128 {
         let ins = at(pc)?;
         match *ins {
             [0x6c, l, h] if u16::from_le_bytes([l, h]) == slot => {
-                return Some((slot, u16::from_le_bytes([lo, hi]), pc));
+                return Some(pc);
             }
             [0x20 | 0x4c, l, h] => pc = u16::from_le_bytes([l, h]),
             [0x80, rel] => pc = pc.wrapping_add(2).wrapping_add_signed(rel as i8 as i16),
-            [0x64 | 0x84..=0x86, z] if !(slot..=slot + 1).contains(&u16::from(z)) => {
+            [0x9c, l, h]
+                if !(slot..=slot + 1).contains(&u16::from_le_bytes([l, h]))
+                    && ram(u16::from_le_bytes([l, h])) =>
+            {
+                pc = pc.wrapping_add(3)
+            }
+            [0xbd | 0xbc | 0xb9 | 0x7d, _, _] => pc = pc.wrapping_add(3),
+            [0x06 | 0x26 | 0xe6 | 0x64 | 0x84..=0x86, z]
+                if !(slot..=slot + 1).contains(&u16::from(z)) =>
+            {
                 pc = pc.wrapping_add(2)
             }
             [
-                0x08 | 0x18 | 0x38 | 0x48 | 0x5a | 0x68 | 0x7a | 0x8a | 0x98 | 0xa8 | 0xaa | 0xda
-                | 0xea | 0xfa | 0x1a | 0x3a,
+                0x0a | 0x4a | 0x88 | 0xc8 | 0x08 | 0x18 | 0x38 | 0x48 | 0x5a | 0x68 | 0x7a | 0x8a
+                | 0x98 | 0xa8 | 0xaa | 0xda | 0xea | 0xfa | 0x1a | 0x3a,
             ] => pc = pc.wrapping_add(1),
             [
                 0x10
@@ -63,6 +84,8 @@ pub fn callback<'a>(pc: u16, at: impl Fn(u16) -> Option<&'a [u8]>) -> Option<(u1
                 | 0xb0
                 | 0xd0
                 | 0xf0
+                | 0x49
+                | 0x29
                 | 0x65
                 | 0x69
                 | 0xa0
@@ -164,12 +187,70 @@ impl Table {
         Some(Self { slot, low, mask })
     }
 
+    /// Follow a doubled index used by two adjacent ROM loads. Accept
+    /// only the consuming transfer, not another user of the same slot.
+    pub fn indexed<'a>(
+        pc: u16,
+        at: impl Fn(u16) -> Option<&'a [u8]>,
+        ram: impl Fn(u16) -> bool,
+    ) -> Option<(Self, u16)> {
+        let [op @ (0xbd | 0xb9), l, h] = *at(pc)? else {
+            return None;
+        };
+        let low = u16::from_le_bytes([l, h]);
+        let (transfer, inc) = if op == 0xbd {
+            (0xaa, 0xe8)
+        } else {
+            (0xa8, 0xc8)
+        };
+        let opcode = matches!(at(pc.checked_sub(4)?), Some([0xa9, 0x4c]))
+            && matches!(at(pc.checked_sub(2)?), Some([0x85, _]));
+        let index = if opcode { pc.checked_sub(4)? } else { pc };
+        if at(index.checked_sub(1)?)? != [transfer] || at(index.checked_sub(2)?)? != [0x0a] {
+            return None;
+        }
+        let mask = match at(index.checked_sub(4)?) {
+            Some([0x29, m]) => m & 127,
+            _ => 127,
+        };
+        let first = at(pc.checked_add(3)?)?;
+        let slot = store(first)?;
+        if !ram(slot) || !ram(slot.checked_add(1)?) {
+            return None;
+        }
+        let mut pos = pc.checked_add(3 + first.len() as u16)?;
+        let advance = at(pos)? == [inc];
+        pos = pos.checked_add(u16::from(advance))?;
+        let [next, x, y] = *at(pos)? else { return None };
+        if next != op
+            || u16::from_le_bytes([x, y]).checked_add(u16::from(advance))? != low.checked_add(1)?
+        {
+            return None;
+        }
+        let second = at(pos.checked_add(3)?)?;
+        if store(second)? != slot.checked_add(1)? {
+            return None;
+        }
+        pos = pos.checked_add(3 + second.len() as u16)?;
+        let jump = if opcode {
+            let installed = store(at(pc.checked_sub(2)?)?)?;
+            if installed.checked_add(1)? != slot || jsr(at(pos)?)? != installed {
+                return None;
+            }
+            pos
+        } else {
+            consume(pos, slot, at, ram)?
+        };
+        Some((Self { slot, low, mask }, jump))
+    }
+
     /// Require a bounded index or a code boundary at the first entry.
     /// Reject the whole vector when any selected destination fails to decode.
     pub fn targets(
         &self,
         read: impl Fn(u16) -> Option<u8>,
         code: impl Fn(u16) -> bool,
+        boundary: impl Fn(u16) -> bool,
     ) -> Option<Vec<u16>> {
         let word = |addr: u16| {
             Some(u16::from_le_bytes([
@@ -188,11 +269,22 @@ impl Table {
             if i as u8 & !self.mask != 0 {
                 continue;
             }
-            let t = word(self.low.checked_add(i * 2)?)?;
-            if !code(t) || (self.low..self.low.checked_add(extent)?).contains(&t) {
+            let address = self.low.checked_add(i * 2)?;
+            if i != 0 && boundary(address) {
+                break;
+            }
+            let t = word(address)?;
+            if !code(t) || (self.low..=address).contains(&t) {
                 return None;
             }
             targets.push(t);
+        }
+        let bytes = targets.len() as u16 * 2;
+        if targets
+            .iter()
+            .any(|t| (self.low..self.low.saturating_add(bytes)).contains(t))
+        {
+            return None;
         }
         Some(targets)
     }

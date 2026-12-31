@@ -109,7 +109,9 @@ impl Map for Cart<'_> {
         }
     }
     fn table_roots(&self, report: &mapped::Report) -> Vec<mapped::TableRoots> {
-        super::tables::roots(self.0, report, |pc, bank| self.fetch(pc, bank).is_some())
+        super::tables::roots(self.0, report, &self.2.borrow(), |pc, bank| {
+            self.fetch(pc, bank).is_some()
+        })
     }
     fn scoped_returns(&self) -> bool {
         self.3

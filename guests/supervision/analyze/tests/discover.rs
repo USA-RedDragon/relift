@@ -190,6 +190,119 @@ fn a_word_fetch_helper_dispatches_through_ram_or_a_copied_callback() {
 }
 
 #[test]
+fn an_operand_that_looks_like_a_jump_does_not_split_a_dispatch_table() {
+    let mut rom = cart(2);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0xad, 0x20, 0x20, 0xd0, 2, 0xb1, 0x4c, 0x02, 0xd0, 0x20, 6, 0xd0, 0xad, 0x20, 0x20,
+            0x0a, 0xaa, 0xbd, 0, 0xd0, 0x85, 0x42, 0xbd, 1, 0xd0, 0x85, 0x43, 0x6c, 0x42, 0,
+        ],
+    );
+    fixed(
+        &mut rom,
+        0xd000,
+        &[0x10, 0xe4, 0x20, 0xe5, 0x30, 0xe6, 0x60],
+    );
+    for addr in [0xe410, 0xe520, 0xe630] {
+        let [lo, hi] = u16::to_le_bytes(addr);
+        fixed(&mut rom, addr, &[0x4c, lo, hi]);
+    }
+    let r = analyze(&Image::new(&rom), &[0xe006], Config::default());
+    assert!(has(&r, FIXED_SOURCE, 0xe005) && has(&r, FIXED_SOURCE, 0xe006));
+    assert!(has(&r, FIXED_SOURCE, 0xe630));
+}
+
+#[test]
+fn masked_table_survives_disjoint_work_until_the_call_stub() {
+    for scratch in [0x24, 0x42] {
+        let mut rom = cart(2);
+        fixed(
+            &mut rom,
+            0xe000,
+            &[
+                0xad, 0x20, 0x20, 0x29, 1, 0x0a, 0xa8, 0xb9, 0, 0xd0, 0x85, 0x42, 0xb9, 1, 0xd0,
+                0x85, 0x43, 0xbd, 0, 4, 0x64, scratch, 0x06, scratch, 0x26, scratch, 0xda, 0x20, 0,
+                0xe1, 0x4c, 0x1d, 0xe0,
+            ],
+        );
+        fixed(&mut rom, 0xe100, &[0x6c, 0x42, 0]);
+        fixed(&mut rom, 0xd000, &[0x60, 0xe4, 0x70, 0xe5, 0x60, 0xe6]);
+        for addr in [0xe460, 0xe570, 0xe660] {
+            let [l, h] = u16::to_le_bytes(addr);
+            fixed(&mut rom, addr, &[0x4c, l, h]);
+        }
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert_eq!(has(&r, FIXED_SOURCE, 0xe460), scratch == 0x24);
+        assert_eq!(has(&r, FIXED_SOURCE, 0xe570), scratch == 0x24);
+        assert!(!has(&r, FIXED_SOURCE, 0xe660));
+    }
+}
+
+#[test]
+fn a_called_routine_marks_the_end_of_a_ram_jump_table() {
+    let mut rom = cart(2);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0x20, 4, 0xd0, 0xad, 0x20, 0x20, 0x0a, 0xaa, 0xa9, 0x4c, 0x85, 0x50, 0xbd, 0, 0xd0,
+            0x85, 0x51, 0xbd, 1, 0xd0, 0x85, 0x52, 0x20, 0x50, 0, 0x4c, 0x19, 0xe0,
+        ],
+    );
+    fixed(&mut rom, 0xd000, &[0x60, 0xe4, 0x70, 0xe5, 0x60, 0xe6]);
+    for addr in [0xe460, 0xe570, 0xe660] {
+        fixed(&mut rom, addr, &[0x60]);
+    }
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, RAM_SOURCE, 0x50));
+    assert!(has(&r, FIXED_SOURCE, 0xe460) && has(&r, FIXED_SOURCE, 0xe570));
+    assert!(!has(&r, FIXED_SOURCE, 0xe660));
+    assert!(!r.complete());
+}
+
+#[test]
+fn word_pairs_stop_at_the_first_handler_and_keep_the_live_bank() {
+    for increment in [false, true] {
+        let mut rom = cart(2);
+        fixed(
+            &mut rom,
+            0xe000,
+            &[0xa9, 0x20, 0x8d, 0x26, 0x20, 0x4c, 0, 0x80],
+        );
+        let mut program = vec![0xad, 0x20, 0x20, 0x0a, 0xaa, 0xbd, 0, 0x81, 0x85, 0x42];
+        if increment {
+            program.push(0xe8);
+        }
+        program.extend([
+            0xbd,
+            u8::from(!increment),
+            0x81,
+            0x85,
+            0x43,
+            0x9c,
+            0x20,
+            0x0e,
+            0x6c,
+            0x42,
+            0,
+        ]);
+        banked(&mut rom, 1, 0x8000, &program);
+        banked(&mut rom, 1, 0x8100, &[4, 0x81, 0x40, 0x83, 0x60, 0x84]);
+        for addr in [0x8340, 0x8460, 0x8140, 0x8304] {
+            let [lo, hi] = u16::to_le_bytes(addr);
+            banked(&mut rom, 1, addr, &[0x4c, lo, hi]);
+        }
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert!(has(&r, 1, 0x8104) && has(&r, 1, 0x8340));
+        assert!(!has(&r, 1, 0x8460) && !has(&r, 1, 0x8140) && !has(&r, 1, 0x8304));
+        assert!(!has(&r, 0, 0x8104));
+        assert!(!r.complete());
+    }
+}
+
+#[test]
 fn a_callback_requires_one_intact_definition_at_the_jump() {
     for middle in [
         vec![0xe6, 0x16],
