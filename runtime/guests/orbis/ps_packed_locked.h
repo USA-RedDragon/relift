@@ -20,6 +20,44 @@ static const char *pix1_lock(void)
     return NULL;
 }
 
+static const char *pix1_target_locked(const rl_ps_draw_owner *owner, uint64_t addr, size_t bytes, uint8_t **guest)
+{
+    if (!ps_versions_held || !owner || !owner->count || owner->count > RL_PS_DRAW_RANGES || !guest ||
+        owner->map != g_versions_map)
+        return "PIX1 owner";
+    const rl_ps_draw_witness *target = NULL;
+    uint64_t end = 0;
+    for (unsigned i = 0; i < owner->count; ++i) {
+        const rl_ps_draw_witness *w = &owner->ranges[i];
+        if (w->range.addr < end)
+            return "PIX1 overlap";
+        if (w->range.target) {
+            if (target || w->range.addr != addr || w->range.bytes != bytes)
+                return "PIX1 target";
+            target = w;
+        }
+        rl_orbis_direct_run run;
+        const char *reason = ps_draw_run_locked(w->range, &run);
+        if (reason)
+            return reason;
+        if (w->lifetime != run.lifetime || w->view != run.view || w->offset != run.offset)
+            return "PIX1 remapped";
+        if (!rl_versions_match_locked(run.addr, run.size, w->token))
+            return "PIX1 stale version";
+        end = run.addr + run.size;
+    }
+    if (!target)
+        return "PIX1 missing target";
+#if defined(__linux__)
+    uint8_t *view = direct_view_at(addr)->alloc->delta_view;
+    if (view) {
+        *guest = view + target->offset;
+        return NULL;
+    }
+#endif
+    return "PIX1 cold backing";
+}
+
 static const char *pix1_targets_locked(const rl_ps_draw_owner *owner, const ps_plane *planes, unsigned count,
                                        uint8_t *guest[2])
 {
