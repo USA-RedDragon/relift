@@ -56,7 +56,7 @@ impl Options {
             [
                 [0xf8000941, ..],
                 [0xf80000cf, ..],
-                [0xf80008df, ..],
+                [0xf80008d1 | 0xf80008df, ..],
                 rest @ ..,
             ] => (rest, 3),
             _ => return Err(bad),

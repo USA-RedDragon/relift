@@ -54,13 +54,14 @@ impl Options {
             [
                 [0xf8000941, ..],
                 [0xf80000cf, ..],
-                [0xf80008df, ..],
+                [word @ (0xf80008d1 | 0xf80008df), ..],
                 rest @ ..,
             ] => {
-                if pos != 0x44 || out != 0x0040000f {
+                let mask = word & 15;
+                if pos != 0x44 || out != 0x00400000 | mask {
                     return Err(stop("POS1 clip controls"));
                 }
-                (15, rest)
+                (mask, rest)
             }
             _ => return Err(stop("PRIM/POS sequence")),
         };
@@ -231,15 +232,16 @@ impl Links {
         let out = m.t_ptr(3, vec4);
         let position = m.global(out, 3);
         m.deco(position, 11, &[0]);
-        let mut outputs = vec![(position, vec4, 0, 15)];
+        let mut outputs = vec![(position, vec4, 0, 15, 4)];
         for (id, en, offset) in self.active() {
             if id == 2 {
-                let distances = m.t_array(f, 4);
+                let count = en.count_ones();
+                let distances = m.t_array(f, count);
                 let ptr = m.t_ptr(3, distances);
                 let clip = m.global(ptr, 3);
                 m.deco(clip, 11, &[3]);
                 inst(&mut m.caps, op::CAPABILITY, &[32]);
-                outputs.push((clip, distances, offset, en));
+                outputs.push((clip, distances, offset, en, count));
             } else if id - 3 < self.key[5] {
                 let n = id - 3;
                 let var = m.global(out, 3);
@@ -248,7 +250,7 @@ impl Links {
                     m.deco(var, 14, &[]);
                 }
                 let read = (self.key[7 + n as usize / 8] >> (4 * (n % 8))) & 15;
-                outputs.push((var, vec4, offset, read));
+                outputs.push((var, vec4, offset, read, 4));
             }
         }
         let main = m.id();
@@ -270,7 +272,7 @@ impl Links {
         let base = m.emit(op::I_MUL, u, &[index, stride]);
         let word = m.t_ptr(12, u);
         let zero = m.c_u32(0);
-        for (var, ty, offset, mask) in outputs {
+        for (var, ty, offset, mask, count) in outputs {
             let parts = [0, 1, 2, 3].map(|c| {
                 if mask & (1 << c) == 0 {
                     return m.c_f32(0);
@@ -281,7 +283,7 @@ impl Links {
                 let bits = m.emit(op::LOAD, u, &[ptr]);
                 m.bitcast(f, bits)
             });
-            let value = m.emit(op::COMPOSITE_CONSTRUCT, ty, &parts);
+            let value = m.emit(op::COMPOSITE_CONSTRUCT, ty, &parts[..count as usize]);
             m.emit_void(op::STORE, &[var, value]);
         }
         m.emit_void(op::RETURN, &[]);

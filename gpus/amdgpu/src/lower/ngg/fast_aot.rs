@@ -511,7 +511,7 @@ fn slots(
     if exports.get(1).map(word) != Some(if clip { 0xf80000cf } else { 0xf80008cf }) {
         return Err("FAST POS0");
     }
-    if clip && word(&exports[2]) != 0xf80008df {
+    if clip && !matches!(word(&exports[2]), 0xf80008d1 | 0xf80008df) {
         return Err("FAST POS1");
     }
     let params = &exports[2 + usize::from(clip)..];
@@ -532,7 +532,12 @@ fn slots(
     if controls.position != if clip { 0x44 } else { 4 } {
         return Err("FAST position format");
     }
-    if controls.output != if clip { 0x40000f } else { 0 } {
+    let output = if clip {
+        0x400000 | u32::from(exports[2].mask)
+    } else {
+        0
+    };
+    if controls.output != output {
         return Err("FAST output control");
     }
     let config = if params.is_empty() {

@@ -44,6 +44,11 @@ fn controls_for(linked: bool) -> Controls {
 }
 
 fn configured(count: u32, linked: bool) -> Controls {
+    clip_controls(count, if linked { 15 } else { 0 })
+}
+
+fn clip_controls(count: u32, mask: u32) -> Controls {
+    let linked = mask != 0;
     let sh = [
         (0xc8, 0),
         (0xc9, 0),
@@ -54,7 +59,7 @@ fn configured(count: u32, linked: bool) -> Controls {
     let ctx = [
         (0x1b1, if linked { 4 } else { 128 }),
         (0x1c3, if linked { 0x44 } else { 4 }),
-        (0x207, if linked { 0x40000f } else { 0 }),
+        (0x207, if linked { 0x400000 | mask } else { 0 }),
         (0x1c2, 1),
         (0x2d3, 128),
         (0x2e4, 0),
@@ -280,6 +285,7 @@ struct Case {
     clobber: bool,
     bad_index: bool,
     mul_nan: bool,
+    clip_x: bool,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -580,12 +586,20 @@ impl Case {
                 publication[512..518].copy_from_slice(&[0, 1, 2, 2, 1, 3]);
             }
             if self.extra == Extra::Linked {
-                let key = [2, 15, 3, 0xfff, 0, 3, 4, 0xfff, 0];
+                let clip = if self.clip_x { 1 } else { 15 };
+                let key = [2, clip, 3, 0xfff, 0, 3, 4, 0xfff, 0];
                 assert_eq!(module.link_key, Some(key));
                 assert_eq!(capacity, 910 + 512 * 4);
                 publication[901..910].copy_from_slice(&key);
                 for plane in 0..4 {
                     for k in 0..4 {
+                        if plane == 0 && self.clip_x {
+                            let at = 16 + 2 * 640 + k * 5;
+                            want[at] = 1;
+                            want[at + 1] = Y[k].to_bits();
+                            publication[910 + k * 4] = Y[k].to_bits();
+                            continue;
+                        }
                         let value = if plane == 0 {
                             [1_f32.to_bits(); 4]
                         } else {
@@ -906,6 +920,67 @@ fn joined_overlapping_mask() {
 fn joined_image_and_rejection() {
     joined(Extra::Image, "resinfo");
     joined(Extra::Invalid, "image_fault");
+}
+
+/// POS1.x carries Y, clipping the negative-Y half of the quad. The other
+/// selectors name unallocated VGPRs and must not be read or published.
+#[test]
+fn single_clip_distance() {
+    use relift_gpu_amdgpu::lower::fast_body::{Pixel, emit_keyed};
+    let mut words = extended(false, Extra::Linked);
+    let site = words.iter().position(|&w| w == 0xf80008df).unwrap();
+    assert_eq!(
+        Contract::check(graph(&words), clip_controls(9, 1)).unwrap_err(),
+        "FAST output control"
+    );
+    words[site..site + 2].copy_from_slice(&[0xf80008d1, 0xffffff0b]);
+    let pixel = Pixel {
+        channels: [0xfff, 0, 0, 0],
+        flat: 4,
+        controls: &[0, 1, 0x402],
+        provoking_last: false,
+    };
+    let c = Contract::check(graph(&words), clip_controls(9, 1)).unwrap();
+    for waves in [1, 2] {
+        let module = emit_keyed(&c, waves, &USERS, false, Some(pixel), None).unwrap();
+        assert!(!module.rows.iter().any(|&(reg, _)| reg == 255));
+        assert!(
+            emit(&c, waves, &USERS, false)
+                .unwrap_err()
+                .contains("POS1 reader")
+        );
+        let mut constants = HashMap::new();
+        let mut lengths = Vec::new();
+        let mut reader = &module.reader[5..];
+        while let Some(&head) = reader.first() {
+            let (inst, rest) = reader.split_at((head >> 16) as usize);
+            reader = rest;
+            match head as u16 {
+                op::CONSTANT => {
+                    constants.insert(inst[2], inst[3]);
+                }
+                op::TYPE_ARRAY => lengths.push(constants[&inst[3]]),
+                _ => {}
+            }
+        }
+        assert_eq!(lengths, [1]);
+        fixture(&format!("clipx{waves}"), "reader", &module.reader);
+        Case {
+            extra: Extra::Linked,
+            clip_x: true,
+            ..Case::default()
+        }
+        .check(&format!("clipx{waves}"), &module);
+    }
+    assert_eq!(
+        Contract::check(graph(&words), controls_for(true)).unwrap_err(),
+        "FAST output control"
+    );
+    words[site] &= !0x800;
+    assert_eq!(
+        Contract::check(graph(&words), clip_controls(9, 1)).unwrap_err(),
+        "FAST POS1"
+    );
 }
 
 #[test]

@@ -354,6 +354,19 @@ fn reject_stage_mismatch() {
 }
 
 #[test]
+fn single_clip_key_requires_matching_controls() {
+    let mut stream = exports(&[5], true);
+    stream[2][0] = 0xf80008d1;
+    let link =
+        |out| Options::fast_links(2, [1, 0x44, out, 0], &stream, [1, 0, 0, 0], 0, &[0], false);
+    assert_eq!(link(0x400001).unwrap().key()[1], 1);
+    for out in [0x40000f, 0x400101, 0x600001, 1] {
+        let err = link(out).unwrap_err();
+        assert!(err.to_string().contains("POS1 clip controls"), "{err}");
+    }
+}
+
+#[test]
 fn distinct_link_keys() {
     let exp = exports(&[5], false);
     let make = |read, flat| {
