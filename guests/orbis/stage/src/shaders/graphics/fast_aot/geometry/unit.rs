@@ -182,7 +182,7 @@ impl UnitPin {
             math: None,
             math_required: a.open.math_table_required,
             nan_stop: a.open.runtime_nan_stop_required,
-            required: a.open.required,
+            required: a.open.required.to_vec(),
             reader: a.reader.as_slice().into(),
             variants: variants.each_ref().map(|m| GeometryVariant {
                 waves: m.waves,

@@ -104,7 +104,10 @@ fn unit_pin_identity() {
         assert_eq!(pin.verify(&[row]), Err(stop));
     };
     reject(&|x| x.contract = 1, "FAST unit contract");
-    reject(&|x| x.geometry.required = POINT, "FAST unit obligations");
+    reject(
+        &|x| x.geometry.required = POINT.to_vec(),
+        "FAST unit obligations",
+    );
     reject(&|x| x.geometry.users.swap(0, 1), "FAST unit users");
     reject(
         &|x| x.geometry.entry_users.swap(0, 1),
