@@ -1,13 +1,18 @@
-//! Per-component raw reads on a supplied Wave64 path. No guest access.
+//! Raw and formatted buffer reads on a supplied Wave64 path. No guest access.
+
+mod index;
 
 use super::{Inst, NggMaskInput, NggMaskProof, Proof, Word, active, smem};
+use index::{Access, Window};
 use smem::Frozen;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// One aligned little-endian dword. Path ends at the dense issuing node.
 /// `base` is the SGPR number of the actual four-word `source`. `dst` and
-/// `vaddr` are VGPR numbers. `offset` is this lane's unmodified VADDR value.
+/// `vaddr` are VGPR numbers. `index` and `offset` are the unmodified operands
+/// (offset zero if absent). `component` counts aligned source words, not
+/// converted channels. The caller must authorize the entire aligned word.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub frozen: Frozen,
@@ -22,6 +27,7 @@ pub struct Request {
     pub vaddr: usize,
     pub immediate: u32,
     pub lane: usize,
+    pub index: Option<u32>,
     pub offset: u32,
     pub component: usize,
     pub address: u64,
@@ -50,43 +56,19 @@ pub fn prove(
     scalar: impl FnMut(&smem::Request) -> smem::Reply,
     mut vector: impl FnMut(&Request) -> Reply,
 ) -> Proof<Vec<NggMaskProof>> {
-    smem::prove_with_vm(words, waves, frozen, scalar, Some(&mut vector))
+    smem::prove_with_vm(words, waves, frozen, scalar, Some(&mut vector), false)
 }
 
-struct Window {
-    start: u64,
-    bytes: u64,
-}
-
-impl Window {
-    fn linear([lo, hi, count, policy]: [u32; 4]) -> Proof<Self> {
-        if hi >> 16 > 1 || policy & 0xfff80000 != 0x30000000 {
-            return Err("NGG OFFEN descriptor controls");
-        }
-        if lo & 3 != 0 {
-            return Err("NGG OFFEN alignment");
-        }
-        let start = u64::from(lo) | (u64::from(hi & 0xffff) << 32);
-        let bytes = u64::from(count);
-        if start + bytes > 1 << 48 {
-            return Err("NGG OFFEN address wrap");
-        }
-        Ok(Self { start, bytes })
-    }
-
-    fn component(&self, offset: u32, component: usize) -> Option<u64> {
-        let at = u64::from(offset) + 4 * component as u64;
-        (at + 4 <= self.bytes).then_some(self.start + at)
-    }
-}
-
-fn displacement(offset: u32, immediate: u32) -> Proof<u32> {
-    if (offset | immediate) & 3 != 0 {
-        return Err("NGG OFFEN alignment");
-    }
-    offset
-        .checked_add(immediate)
-        .ok_or("NGG OFFEN offset overflow")
+/// As [`prove`], additionally admitting indexed raw and formatted reads.
+/// Refuse an answer unless the full aligned word belongs to the snapshot.
+pub fn prove_indexed(
+    words: &[u32],
+    waves: &[NggMaskInput<'_>],
+    frozen: Frozen,
+    scalar: impl FnMut(&smem::Request) -> smem::Reply,
+    mut vector: impl FnMut(&Request) -> Reply,
+) -> Proof<Vec<NggMaskProof>> {
+    smem::prove_with_vm(words, waves, frozen, scalar, Some(&mut vector), true)
 }
 
 fn validate(q: &Request, reply: Reply, seen: &mut BTreeMap<u64, u32>) -> Proof<u32> {
@@ -113,26 +95,19 @@ pub(super) struct PendingVmem {
 }
 
 impl PendingVmem {
-    pub(super) fn issue_raw_offen(
+    pub(super) fn issue(
         &mut self,
         state: &mut NggMaskProof,
         i: &Inst,
         frozen: Frozen,
         seen: &mut BTreeMap<u64, u32>,
         read: &mut OrderedRead<'_>,
+        extended: bool,
     ) -> Proof<()> {
-        let width = match i.name() {
-            "BUFFER_LOAD_DWORD" => 1,
-            "BUFFER_LOAD_DWORDX2" => 2,
-            "BUFFER_LOAD_DWORDX3" => 3,
-            "BUFFER_LOAD_DWORDX4" => 4,
-            _ => return Err("NGG OFFEN opcode"),
-        };
+        let access = Access::decode(i, extended)?;
+        let width = access.width;
         let x = i.raw[0];
         let y = i.raw[1];
-        if x & 0xfc03f000 != 0xe0001000 || y >> 21 != 0x400 {
-            return Err("NGG OFFEN controls");
-        }
         let dst = (y >> 8 & 255) as usize;
         let base = (y >> 16 & 31) as usize * 4;
         if dst + width > 256 || base + 4 > 108 {
@@ -146,26 +121,33 @@ impl PendingVmem {
         for (k, word) in source.iter_mut().enumerate() {
             *word = state.scalar[base + k].ready()?.bits()?;
         }
-        let window = Window::linear(source)?;
+        let window = Window::linear(source, &access, extended)?;
         let immediate = x & 4095;
         let vaddr = (y & 255) as usize;
         let mut lanes = Vec::new();
         for lane in active(exec) {
-            let offset = state.vector[vaddr][lane].ready()?.bits()?;
-            let delta = displacement(offset, immediate)?;
+            let operand = |r: usize| state.vector[r][lane].ready()?.bits();
+            let index = access.indexed.then(|| operand(vaddr)).transpose()?;
+            let offset = if access.offset {
+                operand(vaddr + usize::from(access.indexed))?
+            } else {
+                0
+            };
+            let plan = window.plan(index.unwrap_or(0), offset, immediate, width)?;
             if state.vector[dst..dst + width]
                 .iter()
                 .any(|v| v[lane] == Word::PendingVm)
             {
                 return Err(OVERLAP);
             }
-            lanes.push((lane, offset, delta));
+            lanes.push((lane, index, offset, plan));
         }
         let path: Arc<[usize]> = state.path().into();
         let first = self.writes.len();
-        for (lane, offset, delta) in lanes {
-            for component in 0..width {
-                let value = if let Some(address) = window.component(delta, component) {
+        for (lane, index, offset, plan) in lanes {
+            let mut words = [0; 4];
+            for (component, slot) in plan.addresses.into_iter().enumerate() {
+                if let Some(address) = slot {
                     let q = Request {
                         frozen,
                         wave_index: state.wave_index,
@@ -179,14 +161,20 @@ impl PendingVmem {
                         vaddr,
                         immediate,
                         lane,
+                        index,
                         offset,
                         component,
                         address,
                     };
-                    validate(&q, read(&q), seen)?
-                } else {
-                    0
-                };
+                    words[component] = validate(&q, read(&q), seen)?;
+                }
+            }
+            for (component, value) in window
+                .values(&plan, words)
+                .into_iter()
+                .take(width)
+                .enumerate()
+            {
                 self.writes.push((dst + component, lane, value));
             }
         }

@@ -54,6 +54,64 @@ const FORMATS: [(u32, u32, u32, u32); 30] = [
     (77, 4, 32, FLOAT),
 ];
 
+/// Concrete counterpart of load_element and dst_sel for a frozen buffer read.
+#[derive(Clone, Copy)]
+pub(super) struct BufferElement {
+    channels: usize,
+    bits: u32,
+    kind: u32,
+    select: [u32; 4],
+}
+
+impl BufferElement {
+    pub(super) fn new(number: u32, policy: u32) -> Result<Self, &'static str> {
+        let &(_, channels, bits, kind) = FORMATS
+            .iter()
+            .find(|row| row.0 == number)
+            .ok_or("NGG buffer unsupported format")?;
+        let select = std::array::from_fn(|c| policy >> (3 * c) & 7);
+        if select.iter().any(|&s| matches!(s, 2 | 3)) {
+            return Err("NGG buffer reserved selector");
+        }
+        Ok(Self {
+            channels: channels as usize,
+            bits,
+            kind,
+            select,
+        })
+    }
+
+    pub(super) fn bytes(self) -> u64 {
+        self.channels as u64 * u64::from(self.bits / 8)
+    }
+
+    pub(super) fn unpack(self, data: Option<u128>) -> [u32; 4] {
+        let one = if matches!(self.kind, UINT | SINT) {
+            1
+        } else {
+            ONE_F32
+        };
+        let mut rgba = [0; 4];
+        if let Some(data) = data {
+            rgba[3] = one;
+            let shift = 32 - self.bits;
+            for (c, value) in rgba[..self.channels].iter_mut().enumerate() {
+                let raw = (data >> (c as u32 * self.bits)) as u32 & (u32::MAX >> shift);
+                *value = match self.kind {
+                    UNORM | SNORM => norm_f32(raw, 8, self.kind == SNORM),
+                    SINT => (((raw << shift) as i32) >> shift) as u32,
+                    _ => raw,
+                };
+            }
+        }
+        self.select.map(|s| match s {
+            0 => 0,
+            1 => one,
+            _ => rgba[(s - 4) as usize],
+        })
+    }
+}
+
 /// A format's fields as `u32` values, and whether it is supported.
 #[derive(Clone, Copy)]
 pub(super) struct Fmt {

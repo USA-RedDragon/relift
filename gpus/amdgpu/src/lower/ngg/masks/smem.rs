@@ -169,7 +169,7 @@ pub fn prove(
     frozen: Frozen,
     answer: impl FnMut(&Request) -> Reply,
 ) -> Proof<Vec<NggMaskProof>> {
-    prove_with_vm(words, waves, frozen, answer, None)
+    prove_with_vm(words, waves, frozen, answer, None, false)
 }
 
 pub(super) fn prove_with_vm(
@@ -178,6 +178,7 @@ pub(super) fn prove_with_vm(
     frozen: Frozen,
     mut answer: impl FnMut(&Request) -> Reply,
     mut vm: Option<&mut offen::OrderedRead<'_>>,
+    extended: bool,
 ) -> Proof<Vec<NggMaskProof>> {
     if frozen.epoch == 0 || frozen.version == 0 {
         return Err("NGG SMEM missing snapshot");
@@ -205,10 +206,11 @@ pub(super) fn prove_with_vm(
                     state.scalar[q.dst + at] = Word::Pending;
                     pending.push((q.dst + at, word));
                 }
-            } else if i.encoding().name == "ENC_MUBUF"
+            } else if (i.encoding().name == "ENC_MUBUF"
+                || (extended && i.encoding().name == "ENC_MTBUF"))
                 && let Some(read) = vm.as_deref_mut()
             {
-                vector.issue_raw_offen(state, i, frozen, &mut seen, read)?;
+                vector.issue(state, i, frozen, &mut seen, read, extended)?;
             } else if i.name() == "S_WAITCNT" {
                 if crate::cfg::vmem_wait_count(i).ok_or("NGG SMEM invalid wait")? == 0 {
                     vector.retire(state);
