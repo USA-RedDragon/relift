@@ -343,3 +343,43 @@ fn cube_array_depth() {
     let err = limits.lower_exact(&words, &o, 0).unwrap_err();
     assert!(err.to_string().contains("image view"));
 }
+
+#[test]
+fn signed_byte_cube_array() {
+    let mut o = launch();
+    o.user_sgprs = 32;
+    let limits = PixelLimits {
+        slots: 2,
+        ranges: 1,
+        ..LIMITS
+    };
+    let words = [
+        0x7e00_02f0,
+        0x7e02_02f0,
+        0x7e04_0280,
+        0xe024_0001,
+        0x1c06_0600,
+        WAIT,
+        0x7e0c_0b06,
+        0xf09c_0118,
+        0x0040_0400,
+        WAIT,
+        0xf09c_0228,
+        0x00a3_0500,
+        WAIT,
+        COLOR,
+        0x0006_0504,
+        END,
+    ];
+    let p = limits.lower_exact(&words, &o, 0).expect("PIX1 typed byte");
+    assert_eq!(p.sites.len(), 3);
+    assert_eq!(p.sites[0].kind, 2);
+    assert_eq!(p.exact_slots, [0, 1]);
+    assert_eq!(p.slot_views, [3, 5]);
+    assert_eq!(p.uses.len(), 2);
+    for (i, u) in p.uses.iter().enumerate() {
+        assert_eq!((u.id, u.site), (i as u32 + 1, i as u32 + 2));
+        assert_eq!((u.opcode, u.dim, u.dmask), (39, p.slot_views[i], 1 << i));
+    }
+    dump("typed_byte", &p);
+}

@@ -54,13 +54,10 @@ static bool typed_prepare(desc_fixture *f, rl_pix1_typed_use use, const rl_pix1_
 }
 
 /** @brief Optional same-host Vulkan ABI fixture for the private draw gate.
- * Write only the three create infos (null handles and pNext), layout and
- * authored fragment. No owner pin, pointer or guest data leaves the test. */
-static void typed_export(unsigned j, const rl_pix1_binding *b)
+ * Write the three create infos (null handles and pNext) and layout.
+ * No owner pin, pointer or guest data leaves the test. */
+static void typed_binding(const char *dir, unsigned j, const rl_pix1_binding *b)
 {
-    const char *dir = getenv("RELIFT_PIX_TYPED_DIR");
-    if (!dir)
-        return;
     char path[1024];
     int n = snprintf(path, sizeof path, "%s/slot%u", dir, j);
     CHECK(n > 0 && (size_t)n < sizeof path);
@@ -71,13 +68,72 @@ static void typed_export(unsigned j, const rl_pix1_binding *b)
     CHECK_EQ(fwrite(&b->sampler, sizeof b->sampler, 1, file), 1);
     CHECK_EQ(fwrite(&b->layout, sizeof b->layout, 1, file), 1);
     CHECK_EQ(fclose(file), 0);
+}
+
+static void typed_byte_fixture(desc_fixture *f)
+{
+    const char *dir = getenv("RELIFT_PIX_STACK_DIR");
+    if (!dir)
+        return;
+    rl_ps_desc_image images[2];
+    rl_ps_desc_pin pins[2];
+    rl_pix1_typed_use uses[] = { { view_tag(39, 3, 1), 3 }, { view_tag(39, 5, 2), 5 } };
+    uint32_t classes[] = { 3, 5 };
+    rl_pix1_views views = { 2, 2, uses, classes };
+    rl_pix1_pair pairs[] = { typed_pair(1), typed_pair(3) };
+    const uint32_t copy = 0xa1228234;
+    rl_pix1_range range = { 65536, 4, 9, &copy };
+    rl_pix1_source s = { .users = { [24] = 65536, 4 << 16, 1, 1 << 12 }, .written = UINT32_MAX,
+        .range_capacity = 1, .range_count = 1, .ranges = &range, .use_count = 2, .pair_count = 2,
+        .pairs = pairs, .slot_capacity = 2, .max_storage_bytes = 4096 };
+    for (unsigned i = 0; i < 2; ++i) {
+        unsigned j = 1 - i;
+        pairs[i].use_id = j + 1;
+        pairs[i].image[0] = (DESC_TEX + j * 65536) >> 8;
+        pairs[i].image[4] = j ? 1 : 5;
+        CHECK(typed_prepare(f, uses[j], pairs + i, images + i, pins + i));
+        memcpy(s.users + 12 * j, pairs[i].image, sizeof pairs[i].image);
+        memcpy(s.users + 12 * j + 8, pairs[i].sampler, sizeof pairs[i].sampler);
+    }
+    rl_pix1_packed packed;
+    rl_pix1_binding bindings[2];
+    uint32_t memory;
+    CHECK(!rl_pix1_pack_typed(&s, &views, &typed_ctx, pins, &memory, sizeof memory, &packed, bindings));
+    CHECK_EQ(packed.header_words, 53);
+    CHECK_EQ(packed.directory_words, 28);
+    CHECK_EQ(packed.memory_bytes, sizeof memory);
+    CHECK_EQ(memory, copy);
+    for (unsigned j = 0; j < 2; ++j) {
+        CHECK_EQ(packed.directory[14 * j], j + 1);
+        CHECK(bindings[j].pin == pins + (1 - j));
+        typed_binding(dir, j, bindings + j);
+    }
+    char path[1024];
+    int n = snprintf(path, sizeof path, "%s/tables", dir);
+    CHECK(n > 0 && (size_t)n < sizeof path);
+    FILE *file = fopen(path, "wbx");
+    CHECK(file);
+    CHECK_EQ(fwrite(packed.header, 4, packed.header_words, file), packed.header_words);
+    CHECK_EQ(fwrite(&memory, 4, 1, file), 1);
+    CHECK_EQ(fwrite(packed.directory, 4, packed.directory_words, file), packed.directory_words);
+    CHECK_EQ(fwrite(&packed.fault, 4, 1, file), 1);
+    CHECK_EQ(fclose(file), 0);
+}
+
+static void typed_export(unsigned j, const rl_pix1_binding *b)
+{
+    const char *dir = getenv("RELIFT_PIX_TYPED_DIR");
+    if (!dir)
+        return;
+    typed_binding(dir, j, b);
+    char path[1024];
     rl_orbis_texture shape = { .line = b->class_id == 0, .volume = b->class_id == 2,
         .array = b->class_id == 3 || b->class_id == 5, .depth_compare = b->class_id == 257 };
     uint32_t frag[192];
     size_t bytes = desc_fragment(frag, &shape, RL_PS_SAMPLE_2D_LZ, 3 + j + (j >= 4), false);
-    n = snprintf(path, sizeof path, "%s/slot%u.spv", dir, j);
+    int n = snprintf(path, sizeof path, "%s/slot%u.spv", dir, j);
     CHECK(n > 0 && (size_t)n < sizeof path);
-    file = fopen(path, "wbx");
+    FILE *file = fopen(path, "wbx");
     CHECK(file);
     CHECK_EQ(fwrite(frag, bytes, 1, file), 1);
     CHECK_EQ(fclose(file), 0);
@@ -153,6 +209,7 @@ TEST(orbis_pix_typed_wire)
     CHECK_EQ(bindings[1].pin->image->texture.first_layer, 2);
     CHECK_EQ(bindings[3].pin->image->texture.first_layer, 6);
     CHECK_EQ(bindings[3].pin->image->texture.face_stride, 4096);
+    typed_byte_fixture(&f);
     rl_orbis_pm4_free(f.p);
 }
 
