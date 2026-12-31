@@ -172,6 +172,7 @@ pub(super) struct Tx {
     pub(super) gfx_trig: bool,
     pub(super) wave_math: Option<bool>,
     pub(super) mix_stop: Option<super::valu::wave_half::MixStop>,
+    pub(super) narrow_tracking: Option<super::valu::wave_half::NarrowTracking>,
     pub(super) trig_fn: [u32; 2],
     pub(super) ps5_cos: bool,
     pub(super) table_abi: u32,
@@ -333,6 +334,7 @@ impl Tx {
             gfx_trig: false,
             wave_math: None,
             mix_stop: None,
+            narrow_tracking: None,
             trig_fn: [0; 2],
             ps5_cos: false,
             table_abi: 0,
@@ -2203,6 +2205,70 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
         return vertex_batch::lower(p, o, group);
     }
     translate(p, o, Variant::Default)
+}
+
+#[test]
+fn narrow_requires_a_fresh_high_half_read_proof() {
+    use super::valu::wave_half::{HalfUse, NarrowTracking};
+    use crate::{Decode, Isa};
+    let mut o = Options::compute_wave(6, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let mut bad = Tx::new(&o);
+    bad.wave_math = Some(false);
+    bad.narrow_tracking = Some(NarrowTracking {
+        word: 17,
+        may_exec: u64::MAX,
+        later: Box::new(|use_site| panic!("unexpected obligation {use_site:?}")),
+    });
+    let modified = Isa::Ps5.decode(&[0x7e0614f9, 0x00062602]).unwrap();
+    assert!(
+        bad.inst(&modified)
+            .unwrap_err()
+            .to_string()
+            .contains("DWORD narrow controls")
+    );
+    for words in [&[0x7e061502][..], &[0x7e0614f9, 0x00060602]] {
+        let i = Isa::Ps5.decode(words).unwrap();
+        for (reads, why) in [
+            (None, Some("unknown high half reads")),
+            (Some(1 << 63), Some("live high half")),
+            (Some(1), None),
+        ] {
+            let mut t = Tx::new(&o);
+            t.waves = Some(1);
+            t.wave_math = Some(false);
+            t.narrow_tracking = Some(NarrowTracking {
+                word: 17,
+                may_exec: 1 << 63,
+                later: Box::new(move |obligation| {
+                    assert_eq!(
+                        obligation,
+                        HalfUse {
+                            word: 17,
+                            vgpr: 3,
+                            lanes: 1 << 63,
+                            half: 1
+                        }
+                    );
+                    reads
+                }),
+            });
+            let result = t.inst(&i);
+            if let Some(reason) = why {
+                assert!(result.unwrap_err().to_string().contains(reason));
+            } else {
+                result.unwrap();
+            }
+            assert!(
+                t.inst(&i)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("sibling unproved")
+            );
+        }
+    }
 }
 
 /// Ordinary PS5 compute wave ABI with opt-in FP32, half and mixed instructions.

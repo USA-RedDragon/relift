@@ -1,5 +1,23 @@
 use super::{Arg, EXEC_LO, Inst, Res, Subword, Tx, half, mix, unsupported};
 
+/// One definition in original instruction words. Half zero is low. Lanes
+/// include every possibly active physical lane at the write on every path.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::lower) struct HalfUse {
+    pub(in crate::lower) word: usize,
+    pub(in crate::lower) vgpr: u32,
+    pub(in crate::lower) lanes: u64,
+    pub(in crate::lower) half: u8,
+}
+
+/// The all-path tracker supplies possible reads of this half before its
+/// next definite replacement. None means coverage could not be proved.
+pub(in crate::lower) struct NarrowTracking {
+    pub(in crate::lower) word: usize,
+    pub(in crate::lower) may_exec: u64,
+    pub(in crate::lower) later: Box<dyn FnOnce(HalfUse) -> Option<u64>>,
+}
+
 /// One instruction only. The caller supplies the sticky FAST fault variable
 /// and must suppress every later effect of a failed group, including export.
 pub(in crate::lower) struct MixStop {
@@ -66,12 +84,60 @@ impl Tx {
                 self.convert_half(i)
             }
             Form::Narrow if matches!(enc, "ENC_VOP1" | "VOP1_INST_LITERAL") => {
-                unsupported(i, "compact narrow sibling unproved")
+                self.tracked_narrow(i, false)
             }
             Form::Narrow if enc == "VOP1_VOP_SDWA" && i.field("DST_SEL") == Some(6) => {
-                unsupported(i, "DWORD narrow sibling unproved")
+                self.tracked_narrow(i, true)
             }
             Form::Narrow | Form::Expand => self.wave_sdwa_half(i, matches!(kind, Form::Expand)),
+        })
+    }
+
+    fn tracked_narrow(&mut self, i: &Inst, sdwa: bool) -> Res<()> {
+        let Some(tracking) = self.narrow_tracking.take() else {
+            return unsupported(
+                i,
+                if sdwa {
+                    "DWORD narrow sibling unproved"
+                } else {
+                    "compact narrow sibling unproved"
+                },
+            );
+        };
+        let dst = self.vfield(i, "VDST")?;
+        let src = if sdwa {
+            if i.raw[1] >> 8 != 0x0606 {
+                return unsupported(i, "DWORD narrow controls");
+            }
+            super::Src::Vgpr(i.raw[1] & 255)
+        } else {
+            self.vsrc(i, self.vfield(i, "SRC0")?)?
+        };
+        let unknown = HalfUse {
+            word: tracking.word,
+            vgpr: dst,
+            lanes: tracking.may_exec,
+            half: 1,
+        };
+        let Some(reads) = (tracking.later)(unknown) else {
+            return unsupported(i, "unknown high half reads");
+        };
+        if reads & tracking.may_exec != 0 {
+            return unsupported(i, "live high half after narrow");
+        }
+        let arg = Arg {
+            src,
+            select: Subword::new(i, 6)?,
+            sext: false,
+            abs: false,
+            neg: false,
+        };
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let bits = t.arg(arg, lane);
+            let low = t.narrow_half(bits);
+            t.set_vreg(dst, lane, low);
+            Ok(())
         })
     }
 
