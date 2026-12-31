@@ -2,6 +2,7 @@
  * @brief Detached consumer of fast_entry, fast_ranges, fast_slots and fast_commit. */
 #include "fast_unit_draw_internal.h"
 #include "fast_unit_run_internal.h"
+#include "fast_unit_resources.h"
 #include "compute.h"
 #include "orbis_int.h"
 #include "unchanged.h"
@@ -16,7 +17,7 @@ typedef struct {
     rlvk_retired retired;
     const rlvk_dev *v;
     rlvk_buf buf[5];
-    uint32_t bytes[5], count;
+    rl_fast_bindings plan;
     rlvk_handle sets[2], layout, pipeline, descriptors, commands, fence;
 } fast_job;
 
@@ -28,6 +29,7 @@ typedef struct {
     const rl_orbis_fast_launch *launch;
     const rl_fast_wave *const *wave;
     const rl_fast_unit_group *unit;
+    const rl_fast_unit_pin *pin;
     bool store;
 } fast_request;
 
@@ -67,22 +69,30 @@ static const char *shape(fast_job *j, const fast_request *m, const rl_fast_input
 {
     if (!m || !m->candidate || !m->variant || !in || !in->cancelled)
         return "FAST request";
-    const rl_fast_candidate *c = m->candidate;
-    if (m->variant != &c->variants[0] && m->variant != &c->variants[1])
+    if (m->unit)
+        return rl_fast_unit_sizes(m->pin, m->variant, in, &j->plan);
+    return rl_fast_binding_sizes(m->candidate, m->variant, in, m->launch, false, &j->plan);
+}
+
+const char *rl_fast_binding_sizes(const rl_fast_candidate *c, const rl_fast_variant *variant,
+                                  const rl_fast_inputs *in, const rl_orbis_fast_launch *point,
+                                  bool store, rl_fast_bindings *j)
+{
+    *j = (rl_fast_bindings){ 0 };
+    if (variant != &c->variants[0] && variant != &c->variants[1])
         return "FAST variant";
-    uint32_t waves = m->variant->waves;
-    if (!waves || waves > 2 || m->variant != &c->variants[waves - 1] || c->version != 1 || c->stage != 2 ||
-        c->wave_size != 64 || m->launch->wave_size != 64 ||
-        m->launch->count != (m->unit ? 3u : 1u) || m->launch->instances != 1)
+    uint32_t waves = variant->waves;
+    if (!waves || waves > 2 || variant != &c->variants[waves - 1] || c->version != 1 || c->stage != 2 ||
+        c->wave_size != 64 || (point && (point->wave_size != 64 || point->count != 1 || point->instances != 1)))
         return "FAST variant";
     if (c->images || c->image_capacity)
         return "FAST image bindings";
-    if (c->user_count > 32 || c->user_count != m->launch->user_count || c->entry_count > c->user_count ||
+    if (c->user_count > 32 || (point && c->user_count != point->user_count) || c->entry_count > c->user_count ||
         c->omitted_count != c->user_count - c->entry_count || !c->rows || !c->row_count || c->row_count > 256)
         return "FAST entry counts";
     if (c->ranges > 64 || !in->count || in->count > (c->ranges ? c->ranges : 1))
         return "FAST range count";
-    const rl_fast_layout *e = &m->variant->entry;
+    const rl_fast_layout *e = &variant->entry;
     uint32_t slots = c->entry_count > 11 ? 32 : 11, stride = 10 + slots * 2 + ROW * c->row_count;
     uint32_t end = PREFIX + stride * waves;
     if (e->version != 1u + 2u * (slots == 32) + !!c->ranges || e->indices != 10 || e->values != 10 + slots ||
@@ -102,10 +112,12 @@ static const char *shape(fast_job *j, const fast_request *m, const rl_fast_input
         previous = s.addr + s.bytes;
         j->bytes[1] += s.bytes;
     }
-    const char *why = publication(c, m->store);
+    const char *why = publication(c, store);
     if (why)
         return why;
     j->count = c->math_abi ? 5 : 4;
+    j->variant = variant;
+    j->max_index = 64 * waves - 1;
     j->bytes[0] = e->words * 4;
     j->bytes[2] = c->publication_words * 4;
     j->bytes[3] = c->scratch_words * 4;
@@ -229,8 +241,11 @@ const char *rl_fast_recheck(const rl_fast_inputs *in, const rl_fast_token *token
 }
 
 /** @brief Sanity-check the exact emitter's declarations, not arbitrary SPIR-V. */
-static const char *reflect(const rl_fast_variant *variant, unsigned count, const VkPhysicalDeviceFloatControlsProperties *fp)
+const char *rl_fast_reflect(const rl_fast_variant *variant, unsigned count, bool unit,
+                           const VkPhysicalDeviceFloatControlsProperties *fp)
 {
+    if (count != 4 && (count != 5 || unit))
+        return "FAST binding count";
     rl_fast_words spv = variant->compute;
     if (!spv.data || spv.count < 5 || spv.count > SIZE_MAX / 4 || spv.data[0] != 0x07230203)
         return "FAST SPIR-V";
@@ -238,7 +253,8 @@ static const char *reflect(const rl_fast_variant *variant, unsigned count, const
         uint32_t id, set, binding;
         bool has_set, has_binding, storage;
     } desc[5] = { 0 };
-    unsigned n = 0, mask = 0;
+    unsigned n = 0, mask = 0, caps = 0, modes = 0;
+    uint32_t controls = 0;
     uint32_t entry = 0, local = 0;
     for (size_t i = 5; i < spv.count;) {
         const uint32_t *p = spv.data + i;
@@ -250,6 +266,10 @@ static const char *reflect(const rl_fast_variant *variant, unsigned count, const
         if (op == 17) {
             if (words != 2)
                 return "FAST capability";
+            if (unit && p[1] == 12)
+                return "FAST unit Int64Atomics";
+            if (unit && p[1] >= 4464 && p[1] <= 4467)
+                caps |= 1u << (p[1] - 4464);
             switch (p[1]) {
             case 1: case 11: break;
             case 4464: if (!fp->shaderDenormPreserveFloat32) return "FAST shaderDenormPreserveFloat32"; break;
@@ -264,6 +284,15 @@ static const char *reflect(const rl_fast_variant *variant, unsigned count, const
                 return "FAST compute main";
             entry = p[2];
         }
+        if (unit && op == 16 && (words < 3 || p[2] != 17)) {
+            if (words != 4 || p[2] < 4460 || p[2] > 4462 || p[3] != 32 || !p[1] ||
+                (controls && controls != p[1]) || (modes & (1u << (p[2] - 4459))))
+                return "FAST unit float controls";
+            controls = p[1];
+            modes |= 1u << (p[2] - 4459);
+        }
+        if (unit && op == 59 && words >= 4 && p[3] == 4)
+            return "FAST unit shared memory";
         if (op == 16 && words >= 3 && p[2] == 17) {
             if (local || words != 6 || p[3] != variant->waves || p[4] != 1 || p[5] != 1)
                 return "FAST LocalSize";
@@ -300,6 +329,8 @@ static const char *reflect(const rl_fast_variant *variant, unsigned count, const
         }
         i += words;
     }
+    if (unit && (caps != modes || (controls && (controls != entry || (modes & 12) != 12))))
+        return "FAST unit float controls";
     if (!entry || entry != local)
         return "FAST LocalSize";
     for (unsigned i = 0; i < n; ++i) {
@@ -311,9 +342,9 @@ static const char *reflect(const rl_fast_variant *variant, unsigned count, const
     return mask == (1u << count) - 1 ? NULL : "FAST descriptor set";
 }
 
-static const char *support(const fast_job *j, const rl_fast_variant *variant)
+const char *rl_fast_compute_support(const rlvk_dev *v, const rl_fast_bindings *plan,
+                                    const rl_fast_variant *variant, bool unit)
 {
-    const rlvk_dev *v = j->v;
     if (!v || rl_vkdev_lost())
         return "FAST device";
     if (!v->gipa || !v->checked_QueueSubmit || !v->checked_WaitForFences || !v->vkCmdDispatch ||
@@ -333,7 +364,16 @@ static const char *support(const fast_job *j, const rl_fast_variant *variant)
         return "FAST Vulkan 1.2";
     if (!have.shaderInt64)
         return "FAST shaderInt64";
-    const VkPhysicalDeviceLimits *l = &info.properties.limits;
+    return rl_fast_compute_limits(plan, variant, unit, &info.properties.limits, &fp);
+}
+
+const char *rl_fast_compute_limits(const rl_fast_bindings *j, const rl_fast_variant *variant, bool unit,
+                                   const VkPhysicalDeviceLimits *l, const VkPhysicalDeviceFloatControlsProperties *fp)
+{
+    if (!variant || j->variant != variant)
+        return "FAST resource variant";
+    if (j->count != 4 && (unit || j->count != 5))
+        return "FAST binding count";
     for (unsigned i = 0; i < 3; ++i) {
         if (!l->maxComputeWorkGroupCount[i])
             return "FAST maxComputeWorkGroupCount";
@@ -342,11 +382,11 @@ static const char *support(const fast_job *j, const rl_fast_variant *variant)
     }
     if (l->maxComputeWorkGroupInvocations < variant->waves)
         return "FAST maxComputeWorkGroupInvocations";
-    if (l->maxComputeSharedMemorySize < 512)
+    if (!unit && l->maxComputeSharedMemorySize < 512)
         return "FAST maxComputeSharedMemorySize";
     if (!l->maxDrawIndirectCount)
         return "FAST maxDrawIndirectCount";
-    if (l->maxDrawIndexedIndexValue < 64 * variant->waves - 1)
+    if (l->maxDrawIndexedIndexValue < j->max_index)
         return "FAST maxDrawIndexedIndexValue";
     if (l->maxBoundDescriptorSets < j->count - 3)
         return "FAST maxBoundDescriptorSets";
@@ -359,7 +399,7 @@ static const char *support(const fast_job *j, const rl_fast_variant *variant)
     for (unsigned i = 0; i < j->count; ++i)
         if (l->maxStorageBufferRange < j->bytes[i])
             return "FAST maxStorageBufferRange";
-    return reflect(variant, j->count, &fp);
+    return rl_fast_reflect(variant, j->count, unit, fp);
 }
 
 static void release_job(rlvk_retired *entry)
@@ -374,7 +414,7 @@ static void release_job(rlvk_retired *entry)
     v->vkDestroyPipelineLayout(dev, j->layout, NULL);
     for (unsigned i = 0; i < 2; ++i)
         v->vkDestroyDescriptorSetLayout(dev, j->sets[i], NULL);
-    for (unsigned i = 0; i < j->count; ++i)
+    for (unsigned i = 0; i < j->plan.count; ++i)
         rl_vkdev_buf_free(v, &j->buf[i]);
     free(j);
 }
@@ -382,23 +422,26 @@ static void release_job(rlvk_retired *entry)
 static const char *prepare(fast_job *j, const fast_request *m, const rl_fast_inputs *in, rl_fast_token *token)
 {
     const rlvk_dev *v = j->v;
-    for (unsigned i = 0; i < j->count; ++i) {
+    for (unsigned i = 0; i < j->plan.count; ++i) {
         uint32_t usage = RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         if (i == 2)
             usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT | RLVK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        if (!rl_vkdev_buf_make(v, &j->buf[i], j->bytes[i], usage, true, true))
+        if (!rl_vkdev_buf_make(v, &j->buf[i], j->plan.bytes[i], usage, true, true))
             return "FAST allocation";
-        memset(j->buf[i].map, 0, j->bytes[i]);
+        if (!m->unit)
+            memset(j->buf[i].map, 0, j->plan.bytes[i]);
     }
-    const char *why = pack(j->buf[0].map, m, in);
+    const char *why = m->unit ? rl_fast_unit_reset(&j->plan, j->buf) : NULL;
+    if (!why)
+        why = pack(j->buf[0].map, m, in);
     if (why)
         return why;
-    if (j->count == 5)
+    if (j->plan.count == 5)
         memcpy(j->buf[4].map, in->bank.data, BANK_BYTES);
     why = snapshot(j, in, token);
     if (why)
         return why;
-    for (unsigned i = 0; i < j->count; ++i) {
+    for (unsigned i = 0; i < j->plan.count; ++i) {
         if (j->buf[i].coherent)
             continue;
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE,
@@ -413,7 +456,7 @@ static const char *pipeline(fast_job *j, rl_fast_words spv, rlvk_handle *sets)
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device, shader;
-    unsigned n = j->count - 3;
+    unsigned n = j->plan.count - 3;
     rlvk_descriptor_set_layout_binding bindings[4];
     for (unsigned i = 0; i < 4; ++i)
         bindings[i] = (rlvk_descriptor_set_layout_binding){ .binding = i, .descriptorCount = 1,
@@ -438,7 +481,7 @@ static const char *pipeline(fast_job *j, rl_fast_words spv, rlvk_handle *sets)
     v->vkDestroyShaderModule(dev, shader, NULL);
     if (rc)
         return "FAST pipeline";
-    rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = j->count };
+    rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = j->plan.count };
     rlvk_descriptor_pool_create_info dp = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
         .maxSets = n, .poolSizeCount = 1, .pPoolSizes = &ps };
     if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
@@ -447,8 +490,8 @@ static const char *pipeline(fast_job *j, rl_fast_words spv, rlvk_handle *sets)
         .descriptorPool = j->descriptors, .descriptorSetCount = n, .pSetLayouts = j->sets };
     if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, sets)))
         return "FAST descriptor allocation";
-    for (unsigned i = 0; i < j->count; ++i) {
-        rlvk_descriptor_buffer_info info = { .buffer = j->buf[i].buffer, .range = j->bytes[i] };
+    for (unsigned i = 0; i < j->plan.count; ++i) {
+        rlvk_descriptor_buffer_info info = { .buffer = j->buf[i].buffer, .range = j->plan.bytes[i] };
         rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = sets[i == 4],
             .dstBinding = i == 4 ? 2 : i, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             .descriptorCount = 1, .pBufferInfo = &info };
@@ -480,7 +523,7 @@ static const char *submit(fast_job *j, rl_fast_words spv, const atomic_bool *can
     v->vkCmdPipelineBarrier(cmd, RLVK_PIPELINE_STAGE_HOST_BIT, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                             0, 1, &barrier, 0, NULL, 0, NULL);
     v->vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->pipeline);
-    v->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->layout, 0, j->count - 3, sets, 0, NULL);
+    v->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->layout, 0, j->plan.count - 3, sets, 0, NULL);
     v->vkCmdDispatch(cmd, 1, 1, 1);
     barrier.srcAccessMask = RLVK_ACCESS_SHADER_WRITE_BIT;
     barrier.dstAccessMask = RLVK_ACCESS_HOST_READ_BIT;
@@ -534,6 +577,8 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
     uint32_t waves = token->variant->waves, limit = 64 * waves;
     uint32_t sent = 0, vertices = 0, triangles = 0;
     for (unsigned w = 0; w < waves; ++w) {
+        if (unit && (h[w] & (1u << 11)))
+            return "FAST unit arithmetic NaN";
         if (h[w])
             return w ? "FAST worker 1 fault" : "FAST worker 0 fault";
         if (h[2 + w] != 1)
@@ -550,15 +595,15 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
         return "FAST allocation counts";
     if (unit_stop)
         return unit_stop;
-    token->data = malloc(j->bytes[2]);
+    token->data = malloc(j->plan.bytes[2]);
     if (!token->data)
         return "FAST private copy";
     if (rl_vkdev_read_begin(j->v, &j->buf[2]))
         return "FAST publication read";
-    memcpy(token->data, j->buf[2].map, j->bytes[2]);
+    memcpy(token->data, j->buf[2].map, j->plan.bytes[2]);
     rl_vkdev_read_end();
     const uint32_t *p = token->data;
-    const char *why = rl_fast_check_command((rl_fast_words){ p, j->bytes[2] / 4 }, vertices, triangles, limit);
+    const char *why = rl_fast_check_command((rl_fast_words){ p, j->plan.bytes[2] / 4 }, vertices, triangles, limit);
     if (!why && unit)
         why = rl_fast_unit_record(unit, position, mask ? param : NULL, p);
     if (why)
@@ -593,7 +638,7 @@ static const char *compute(const fast_request *match, const rl_fast_inputs *in, 
         why = "FAST compute registration";
     if (!why) {
         j->v = rl_vkdev();
-        why = support(j, match->variant);
+        why = rl_fast_compute_support(j->v, &j->plan, match->variant, match->unit != NULL);
     }
     if (why) {
         free(j);
@@ -657,7 +702,7 @@ const char *rl_fast_unit_compute(const rl_fast_unit_match *match, const rl_fast_
     const rl_fast_wave *waves[] = { &wave };
     const fast_request request = { .candidate = &match->pin->candidate, .variant = match->variant,
         .launch = &match->snapshot.launch, .wave = waves, .unit = &match->snapshot.group,
-        .store = match->pin->adapter == RL_FAST_UNIT_STORE };
+        .pin = match->pin, .store = match->pin->adapter == RL_FAST_UNIT_STORE };
     if (request.store && !geometry)
         return "FAST store requires picture";
     rl_fast_geometry pending = { 0 };

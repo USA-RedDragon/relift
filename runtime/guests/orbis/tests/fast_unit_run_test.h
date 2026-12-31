@@ -167,6 +167,11 @@ TEST(orbis_fast_unit_private)
             --pin.slots[i].reserved[axis];
         }
     }
+    pin.candidate.math_abi = 3;
+    CHECK(ur_refuse(&changed, &in, "FAST unit unsupported math table", 0, 0));
+    pin.candidate.math_required = true;
+    CHECK(ur_refuse(&changed, &in, "FAST unit missing math table", 0, 0));
+    pin = unit_build;
     pin.candidate.images = 1;
     CHECK(ur_refuse(&changed, &in, "FAST image bindings", 0, 0));
     static const struct {
@@ -181,6 +186,7 @@ TEST(orbis_fast_unit_private)
         { 1, 1, 1u << 27, "FAST unit nonleader export" },
         { 1, 3, 1, "FAST unit extra worker" },
         { 1, 0, 1, "FAST worker 0 fault" },
+        { 1, 0, 1u << 11, "FAST unit arithmetic NaN" },
         { 1, 2, 0, "FAST worker END" },
         { 1, 4, 0, "FAST allocation" },
         { 1, 10, 2, "FAST group status" },

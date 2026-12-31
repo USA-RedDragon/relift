@@ -2,6 +2,7 @@
  * @brief Single-use, private FAST raster transaction for authored geometry. */
 #include "fast_unit_draw_internal.h"
 #include "fast_unit_store.h"
+#include "fast_unit_resources.h"
 #include "compute.h"
 #include "draw.h"
 #include "vkg_types.h"
@@ -18,6 +19,7 @@
 typedef struct {
     rlvk_retired retired;
     rl_fast_geometry geometry;
+    rl_fast_picture_sizes picture;
     VkDevice dev;
     VkImage image;
     VkDeviceMemory memory;
@@ -98,11 +100,15 @@ static const char *support(fast_raster *j, const rl_fast_pair *pair)
     features((VkPhysicalDevice)(uintptr_t)v->phys, &have);
     if (!have.fragmentStoresAndAtomics || !have.vertexPipelineStoresAndAtomics)
         return "FAST writable stages";
-    const VkPhysicalDeviceLimits *l = &info.limits;
+    if (pair->candidate->link_key[1] && !have.shaderClipDistance)
+        return "FAST shaderClipDistance";
+    return rl_fast_raster_limits(pair, j->geometry.buffer.size, &info.limits);
+}
+
+const char *rl_fast_raster_limits(const rl_fast_pair *pair, uint64_t reader, const VkPhysicalDeviceLimits *l)
+{
     uint32_t clip = pair->candidate->link_key[1];
     uint32_t distances = clip == 15 ? 4 : clip;
-    if (distances && !have.shaderClipDistance)
-        return "FAST shaderClipDistance";
     const struct {
         uint64_t required, available;
         const char *reason;
@@ -115,7 +121,7 @@ static const char *support(fast_raster *j, const rl_fast_pair *pair)
         { 2, l->maxPerStageDescriptorStorageBuffers, "FAST graphics descriptors" },
         { 3, l->maxDescriptorSetStorageBuffers, "FAST graphics descriptors" },
         { 3, l->maxPerStageResources, "FAST graphics descriptors" },
-        { j->geometry.buffer.size, l->maxStorageBufferRange, "FAST maxStorageBufferRange" },
+        { reader, l->maxStorageBufferRange, "FAST maxStorageBufferRange" },
         { 1, l->maxColorAttachments, "FAST fragment outputs" },
         { 1, l->maxFragmentOutputAttachments, "FAST fragment outputs" },
         { pair->profile == RL_FAST_PS_CATALOG ? 3u : 1u, l->maxFragmentCombinedOutputResources, "FAST fragment outputs" }
@@ -129,6 +135,14 @@ static const char *support(fast_raster *j, const rl_fast_pair *pair)
         (float)pair->width > l->viewportBoundsRange[1] || (float)pair->height > l->viewportBoundsRange[1])
         return "FAST framebuffer limits";
     return NULL;
+}
+
+static bool pixel_buffers(fast_raster *j, uint32_t abi, uint32_t dummy)
+{
+    const rlvk_dev *v = j->geometry.device;
+    uint32_t usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    return rl_vkdev_buf_make(v, &j->abi, abi, usage, true, true) &&
+           rl_vkdev_buf_make(v, &j->dummy, dummy, usage, false, false);
 }
 
 static const char *attachment(fast_raster *j, const rl_fast_target *target)
@@ -153,6 +167,20 @@ static const char *attachment(fast_raster *j, const rl_fast_target *target)
     if (!rl_vkdev_buf_make(v, &j->upload, target->bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
         !rl_vkdev_buf_make(v, &j->readback, target->bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
         return "FAST staging";
+    if (j->picture.target) {
+        if (!pixel_buffers(j, j->picture.abi, j->picture.dummy))
+            return "FAST private PS bindings";
+        const char *why = rl_fast_unit_staging(&j->picture, &j->geometry.buffer, &j->upload, &j->readback,
+                                               &j->abi, &j->dummy);
+        if (why)
+            return why;
+        if (!j->readback.coherent) {
+            rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE,
+                .memory = j->readback.memory, .size = UINT64_MAX };
+            if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range)))
+                return "FAST readback flush";
+        }
+    }
     memcpy(j->upload.map, target->seed, target->bytes);
     if (!j->upload.coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE,
@@ -195,9 +223,7 @@ static const char *descriptors(fast_raster *j)
 {
     const rlvk_dev *v = j->geometry.device;
     rlvk_handle dev = v->device;
-    uint32_t usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    if (!rl_vkdev_buf_make(v, &j->abi, 36 * 4, usage, true, true) ||
-        !rl_vkdev_buf_make(v, &j->dummy, 4, usage, false, false))
+    if (!j->picture.target && !pixel_buffers(j, 36 * 4, 4))
         return "FAST private PS bindings";
     rlvk_descriptor_set_layout_binding b[3];
     for (unsigned i = 0; i < 3; ++i)
@@ -407,13 +433,19 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
     bool store = unit && unit->match->pin->adapter == RL_FAST_UNIT_STORE;
     if (store != (tail != NULL))
         return "FAST store requires owner";
-    if (!target->seed || target->bytes != (size_t)pair.width * pair.height * 4)
+    rl_fast_picture_sizes picture = { 0 };
+    if (unit) {
+        why = rl_fast_unit_picture(&pair, target, &picture);
+        if (why)
+            return why;
+    } else if (!target->seed || target->bytes != (size_t)pair.width * pair.height * 4)
         return "FAST target seed";
     if (!rl_orbis_draw_require() || !rl_orbis_compute_require())
         return "FAST graphics registration";
     fast_raster *j = calloc(1, sizeof *j);
     if (!j)
         return "FAST raster job";
+    j->picture = picture;
     rl_fast_token token;
     why = unit ? rl_fast_unit_compute(unit->match, linked, in, &token, &j->geometry) :
                  rl_fast_compute(draw->match, in, &token, &j->geometry);

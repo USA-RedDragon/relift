@@ -1,6 +1,7 @@
 /** @file fast_unit_run.c
  * @brief Narrow a sealed fixture to one worker and verify its private result. */
 #include "fast_unit_run_internal.h"
+#include "fast_unit_resources.h"
 #include <string.h>
 
 const char *rl_fast_unit_preflight(const rl_fast_unit_match *m, const rl_fast_unit_linked_match *linked,
@@ -46,7 +47,10 @@ const char *rl_fast_unit_preflight(const rl_fast_unit_match *m, const rl_fast_un
         return "FAST unit launch";
     if (in->count != 1)
         return "FAST unit span count";
-    if (c->ranges || c->math_abi || c->publication_abi != (linked ? 2u : 1u))
+    why = rl_fast_unit_math(c, in);
+    if (why)
+        return why;
+    if (c->ranges || c->publication_abi != (linked ? 2u : 1u))
         return "FAST unit profile";
     if (s->user_count != 9 || s->user_count != f->user_count || s->user_count != c->user_count ||
         memcmp(s->users, c->users, sizeof s->users) || memcmp(s->values, f->user, sizeof s->values) ||
