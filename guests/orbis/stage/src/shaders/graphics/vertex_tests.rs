@@ -708,9 +708,10 @@ fn ngg_partition_pixel_fixtures() {
         c.emit(&mut out).unwrap();
         if let Some(dir) = std::env::var_os("RELIFT_NGG_PARTITION_DIR") {
             let dir = std::path::PathBuf::from(dir);
-            std::fs::write(dir.join(format!("{name}.inc")), out).unwrap();
+            relift_cache::write_if_changed(&dir.join(format!("{name}.inc")), out.as_bytes())
+                .unwrap();
             let bytes: Vec<u8> = module.iter().flat_map(|n| n.to_le_bytes()).collect();
-            std::fs::write(dir.join(format!("{name}.spv")), bytes).unwrap();
+            relift_cache::write_if_changed(&dir.join(format!("{name}.spv")), &bytes).unwrap();
         }
     }
 }
