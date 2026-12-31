@@ -17,6 +17,7 @@ mod material_fetch;
 mod multiplier_tests;
 mod ordinary_mixed;
 mod packed_files;
+mod packed_z;
 mod parameters;
 mod position_quad;
 mod primitive_only;

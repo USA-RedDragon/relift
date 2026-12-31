@@ -15,6 +15,12 @@ typedef struct rl_orbis_graphics_pair {
     char error[2048];
 } rl_orbis_graphics_pair;
 
+/** @brief Position-only PS. The input address selects compact Z instead of XY. */
+static inline bool rl_orbis_packed_z(const rl_orbis_graphics *ps)
+{
+    return ps && ps->requirements == RL_ORBIS_PS_POSITION_XY && ps->ps_input_addr == 0x402;
+}
+
 static inline bool rl_orbis_sampled_inputs(uint32_t addr)
 {
     return (addr & 0x77u) && !(addr & ~0x7F77u) && (!(addr & 0x800u) || (addr & 7u));

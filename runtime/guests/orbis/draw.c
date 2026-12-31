@@ -5492,7 +5492,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool position_kill = discard_snapshot && pair->pixel->requirements == RL_ORBIS_PS_POSITION_DISCARD_MRT;
     if (position_kill && (d->depth.test || d->depth.write || d->depth.bounds || d->depth.stencil_test || d->depth.stencil_write))
         return rl_orbis_pm4_fail(p, k, "position discard requires depth and stencil disabled");
-    if (position && ((pair->pixel->ps_input_addr & ~0xC00u) != 0x302u ||
+    bool packed_z = rl_orbis_packed_z(pair->pixel);
+    if (packed_z && (d->raster.min_depth != 0 || d->raster.max_depth != 1 || d->raster.depth_clamp ||
+                     d->raster.bias_constant != 0 || d->raster.bias_slope != 0))
+        return rl_orbis_pm4_fail(p, k, "packed position Z requires [0,1] viewport without clamp or bias");
+    if (position && ((!packed_z && (pair->pixel->ps_input_addr & ~0xC00u) != 0x302u) ||
                      (pair->pixel->rsrc1_mode & ~(position_kill ? 1u << 21 : 0u)) != 0xC0000 ||
                      (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24))))
         rl_orbis_pm4_fail(p, k, "pixel position branch raster inputs");

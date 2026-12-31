@@ -1361,6 +1361,14 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             single_sample_state(p, pair, depth_kill || retire);
         }
         bool snapshot = pair->pixel->pixel_load_count || pair->pixel->pixel_loads;
+        if (rl_orbis_packed_z(pair->pixel)) {
+            if (snapshot || param || pair->pixel->depth_format || pair->pixel->color_format != 4 ||
+                pair->pixel->rsrc1_mode != 0xC0000 || (rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) ||
+                rl_orbis_pm4_reg(p, 0xA1B3) != 0x402 || rl_orbis_pm4_reg(p, 0xA08F) != 15)
+                issue(pair, "packed position Z launch");
+            position_raster(p, pair, primitive);
+            single_sample_state(p, pair, false);
+        }
         if (pair->pixel->write_count)
             pixel_write_state(p, pair, primitive);
         if (pair->pixel->pixel_store) {

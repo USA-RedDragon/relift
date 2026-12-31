@@ -2368,6 +2368,7 @@ impl Catalog {
         let mut mixed_plan = None;
         let mut flat_params = 0;
         let mut branch_plan = None;
+        let mut packed_z = false;
         let mut rg_pair = false;
         let requirements = if let Some(flags) = loop_flags {
             flags | if colour > 15 { 512 } else { 0 }
@@ -2502,6 +2503,18 @@ impl Catalog {
                     Ok::<_, String>(flags)
                 })
                 .or_else(|reason| {
+                    if colour == 4
+                        && inputs == 0x402
+                        && ena == inputs
+                        && declared == 0
+                        && users <= 32
+                        && mode == 0xc0000
+                        && ctx.get(&0x1b8).is_some_and(|b| b & !(1 << 24) == 0)
+                        && pixel::packed_z(&program)
+                    {
+                        packed_z = true;
+                        return Ok(1);
+                    }
                     if colour != 4 || !independent_rg(&program, users, wave == 64) {
                         return Err(reason);
                     }
@@ -2606,6 +2619,10 @@ impl Catalog {
             } else if mixed {
                 use relift_gpu_amdgpu::lower::lower_mixed_center_wave;
                 lower_mixed_center_wave(&program, &options, flat_params, wave)
+            } else if packed_z {
+                options.ps_input_addr = inputs;
+                options.ps_live_inputs = Some(0x400);
+                Isa::Ps5.lower(&program, &options)
             } else if !position_quad && requirements & 3 == 1 {
                 if ena != inputs || ctx[&0x1b8] & !(1 << 24) != 0 {
                     return Err("pixel position branch raster inputs".into());

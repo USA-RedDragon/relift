@@ -368,6 +368,41 @@ pub(super) fn arithmetic(body: &[Inst], export: &Inst, end: &Inst) -> Result<u32
     Ok(flags | (1 << 30))
 }
 
+pub(super) fn packed_z(program: &[Inst]) -> bool {
+    let [body @ .., export, end] = program else {
+        return false;
+    };
+    if end.name() != "S_ENDPGM" || export.name() != "EXP" || export.raw[0] != 0xf8001c0f {
+        return false;
+    }
+    let mut z = true;
+    let mut packed = [false; 256];
+    let mut moved = [false; 256];
+    for i in body {
+        let [w, v, ..] = i.raw;
+        let (dst, from_z) = match (i.name(), i.encoding().name) {
+            ("S_INST_PREFETCH" | "S_NOP", _) => continue,
+            ("V_MOV_B32", "ENC_VOP1" | "VOP1_INST_LITERAL") if matches!(w & 511, 128..=208 | 240..=248 | 255) => {
+                (w >> 17 & 255, false)
+            }
+            ("V_CVT_PKRTZ_F16_F32", "ENC_VOP3")
+                if z && w & 0xff00 == 0
+                    && matches!(v >> 18, 0 | 128)
+                    && v & 511 == 258
+                    && matches!(v >> 9 & 511, 128..=208 | 240..=248) =>
+            {
+                (w & 255, true)
+            }
+            _ => return false,
+        };
+        z &= dst != 2;
+        packed[dst as usize] = from_z;
+        moved[dst as usize] = !from_z;
+    }
+    let [a, b, ..] = export.raw[1].to_le_bytes().map(usize::from);
+    packed[a] && moved[b] || moved[a] && packed[b]
+}
+
 pub(super) fn fallback(
     program: &[Inst],
     users: u32,
