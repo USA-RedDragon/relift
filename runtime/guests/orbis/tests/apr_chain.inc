@@ -579,12 +579,10 @@ static void *apr_store_thread(void *arg)
     return NULL;
 }
 
-TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
+static void apr_prepare_read_workers(const char *root, bool *ready)
 {
-    T_SCOPED_DIR(dir);
-    CHECK(t_scoped_dir_make(&dir, "orbis-apr-read-lockXXXXXX"));
-    CHECK(apr_fixture_file(dir.path));
-    g_c = boot_profile(dir.path, true);
+    CHECK(apr_fixture_file(root));
+    g_c = boot_profile(root, true);
     CHECK(g_c);
     const uint64_t p = scratch(), path = p + 16;
     CHECK(rl_orbis_write(p, "/app0/", 7));
@@ -595,7 +593,8 @@ TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
     CHECK(file);
     CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME",
                     "sceAmprCommandBufferWriteCounter_04_00,sceAmprCommandBufferWaitOnCounter_04_00,"
-                    "sceAmprAprCommandBufferReadFile,sceKernelAprSubmitCommandBufferAndGetId,sceKernelAprWaitCommandBuffer", 1), 0);
+                    "sceAmprCommandBufferWriteAddress_04_00,sceAmprAprCommandBufferReadFile,"
+                    "sceKernelAprSubmitCommandBufferAndGetId,sceKernelAprWaitCommandBuffer", 1), 0);
     CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
     CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ + 64, DATA + 0x1200, 128), 0);
     const uint64_t old_sp = g_c->r[RL_X64_RSP];
@@ -605,6 +604,97 @@ TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
     CHECK_EQ(H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 5, 1, 0, 0, 0), 0);
     CHECK_EQ(apr_enqueue(file, APR_DST, 2), 0);
     rl_st64(rl_orbis_mem(), APR_DST, UINT64_MAX);
+    g_c->r[RL_X64_RSP] = old_sp;
+    *ready = true;
+}
+
+static _Thread_local apr_read_gate *apr_failed_reader;
+
+static ssize_t apr_inject_eof(size_t size, off_t offset)
+{
+    if (size != 3 || offset != 2)
+        return (ssize_t)size;
+    test_orbis_pread_size = NULL;
+    return 0;
+}
+
+static void apr_hold_failed_reader(const char *kind, const char *text)
+{
+    if (apr_failed_reader && !test_orbis_pread_size && !strcmp(kind, "orbis-apr") &&
+        !strcmp(text, "sceKernelAprSubmitCommandBufferAndGetId: short read")) {
+        apr_pause_pread(apr_failed_reader);
+        if (atomic_load(&apr_failed_reader->finished_store))
+            pthread_exit(apr_failed_reader);
+    }
+}
+
+static void *apr_short_reader(void *arg)
+{
+    apr_failed_reader = arg;
+    test_orbis_pread_size = apr_inject_eof;
+    apr_failed_reader->read_rc = H3("sceKernelAprSubmitCommandBufferAndGetId", APR_OBJ, 1, APR_ID + 16);
+    return NULL;
+}
+
+static void apr_note_retry(void *arg)
+{
+    bool *retried = arg;
+    *retried = true;
+}
+
+typedef struct apr_retry_probe {
+    apr_read_gate gate;
+    bool retried;
+} apr_retry_probe;
+
+static void *apr_retry_writer(void *arg)
+{
+    apr_retry_probe *probe = arg;
+    test_orbis_before_pread = apr_note_retry;
+    test_orbis_before_pread_arg = &probe->retried;
+    return apr_store_thread(&probe->gate);
+}
+
+TEST(orbis_ps5_apr_failed_read_is_not_retried)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-failXXXXXX"));
+    bool ready = false;
+    apr_prepare_read_workers(dir.path, &ready);
+    CHECK(ready);
+    rl_st64(rl_orbis_mem(), APR_DONE, UINT64_MAX);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 9, 0, 0, 0), 0);
+    apr_retry_probe probe = { .gate = { .read_rc = UINT64_MAX, .store_rc = UINT64_MAX } };
+    pthread_t reader, writer;
+    void *stopped = NULL;
+    rl_orbis_set_stop_hook(apr_hold_failed_reader);
+    CHECK_EQ(pthread_create(&reader, NULL, apr_short_reader, &probe.gate), 0);
+    const bool reached = apr_wait_flag(&probe.gate.entered);
+    const int spawn = pthread_create(&writer, NULL, apr_retry_writer, &probe);
+    const int joined = !spawn ? pthread_join(writer, NULL) : -1;
+    atomic_store(&probe.gate.release, true);
+    const int read_join = pthread_join(reader, &stopped);
+    rl_orbis_set_stop_hook(NULL);
+    CHECK(reached);
+    CHECK_EQ(spawn, 0);
+    CHECK_EQ(joined, 0);
+    CHECK_EQ(read_join, 0);
+    CHECK(stopped == &probe.gate);
+    CHECK_EQ(probe.gate.store_rc, 0);
+    CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", rl_ld32(rl_orbis_mem(), APR_ID + 24)), 0);
+    CHECK(!probe.retried);
+    CHECK_EQ(rl_orbis_ld64(APR_DST), UINT64_MAX);
+    CHECK_EQ(rl_orbis_ld64(APR_DONE), UINT64_MAX);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-read-lockXXXXXX"));
+    bool ready = false;
+    apr_prepare_read_workers(dir.path, &ready);
+    CHECK(ready);
     apr_read_gate gate = { .read_rc = UINT64_MAX, .store_rc = UINT64_MAX };
     pthread_t reader, writer;
     CHECK_EQ(pthread_create(&reader, NULL, apr_read_thread, &gate), 0);
@@ -626,7 +716,6 @@ TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
     CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", rl_ld32(rl_orbis_mem(), APR_ID + 16)), 0);
     CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", rl_ld32(rl_orbis_mem(), APR_ID + 24)), 0);
     CHECK_EQ(rl_orbis_ld64(APR_DST), UINT64_C(0xffffffffff656463));
-    g_c->r[RL_X64_RSP] = old_sp;
     unsetenv("RELIFT_ORBIS_ASSUME");
 }
 #endif

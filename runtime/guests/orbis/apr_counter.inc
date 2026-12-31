@@ -444,7 +444,7 @@ static const char *apr_local_pump(void)
         if (!error && !next->amm)
             error = apr_local_advance(next);
         if (error) {
-            if (next->amm && next->cursor)
+            if (!next->amm || next->cursor)
                 next->failed = true;
             return error;
         }
