@@ -67,7 +67,10 @@ fn digest(words: &[u32]) -> String {
     for word in words {
         hash.update(word.to_le_bytes());
     }
-    format!("{:x}", hash.finalize())
+    hash.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn binary(words: &[u32], waves: Option<u32>) -> Result<Value, String> {
