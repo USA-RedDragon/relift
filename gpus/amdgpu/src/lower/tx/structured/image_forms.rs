@@ -235,6 +235,84 @@ pub(super) fn bind(t: &mut Tx, sampled: u32) -> u32 {
     var
 }
 
+struct Address {
+    values: Vec<u32>,
+    valid: u32,
+    ty: u32,
+}
+
+impl Address {
+    fn checked(
+        t: &mut Tx,
+        regs: &[u32],
+        coords: usize,
+        half: bool,
+        lane: u32,
+        size: u32,
+        ty: u32,
+    ) -> Self {
+        let mut values = Vec::new();
+        let mut valid = None;
+        for k in 0..coords {
+            let reg = regs[if half { k / 2 } else { k }];
+            let mut coord = t.vreg(reg, lane);
+            if half {
+                coord = if k % 2 == 0 {
+                    t.opk(op::BITWISE_AND, coord, 65535)
+                } else {
+                    t.opk(op::SHIFT_RIGHT_LOGICAL, coord, 16)
+                };
+            }
+            values.push(coord);
+            let limit = if coords == 1 {
+                size
+            } else {
+                t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k as u32])
+            };
+            let inside = t.test(op::U_LESS_THAN, coord, limit);
+            valid = Some(valid.map_or(inside, |prior| t.and_b(prior, inside)));
+        }
+        Self {
+            values,
+            valid: valid.unwrap(),
+            ty,
+        }
+    }
+
+    fn access(self, t: &mut Tx, body: impl FnOnce(&mut Tx, u32)) -> Res<()> {
+        t.when(self.valid, |t| {
+            let coord = if self.values.len() == 1 {
+                self.values[0]
+            } else {
+                t.m.emit(op::COMPOSITE_CONSTRUCT, self.ty, &self.values)
+            };
+            body(t, coord);
+            Ok(())
+        })
+    }
+
+    fn fetch(
+        self,
+        t: &mut Tx,
+        i: &Inst,
+        lane: u32,
+        view: u32,
+        component: u32,
+        write: impl FnOnce(&mut Tx, u32),
+    ) -> Res<()> {
+        let zero = t.cu(0);
+        let dst = i.raw[1] >> 8 & 255;
+        for k in 0..result_words(i) {
+            t.set_vreg(dst + k, lane, zero);
+        }
+        self.access(t, |t, coord| {
+            let rgba = t.m.t_vec(component, 4);
+            let result = t.m.emit(op::IMAGE_FETCH, rgba, &[view, coord, 2, zero]);
+            write(t, result);
+        })
+    }
+}
+
 impl Form {
     pub(in crate::lower::tx) fn types(&self, t: &mut Tx, float: u32) -> (u32, u32) {
         let view = views::SHAPES[self.dim as usize];
@@ -304,42 +382,10 @@ impl Form {
             }
             return Ok(());
         }
-        let mut values = Vec::new();
-        let mut valid = None;
-        for k in 0..self.coords {
-            let reg = self.regs[if self.half { k / 2 } else { k }];
-            let mut coord = t.vreg(reg, lane);
-            if self.half {
-                coord = if k % 2 == 0 {
-                    t.opk(op::BITWISE_AND, coord, 65535)
-                } else {
-                    t.opk(op::SHIFT_RIGHT_LOGICAL, coord, 16)
-                };
-            }
-            values.push(coord);
-            let limit = if self.coords == 1 {
-                size
-            } else {
-                t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k as u32])
-            };
-            let inside = t.test(op::U_LESS_THAN, coord, limit);
-            valid = Some(valid.map_or(inside, |prior| t.and_b(prior, inside)));
-        }
-        let dst = i.raw[1] >> 8 & 255;
-        for k in 0..result_words(i) {
-            t.set_vreg(dst + k, lane, zero);
-        }
-        t.when(valid.unwrap(), |t| {
-            let coord = if self.coords == 1 {
-                values[0]
-            } else {
-                t.m.emit(op::COMPOSITE_CONSTRUCT, ty, &values)
-            };
-            let float = t.m.t_f32();
-            let rgba = t.m.t_vec(float, 4);
-            let result = t.m.emit(op::IMAGE_FETCH, rgba, &[view, coord, 2, zero]);
+        let address = Address::checked(t, &self.regs, self.coords, self.half, lane, size, ty);
+        let float = t.m.t_f32();
+        address.fetch(t, i, lane, view, float, |t, result| {
             self.write(t, i, float, result, lane);
-            Ok(())
         })
     }
 
