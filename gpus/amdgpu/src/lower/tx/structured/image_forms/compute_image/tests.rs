@@ -383,6 +383,32 @@ fn fixture(name: &str, wide: bool, case: Case, words: &[u32], changed: Option<us
 }
 
 #[test]
+fn reversed_launch_sources() {
+    use crate::cfg::compute::{Word, image_sources};
+    use crate::cfg::{Graph, WaveSize};
+
+    let mut code = COPY;
+    code.swap(1, 4);
+    let graph = Graph::decode(Isa::Ps5, &code).unwrap();
+    let program = lower(&code, &options(false)).unwrap();
+    assert_eq!(program.input_words(), 32);
+    let mut recipe = Vec::new();
+    for site in &program.sites {
+        let plan = image_sources::prove(&graph, 16, WaveSize::Wave32, site.instruction).unwrap();
+        for (n, word) in plan.words.into_iter().enumerate() {
+            let Word::User(index) = word else {
+                panic!("expected direct launch source");
+            };
+            assert_eq!(u32::from(index), site.base + n as u32);
+            recipe.push(u32::from(index));
+        }
+    }
+    assert!(recipe.iter().copied().eq((8..16).chain(0..8)));
+    save("join", "plan", &recipe);
+    save("join", "spv", &program.module);
+}
+
+#[test]
 fn exact_images() {
     for wide in [false, true] {
         let width = if wide { 64 } else { 32 };

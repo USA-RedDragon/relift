@@ -42,6 +42,48 @@ static bool ci_reason(const rl_ci_plan *p, const char *reason)
     return ok;
 }
 
+TEST(orbis_ci_reversed_launch)
+{
+    CHECK(ci_setup());
+    uint32_t indices[16] = { 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7 };
+    const char *path = getenv("RELIFT_CI_JOIN_PLAN");
+    if (path) {
+        FILE *f = fopen(path, "rb");
+        CHECK(f);
+        CHECK_EQ(fread(indices, sizeof *indices, 16, f), 16);
+        CHECK(fgetc(f) == EOF && !ferror(f));
+        CHECK_EQ(fclose(f), 0);
+    }
+    rl_ci_plan p = {
+        .users = 16, .count = 2,
+        .sites = { { .user = indices[0] }, { .user = indices[8], .store = true } },
+        .user = { (uint32_t)(ci_store >> 8) | 0x8b, (20u << 20) | (3u << 30), 0x8000c003, 0x91b00204, 0, 0, 0, 0,
+                  (uint32_t)(ps_gpu >> 8), (20u << 20) | (2u << 30), 0x80008003, 0x90500204 }
+    };
+    for (unsigned i = 0; i < 16; ++i)
+        CHECK_EQ(indices[i], (i + 8) % 16);
+    p.user[11] ^= 1;
+    CHECK(ci_reason(&p, "image_selectors"));
+    p.user[11] ^= 1;
+    rl_ci_witness w;
+    CHECK(rl_ps_versions_lock());
+    CHECK(!rl_ci_check_locked(&p, &w));
+    CHECK(!rl_ci_recheck_locked(&w));
+    rl_ps_versions_unlock();
+    CHECK_EQ(w.input_words, 32);
+    CHECK_EQ(w.level[0].view.width, 15);
+    CHECK_EQ(w.level[0].view.height, 3);
+    CHECK_EQ(w.level[1].view.width, 16);
+    CHECK_EQ(w.level[1].view.height, 4);
+    for (unsigned i = 0; i < 16; ++i) {
+        CHECK_EQ(w.input[i], p.user[i]);
+        CHECK_EQ(w.input[16 + i], p.user[indices[i]]);
+    }
+    if (path)
+        for (unsigned i = 0; i < w.input_words; ++i)
+            fprintf(stderr, "CI_JOIN %u %08" PRIx32 "\n", i, w.input[i]);
+}
+
 TEST(orbis_ci_shapes)
 {
     CHECK(ci_setup());
