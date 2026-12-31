@@ -6,6 +6,14 @@
 #include "fast_unit_linked.h"
 #include <string.h>
 
+/** @brief Neither a linked seal nor a linked publication can authorize a store. */
+static inline bool rl_fast_unit_mixed(const rl_fast_unit_pin *pin, const rl_fast_unit_pin *offer, bool linked)
+{
+    bool store = pin->adapter == RL_FAST_UNIT_STORE || offer->adapter == RL_FAST_UNIT_STORE;
+    return store && (linked || pin->candidate.publication_abi == 2 || offer->candidate.publication_abi == 2 ||
+                     pin->candidate.link_key[0] || offer->candidate.link_key[0]);
+}
+
 static inline const char *rl_fast_unit_control(uint32_t control, bool last)
 {
     if (last)

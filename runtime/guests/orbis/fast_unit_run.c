@@ -8,6 +8,8 @@ const char *rl_fast_unit_preflight(const rl_fast_unit_match *m, const rl_fast_un
 {
     if (!m || !m->pin || !in || !in->cancelled || m->open != RL_FAST_UNIT_SEPARATE_OBSERVATIONS)
         return "FAST unit request";
+    if (rl_fast_unit_mixed(m->pin, m->pin, linked != NULL))
+        return "FAST unit linked plus store";
     const rl_fast_unit_pin *pin = m->pin;
     const rl_fast_candidate *c = &pin->candidate;
     const rl_fast_unit_group *g = &m->snapshot.group;

@@ -1,5 +1,5 @@
 /** @file fast_unit_match.c
- * @brief Private POS0 and linked fixtures. No live consumer or execution fallback. */
+ * @brief Private POS0, store and linked fixtures. No live consumer or execution fallback. */
 #include "fast_unit_linked_internal.h"
 #include "agc_shader_layout.h"
 #include "orbis.h"
@@ -409,6 +409,8 @@ static const char *compare_profile(const rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     const char *invalid = validate(in);
     if (invalid)
         return invalid;
+    if (rl_fast_unit_mixed(in->pin, in->offer, link != NULL))
+        return "FAST unit linked plus store";
     rl_fast_unit_launch u;
     const char *stop = rl_fast_unit_profile_snapshot(p, packet, draw, &in->group, &u, link != NULL);
     if (!stop && link)
@@ -539,6 +541,12 @@ const char *rl_orbis_fast_unit_observe(const rl_fast_unit_input *input, rl_fast_
     const char *invalid = validate(input);
     if (invalid)
         return invalid;
+    if (rl_fast_unit_mixed(input->pin, input->offer, false))
+        return "FAST unit linked plus store";
+    if (input->pin->adapter == RL_FAST_UNIT_STORE || input->offer->adapter == RL_FAST_UNIT_STORE)
+        return "FAST unit store requires separate observations";
+    if (input->pin->candidate.publication_abi == 2 || input->offer->candidate.publication_abi == 2)
+        return "FAST unit linked requires separate observations";
     observation o = { .input = *input, .capture = capture, .user = user };
     rl_orbis_pm4_callbacks cb = { .user = &o, .draw = prepared };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);

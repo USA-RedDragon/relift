@@ -61,7 +61,8 @@ const char *rl_orbis_fast_unit_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_p
 
 /** @brief Isolated authored session only. Prepare the initial full copies and
  * mapping before the walk. Supply the four creation spans, not metadata;
- * history must be NULL. Capture fills the disjoint prepared command, header
+ * history must be NULL. Only POS0 without stores is supported.
+ * Capture fills the disjoint prepared command, header
  * and program buffers at AUTO. It must not change the queue, session, prior
  * copies or other inputs. It cannot retain the queue. The matcher obtains
  * both the writer receipt and prepared mapping itself. Reset after use.

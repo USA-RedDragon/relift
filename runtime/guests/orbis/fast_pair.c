@@ -428,6 +428,8 @@ const char *rl_fast_unit_pair(const rl_fast_unit_draw_input *unit, const rl_fast
     const rl_fast_pair_input *d = &unit->raster;
     if (!m || !m->pin || m->open != RL_FAST_UNIT_SEPARATE_OBSERVATIONS)
         return "FAST unit observations";
+    if (rl_fast_unit_mixed(m->pin, m->pin, linked != NULL))
+        return "FAST unit linked plus store";
     const rl_orbis_fast_launch *l = &m->snapshot.launch;
     const char *why = rl_fast_unit_shape(&m->snapshot.group);
     if (!why)

@@ -62,6 +62,12 @@ fn limits(key: SlotKey) -> Result<(), &'static str> {
     Ok(())
 }
 
+enum Profile<'a> {
+    Position,
+    Linked(Pixel<'a>),
+    Store,
+}
+
 impl UnitPin {
     /// Only the authored four-SH, six-CX launch profile. No optional tables,
     /// pixel link, math bank or legacy point-inventory representation.
@@ -81,7 +87,8 @@ impl UnitPin {
         slots: SlotKey,
         pixel: Option<Pixel<'_>>,
     ) -> Result<Self, String> {
-        Self::build(header, code, users, slots, pixel, false).map(Self)
+        let profile = pixel.map_or(Profile::Position, Profile::Linked);
+        Self::build(header, code, users, slots, profile).map(Self)
     }
 
     /// Adapter 3 is a detached fixture, not an ordinary UnitPin. Its candidate
@@ -93,7 +100,7 @@ impl UnitPin {
         users: &[u8],
         slots: SlotKey,
     ) -> Result<UnitRecord, String> {
-        Self::build(header, code, users, slots, None, true)
+        Self::build(header, code, users, slots, Profile::Store)
     }
 
     fn build(
@@ -101,9 +108,13 @@ impl UnitPin {
         code: &[u8],
         users: &[u8],
         slots: SlotKey,
-        pixel: Option<Pixel<'_>>,
-        store: bool,
+        profile: Profile<'_>,
     ) -> Result<UnitRecord, String> {
+        let (pixel, store) = match profile {
+            Profile::Position => (None, false),
+            Profile::Linked(ps) => (Some(ps), false),
+            Profile::Store => (None, true),
+        };
         let regs = check_header(header, code)?;
         let key = Key::from_tables(header, code, users, false, regs.sh, regs.context)?;
         let controls = Controls::unit_from_tables(2, Contract::WAVE, &key.sh, &key.context)?;
