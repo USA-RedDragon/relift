@@ -310,8 +310,8 @@ static void *cc_maker(void *arg)
         rl_sleep_ns(1000000);
     rl_sleep_ns(50000000);
     nvn_gate_enter();
-    finish(cc.made, (VkPipeline)(uintptr_t)1);
     atomic_store(&cc.step, 3);
+    finish(cc.made, (VkPipeline)(uintptr_t)1);
     nvn_gate_leave();
     return NULL;
 }
