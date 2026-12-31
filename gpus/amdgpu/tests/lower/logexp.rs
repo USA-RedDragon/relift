@@ -6,7 +6,7 @@ use relift_gpu_amdgpu::lower::{
 use relift_gpu_amdgpu::{Decode, Isa};
 use relift_gpu_nv::spirv::op;
 
-fn payload() -> Vec<u32> {
+pub(super) fn payload() -> Vec<u32> {
     include_str!("../../../../runtime/guests/orbis/logexp_table.inc")
         .split_whitespace()
         .map(|w| w.strip_suffix(',').unwrap().parse().unwrap())
@@ -37,7 +37,7 @@ fn ops(spv: &[u32], opcode: u16) -> impl Iterator<Item = &[u32]> {
     })
 }
 
-fn table_ids(spv: &[u32]) -> Vec<u32> {
+pub(super) fn table_ids(spv: &[u32]) -> Vec<u32> {
     ops(spv, op::DECORATE)
         .filter(|d| d[1..] == [33, LOGEXP_BINDING])
         .map(|d| d[0])

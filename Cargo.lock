@@ -3957,6 +3957,7 @@ dependencies = [
  "relift-gpu-spvi",
  "relift-proc",
  "sha2 0.11.3",
+ "zstd",
 ]
 
 [[package]]

@@ -21,6 +21,10 @@ impl Tx {
                 "graphics trig needs VOP1 VGPR, FLOAT_MODE 0xc0 and IEEE off",
             );
         }
+        self.trig_vop1(i, src)
+    }
+
+    pub(super) fn trig_vop1(&mut self, i: &Inst, src: u32) -> Res<()> {
         let dst = i.field("VDST").unwrap_or(0);
         let index = usize::from(i.name() == "V_COS_F32");
         self.pixel_math_table();

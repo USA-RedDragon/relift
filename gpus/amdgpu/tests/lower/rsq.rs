@@ -56,7 +56,7 @@ fn kernel(op: Vec<u32>) -> Vec<u32> {
     ])
 }
 
-fn payload() -> Vec<u32> {
+pub(super) fn payload() -> Vec<u32> {
     let text = include_str!("../../../../runtime/guests/orbis/rsq_table.inc");
     text.lines()
         .skip(1)

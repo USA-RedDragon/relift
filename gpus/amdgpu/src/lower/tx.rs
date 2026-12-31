@@ -167,6 +167,7 @@ pub(super) struct Tx {
     pub tables: BTreeMap<&'static str, u32>,
     pub(super) pixel_rsq: bool,
     pub(super) gfx_trig: bool,
+    pub(super) wave_math: Option<bool>,
     pub(super) trig_fn: [u32; 2],
     pub(super) ps5_cos: bool,
     pub(super) table_abi: u32,
@@ -325,6 +326,7 @@ impl Tx {
             tables: BTreeMap::new(),
             pixel_rsq: false,
             gfx_trig: false,
+            wave_math: None,
             trig_fn: [0; 2],
             ps5_cos: false,
             table_abi: 0,
@@ -1442,6 +1444,11 @@ impl Tx {
 
     /// One instruction that does not end its block.
     fn inst(&mut self, i: &Inst) -> Res<()> {
+        if let Some(bank) = self.wave_math
+            && let Some(result) = self.wave_float(i, bank)
+        {
+            return result;
+        }
         let enc = i.encoding().name;
         match enc {
             "ENC_DS" => self.ds(i),
@@ -2182,6 +2189,26 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Default)
 }
 
+/// Ordinary PS5 compute wave ABI with opt-in measured FP32 instructions.
+/// `bank` promises the immutable graphics math ABI 3 buffer (GFX_TRIG_WORDS
+/// words at set 1 binding 2). Returns the required ABI, zero if unused.
+/// This is not a geometry launch or a proof of operand readiness.
+pub fn lower_ps5_wave_math(p: &[Inst], o: &Options, bank: bool) -> Res<(Vec<u32>, u32)> {
+    if o.stage != Stage::Compute
+        || o.workgroup.is_none()
+        || !o.wave64
+        || o.known_answer
+        || o.float_mode != 0xc0
+        || o.ieee
+    {
+        return Err(LowerError::Unsupported(
+            "PS5 math requires ordinary compute Wave64 c0 IEEE off".into(),
+        ));
+    }
+    super::validate_target(crate::Isa::Ps5, p, o.stage)?;
+    translate_with_table(p, o, Variant::WaveMath(bank))
+}
+
 pub(super) fn lower_matrix(p: &[Inst], o: &Options, xy: bool) -> Res<Vec<u32>> {
     translate(p, o, Variant::Matrix(xy))
 }
@@ -2762,6 +2789,7 @@ enum Variant {
     VertexBatch { recorded: bool },
     NggCompute(u32),
     FastEntry(fast_entry::Plan),
+    WaveMath(bool),
     Guarded,
     GuardedProjected,
 }
@@ -3068,6 +3096,9 @@ fn translate_observed(
     );
     t.point = point;
     t.live_view = live_view;
+    if let Variant::WaveMath(bank) = variant {
+        t.wave_math = Some(bank);
+    }
     t.guarded = matches!(variant, Variant::Guarded | Variant::GuardedProjected);
     if matches!(variant, Variant::GuardedProjected) {
         t.projection = Some(projected::Projection::default());
