@@ -5,6 +5,7 @@
  */
 #include "draw.h"
 #include "checked_sampler_bind.h"
+#include "fast_images.h"
 #include "ps_spans_dcc.h"
 #include "ps_spans_htile.h"
 #include "pixel_vm.h"
@@ -3944,8 +3945,7 @@ static bool descriptor_mimg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const
         return cube_image(p, k, d, t, texture);
     if (code != 96 && ((t[3] & 0xff000u) || (t[5] & 0xf0u)))
         return rl_orbis_pm4_fail(p, k, "PS descriptor single level required");
-    if (dim == 0 && !line_image(p, k, t, texture))
-        return false;
+
     texture->array = dim == 5;
     texture->volume = dim == 2;
     texture->depth_compare = code >= 32 && code < 96 && (code & 8u);
@@ -3954,6 +3954,8 @@ static bool descriptor_mimg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const
             return rl_orbis_pm4_fail(p, k, "PS descriptor fetch requires identity RGBA8");
         t[8] = (1u << 27) | 18;
     }
+    if (dim == 0 && !line_image(p, k, t, texture))
+        return false;
     if (code == 96 && ((t[3] & 0xf000u) || ((t[10] >> 26) & 3u) != 2u))
         return rl_orbis_pm4_fail(p, k, "PS descriptor query requires base zero and linear mip filtering");
     unsigned last = (t[3] >> 16) & 15u;
@@ -4044,6 +4046,31 @@ static bool prepare_descriptor_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet 
     }
     *out = image;
     return true;
+}
+
+bool rl_fast_image_prepare(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                           const rl_fast_image_site *site, const rl_fast_image_witness *source,
+                           uint64_t epoch, uint32_t version, uint64_t exec, rl_ps_desc_image *out)
+{
+    if (!out)
+        return false;
+    *out = (rl_ps_desc_image){ 0 };
+    if (!p || !k || p->error[0])
+        return false;
+    if (!exec || !d || !site || !source || p->profile != &rl_orbis_pm4_gfx10 || !p->ordered_memory)
+        return rl_orbis_pm4_fail(p, k, "FAST image requires active ordered GFX10 demand");
+    if (!epoch || !version || source->epoch != epoch || source->version != version ||
+        source->producer != site->producer || source->node != site->node || source->base != site->base ||
+        site->node == site->producer || site->base > 96 || (site->base & 3))
+        return rl_orbis_pm4_fail(p, k, "FAST image descriptor witness mismatch");
+    rl_ps_desc_op op = site->op;
+    unsigned code = rl_ps_desc_code(op), dim = rl_ps_desc_dim(op), mask = op & 15u;
+    if ((op & ~0x7fffu) != RL_PS_MIMG || !mask || dim > 1 || (code != 0 && code != 14) ||
+        (code == 14 && (dim ? (mask & 4u) != 0 : mask != 1)))
+        return rl_orbis_pm4_fail(p, k, "FAST image operation");
+    rl_ps_desc_image image = { .source = { .op = op, .epoch = epoch, .version = version } };
+    memcpy(image.source.words, source->words, sizeof source->words);
+    return prepare_descriptor_image(p, k, d, image, out);
 }
 
 bool rl_ps_desc_prepare(const rl_ps_desc_plan *plan, unsigned request, rl_orbis_pm4 *p,

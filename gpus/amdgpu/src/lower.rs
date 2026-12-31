@@ -73,6 +73,7 @@ pub use projection::{
     pixel_curve_lane_local, pixel_retirement, prove_pixel_derivatives, ps5_zero_ballot,
     vertex_lane_local,
 };
+pub use tx::fast as fast_images;
 pub use tx::{
     PixelMaskStep, normalize_pixel_wait, pixel_empty_exec_alu, pixel_mask_flow, project_pixel_lanes,
 };

@@ -7,6 +7,7 @@ pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
+pub use structured::fast;
 pub use structured::{
     CheckedBuffer, CheckedDescriptor, CheckedPixel, CheckedRead, CheckedSite, CheckedSlice,
     lower_pixel_checked, lower_pixel_checked_buffers, lower_pixel_checked_descriptors,
@@ -88,6 +89,7 @@ pub(super) struct Tx {
     pub boolt: u32,
     /// The known-answer form, else the graphics form.
     pub kat: bool,
+    kat_stride: u32,
     pub live_view: bool,
     pub(super) guarded: bool,
     image_target: bool,
@@ -239,6 +241,7 @@ impl Tx {
             u64t,
             boolt,
             kat: o.known_answer,
+            kat_stride: 32,
             live_view: false,
             guarded: false,
             image_target: false,
@@ -696,7 +699,7 @@ impl Tx {
 
     /// The buffer index of `v[n]` at the `u32` value `lane`.
     pub fn vindex(&mut self, n: u32, lane: u32) -> u32 {
-        self.opk(op::I_ADD, lane, KAT_VGPR + 32 * n)
+        self.opk(op::I_ADD, lane, KAT_VGPR + self.kat_stride * n)
     }
 
     pub(super) fn indexed_ptr(&mut self, reg: u32, lane: u32) -> u32 {

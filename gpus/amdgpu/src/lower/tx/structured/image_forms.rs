@@ -7,6 +7,8 @@ use relift_gpu_nv::spirv::glsl;
 mod tests;
 mod views;
 
+pub mod fast;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Lod {
     Implicit,
@@ -91,6 +93,10 @@ fn tuple(i: &Inst, count: usize) -> Res<Vec<u32>> {
 }
 
 pub(super) fn decode(i: &Inst) -> Res<Form> {
+    decode_form(i, false)
+}
+
+fn decode_form(i: &Inst, allow_line_fetch: bool) -> Res<Form> {
     let [w, z, ..] = i.raw;
     let refuse = |why: &str| stop(&format!("{} {why}", i.name()));
     let fetch = samplerless(i.name());
@@ -115,7 +121,11 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
         ));
     }
     let dim = w >> 3 & 7;
-    let shape = views::shape(dim, i).map_err(refuse)?;
+    let shape = if allow_line_fetch && fetch && dim == 0 {
+        views::SHAPES[0]
+    } else {
+        views::shape(dim, i).map_err(refuse)?
+    };
     let (axes, coords) = (shape.axes, shape.coords);
     let (lod, clamp) = MODES[usize::from(opcode) & 7];
     let offset = opcode & 16 != 0;
@@ -256,6 +266,7 @@ impl Form {
         previous: Option<&Inst>,
         image: u32,
         resource: u32,
+        lane: u32,
     ) -> Res<()> {
         if self.lod == Lod::Level {
             let dst = self.regs.last().unwrap() << 17;
@@ -268,9 +279,13 @@ impl Form {
         }
         relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[50]);
         let view = t.m.emit(100, image, &[resource]);
-        let lane = t.cu(0);
-        let ty = t.m.t_vec(t.u32t, self.coords as u32);
-        let size = t.m.emit(op::IMAGE_QUERY_SIZE_LOD, ty, &[view, lane]);
+        let zero = t.cu(0);
+        let ty = if self.coords == 1 {
+            t.u32t
+        } else {
+            t.m.t_vec(t.u32t, self.coords as u32)
+        };
+        let size = t.m.emit(op::IMAGE_QUERY_SIZE_LOD, ty, &[view, zero]);
         if i.name() == "IMAGE_GET_RESINFO" {
             let mask = i.raw[0] >> 8 & 15;
             let mut dst = i.raw[1] >> 8 & 255;
@@ -278,6 +293,8 @@ impl Form {
                 if mask & (1 << k) != 0 {
                     let value = if k == 3 {
                         t.m.emit(op::IMAGE_QUERY_LEVELS, t.u32t, &[view])
+                    } else if self.coords == 1 {
+                        size
                     } else {
                         t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k])
                     };
@@ -300,19 +317,27 @@ impl Form {
                 };
             }
             values.push(coord);
-            let limit = t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k as u32]);
+            let limit = if self.coords == 1 {
+                size
+            } else {
+                t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k as u32])
+            };
             let inside = t.test(op::U_LESS_THAN, coord, limit);
             valid = Some(valid.map_or(inside, |prior| t.and_b(prior, inside)));
         }
         let dst = i.raw[1] >> 8 & 255;
         for k in 0..result_words(i) {
-            t.set_vreg(dst + k, lane, lane);
+            t.set_vreg(dst + k, lane, zero);
         }
         t.when(valid.unwrap(), |t| {
-            let coord = t.m.emit(op::COMPOSITE_CONSTRUCT, ty, &values);
+            let coord = if self.coords == 1 {
+                values[0]
+            } else {
+                t.m.emit(op::COMPOSITE_CONSTRUCT, ty, &values)
+            };
             let float = t.m.t_f32();
             let rgba = t.m.t_vec(float, 4);
-            let result = t.m.emit(op::IMAGE_FETCH, rgba, &[view, coord, 2, lane]);
+            let result = t.m.emit(op::IMAGE_FETCH, rgba, &[view, coord, 2, zero]);
             self.write(t, i, float, result, lane);
             Ok(())
         })
@@ -353,7 +378,7 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
     let lane = t.cu(0);
     let (image, resource) = form.resource(t, float);
     if samplerless(i.name()) {
-        return form.fetch(t, i, previous, image, resource);
+        return form.fetch(t, i, previous, image, resource, lane);
     }
     let mut regs = form.regs.iter().copied();
     let offset = if form.offset {
