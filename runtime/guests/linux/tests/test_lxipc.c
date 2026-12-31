@@ -497,6 +497,11 @@ TEST(shared_memory_attaches_report_and_remove_segments_as_the_kernel_does)
     CHECK_EQ(rd64(m + 88), 2);
     CHECK_EQ(sys(c, NR_shmdt, (uint64_t)b, 0, 0, 0, 0, 0), 0);
     CHECK_EQ(sys(c, NR_shmdt, (uint64_t)b, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(at((uint64_t)a)[0], 'x');
+    CHECK_EQ(sys(c, NR_shmat, (uint64_t)id, (uint64_t)b, 010000, 0, 0, 0), b);
+    CHECK_EQ(at((uint64_t)b)[0], 'x');
+    CHECK_EQ(sys(c, NR_munmap, (uint64_t)b, 5000, 0, 0, 0, 0), 0);
+    CHECK_EQ(at((uint64_t)a)[0], 'x');
     CHECK_EQ(sys(c, NR_shmctl, (uint64_t)id, 11, 0, 0, 0, 0), 0);
     CHECK_EQ(sys(c, NR_shmctl, (uint64_t)id, 2, m, 0, 0, 0), 0);
     CHECK_EQ(rd32(m + 20), 02600);

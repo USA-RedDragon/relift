@@ -420,6 +420,7 @@ int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t size = lx_page_up(len);
     if (!size || !in_space(addr, size))
         return -L_EINVAL;
+    size = lx_ipc_unmap_size(addr, size);
     if (lx_vma_check_sealed(addr, size) < 0)
         return -L_EPERM;
     if (rl_vm_set(&lx.vm, addr, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD) != 0)

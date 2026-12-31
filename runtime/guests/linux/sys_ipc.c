@@ -1215,6 +1215,8 @@ static int64_t do_shmget(int32_t key, uint64_t size, int flg)
     return r;
 }
 
+enum { ATT_PAGE = 1, ATT_PADDING = 2 };
+
 /** @brief One of this process's attaches: the guest range, the segment and which of its guest pages are still mapped. */
 typedef struct attach {
     uint64_t lo, hi;
@@ -1224,6 +1226,23 @@ typedef struct attach {
 
 static attach *g_att;
 static size_t g_natt;
+
+uint64_t lx_ipc_unmap_size(uint64_t addr, uint64_t size)
+{
+    const uint64_t end = addr + size, mask = lx.vm.host_page - 1;
+    if (!(end & mask) || addr > (end & ~mask))
+        return size;
+    for (size_t i = 0; i < g_natt; i++) {
+        const attach *a = &g_att[i];
+        if (end <= a->lo || end >= a->hi || a->live[(end - a->lo) / L_PAGE - 1] != ATT_PAGE)
+            continue;
+        for (uint64_t p = end; p < a->hi; p += L_PAGE)
+            if (a->live[(p - a->lo) / L_PAGE] != ATT_PADDING)
+                return size;
+        return a->hi - addr;
+    }
+    return size;
+}
 
 /** @brief Counts an attach of segment idx (id shmid) by this process image; under the lock. */
 static void att_add(ipc_ns *ns, uint32_t idx, int32_t shmid, int32_t pid, uint64_t token)
@@ -1300,7 +1319,7 @@ void lx_ipc_vma_unmapped(uint64_t addr, uint64_t size)
             a->live[(p - a->lo) / L_PAGE] = 0;
         bool left = false;
         for (uint64_t p = 0; p < (a->hi - a->lo) / L_PAGE && !left; p++)
-            left = a->live[p] != 0;
+            left = a->live[p] == ATT_PAGE;
         if (left) {
             i++;
             continue;
@@ -1465,7 +1484,8 @@ static int64_t do_shmat(rl_ctx *c, int32_t id, uint64_t addr, int flg, uint64_t 
     if (g)
         g_att = g;
     if (g && live) {
-        memset(live, 1, (size_t)(size / L_PAGE));
+        memset(live, ATT_PAGE, (size_t)(size / L_PAGE));
+        memset(live + size / L_PAGE, ATT_PADDING, (size_t)((hsize - size) / L_PAGE));
         g_att[g_natt++] = (attach){ addr, addr + hsize, id, live };
     } else {
         free(live);
@@ -1502,12 +1522,12 @@ static int64_t do_shmdt(uint64_t addr)
         size_t count = g_natt;
         const uint8_t *live = g_att[i].live;
         for (uint64_t lo = addr; lo < hi && g_natt == count;) {
-            if (!live[(lo - addr) / L_PAGE] || lx_vma_check_sealed(lo, L_PAGE) < 0) {
+            if (live[(lo - addr) / L_PAGE] != ATT_PAGE || lx_vma_check_sealed(lo, L_PAGE) < 0) {
                 lo += L_PAGE;
                 continue;
             }
             uint64_t end = lo + L_PAGE;
-            while (end < hi && live[(end - addr) / L_PAGE] && lx_vma_check_sealed(end, L_PAGE) == 0)
+            while (end < hi && live[(end - addr) / L_PAGE] == ATT_PAGE && lx_vma_check_sealed(end, L_PAGE) == 0)
                 end += L_PAGE;
             uint64_t args[6] = { lo, end - lo };
             lx_sys_munmap(NULL, NULL, args);

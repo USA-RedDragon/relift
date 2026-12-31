@@ -244,6 +244,8 @@ void lx_ipc_exit(void);
 void lx_ipc_exec(void);
 /** @brief In a forked child: the inherited shared memory attaches count for it too; the IPC locks are made new. */
 void lx_ipc_fork_child(void);
+/** @brief Include an attach's intact host-page padding so discard unmaps the shared page instead of zeroing its bytes. */
+uint64_t lx_ipc_unmap_size(uint64_t addr, uint64_t size);
 /** @brief Under lx_big: pages of [addr, addr + size) were unmapped or replaced; a shared memory attach with no page left is detached. */
 void lx_ipc_vma_unmapped(uint64_t addr, uint64_t size);
 /** @brief Under lx_big: mremap moved [old, old + size) to at; shared memory attaches in it move too. */
