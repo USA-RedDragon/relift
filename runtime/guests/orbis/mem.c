@@ -18,6 +18,7 @@
 #include "unchanged.h"
 #include "pixel_vm.h"
 #include "ps_refill_colors.h"
+#include "ps_draw_owner.h"
 #include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
@@ -2539,7 +2540,7 @@ static rl_fragment_result range_facts_locked(rl_fragment_span planes[2], rl_frag
     return rc;
 }
 
-static rl_orbis_direct_result ps_span_locked(uint64_t va, size_t bytes, rl_orbis_ps_read_span *out)
+static rl_orbis_direct_result ps_span_locked(uint64_t va, size_t bytes, rl_orbis_ps_read_span *out, bool classify_cpu)
 {
     const uint64_t limit = UINT64_C(1) << 48;
     if (!out || (va & 3) || !bytes ||
@@ -2602,7 +2603,7 @@ static rl_orbis_direct_result ps_span_locked(uint64_t va, size_t bytes, rl_orbis
     if (a->live_views > 1) {
         for (const direct_view *x = g_direct_views; x; x = x->next)
             if (x != v && x->alloc == a && x->offset < offset + bytes && offset < x->offset + x->size)
-                return RL_DIRECT_ALIAS;
+                return classify_cpu && !x->gpu_only ? RL_DIRECT_CPU : RL_DIRECT_ALIAS;
     }
     *out = (rl_orbis_ps_read_span){ a->lifetime, view, offset, bytes };
     return RL_DIRECT_OK;
@@ -2612,7 +2613,7 @@ rl_orbis_direct_result rl_orbis_ps_read_span_locked(uint64_t va, size_t bytes, r
 {
     if (bytes < 4 || bytes > 64 || (bytes & (bytes - 1)))
         return RL_DIRECT_RANGE;
-    return ps_span_locked(va, bytes, out);
+    return ps_span_locked(va, bytes, out, false);
 }
 
 rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
@@ -2739,13 +2740,9 @@ void rl_ps_versions_unlock(void)
     }
 }
 
-static bool ps_interval_locked(uint64_t addr, size_t bytes, uint32_t rights, rl_orbis_direct_run *run)
+static bool ps_run_locked(uint64_t addr, size_t bytes, uint32_t rights, rl_orbis_ps_read_span span,
+                          rl_orbis_direct_run *run)
 {
-    rl_orbis_ps_read_span span;
-    if (!ps_versions_held || !versions_available_locked() ||
-        (rights == RL_ORBIS_PROT_GPU_READ ? rl_orbis_ps_read_span_locked(addr, bytes, &span)
-                                           : ps_span_locked(addr, bytes, &span)) != RL_DIRECT_OK)
-        return false;
     uint64_t mask = g_vm.host_page - 1, start = addr & ~mask;
     uint64_t size = ((addr + bytes + mask) & ~mask) - start;
     backing_interval range;
@@ -2762,6 +2759,92 @@ static bool ps_interval_locked(uint64_t addr, size_t bytes, uint32_t rights, rl_
     run->offset = span.offset;
     run->size = bytes;
     return true;
+}
+
+static bool ps_interval_locked(uint64_t addr, size_t bytes, uint32_t rights, rl_orbis_direct_run *run)
+{
+    rl_orbis_ps_read_span span;
+    if (!ps_versions_held || !versions_available_locked() ||
+        (rights == RL_ORBIS_PROT_GPU_READ ? rl_orbis_ps_read_span_locked(addr, bytes, &span)
+                                           : ps_span_locked(addr, bytes, &span, false)) != RL_DIRECT_OK)
+        return false;
+    return ps_run_locked(addr, bytes, rights, span, run);
+}
+
+static const char *ps_draw_run_locked(rl_ps_draw_range range, rl_orbis_direct_run *run)
+{
+    rl_orbis_ps_read_span span;
+    switch (ps_span_locked(range.addr, range.bytes, &span, true)) {
+    case RL_DIRECT_OK: break;
+    case RL_DIRECT_NOT_DIRECT:
+        return rl_vm_query(&g_vm, range.addr).perm ? "PS owner CPU visible" : "PS owner mapping";
+    case RL_DIRECT_CPU: return "PS owner CPU visible";
+    case RL_DIRECT_ALIAS: return "PS owner alias";
+    case RL_DIRECT_OBSERVER: return "PS owner observer";
+    case RL_DIRECT_RIGHTS: return "PS owner rights";
+    case RL_DIRECT_AMM: return "PS owner AMM";
+    default: return "PS owner mapping";
+    }
+    uint32_t rights = (uint32_t)(rl_vm_query(&g_vm, range.addr).tag >> FLEX_PROT_SHIFT);
+    uint32_t gpu = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    if (rights != gpu && (range.target || rights != RL_ORBIS_PROT_GPU_READ))
+        return "PS owner rights";
+    if (!ps_run_locked(range.addr, range.bytes, rights, span, run))
+        return "PS owner inverse";
+    return NULL;
+}
+
+const char *rl_ps_draw_own_locked(rl_ps_draw_owner *owner, const rl_ps_draw_range *ranges, unsigned count)
+{
+    if (!owner)
+        return "PS owner list";
+    owner->count = 0;
+    if (!ranges || !count || count > RL_PS_DRAW_RANGES)
+        return "PS owner list";
+    if (!ps_versions_held || !versions_available_locked())
+        return "PS owner unavailable";
+    owner->map = g_versions_map;
+    uint64_t end = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        rl_ps_draw_range range = ranges[i];
+        if (range.addr < end)
+            return "PS owner overlap or order";
+        rl_orbis_direct_run run;
+        const char *reason = ps_draw_run_locked(range, &run);
+        if (reason)
+            return reason;
+        uint64_t token = rl_versions_record_locked(range.addr, range.bytes, &run, 1);
+        if (!token)
+            return "PS owner version unavailable";
+        owner->ranges[i] = (rl_ps_draw_witness){ range, run.lifetime, run.view, run.offset, token };
+        end = range.addr + range.bytes;
+    }
+    if (!versions_available_locked() || owner->map != g_versions_map)
+        return "PS owner mapping changed";
+    owner->count = count;
+    return NULL;
+}
+
+const char *rl_ps_draw_owned_locked(const rl_ps_draw_owner *owner)
+{
+    if (!owner || !owner->count || owner->count > RL_PS_DRAW_RANGES)
+        return "PS owner list";
+    if (!ps_versions_held || !versions_available_locked())
+        return "PS owner unavailable";
+    if (owner->map != g_versions_map)
+        return "PS owner mapping changed";
+    for (unsigned i = 0; i < owner->count; ++i) {
+        const rl_ps_draw_witness *w = &owner->ranges[i];
+        rl_orbis_direct_run run;
+        const char *reason = ps_draw_run_locked(w->range, &run);
+        if (reason)
+            return reason;
+        if (w->lifetime != run.lifetime || w->view != run.view || w->offset != run.offset)
+            return "PS owner mapping changed";
+        if (!rl_versions_match_locked(run.addr, run.size, w->token))
+            return "PS owner version changed";
+    }
+    return NULL;
 }
 
 static bool ps_inverse_locked(uint64_t addr, size_t bytes, rl_orbis_direct_run *run)
