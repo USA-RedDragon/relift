@@ -40,6 +40,12 @@ pub struct Report {
     pub steps: u64,
     pub truncated: bool,
 }
+/// Candidate targets of one mapped dispatch.
+pub struct TableRoots {
+    pub site: Site,
+    pub bank: Option<u32>,
+    pub targets: Vec<u32>,
+}
 pub struct Fetch {
     pub block: Block,
     pub bytes: Vec<u8>,
@@ -122,6 +128,15 @@ pub trait Map: Arch {
     }
     /// Restrict register values on one arm of an unknown branch.
     fn refine(&self, _: &Fetch, _: bool, _: &mut [Val]) -> bool {
+        false
+    }
+    /// Roots found by correlating vector installations and computed sites
+    /// in the current code map. These roots never suppress a diagnostic.
+    fn table_roots(&self, _: &Report) -> Vec<TableRoots> {
+        Vec::new()
+    }
+    /// Pair unknown stack returns with calls to the same entry and mapping.
+    fn scoped_returns(&self) -> bool {
         false
     }
     /// Saved continuations for link-register calls. Zero uses ambient returns.
@@ -207,7 +222,7 @@ pub trait Map: Arch {
         &[]
     }
 }
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Path {
     m: Mapping,
     vector: [Option<u8>; 2],
@@ -593,6 +608,7 @@ struct Sources<'a, M> {
     map: &'a M,
     agenda: agenda::Agenda<(Fid, u64), State, Continuation>,
     contexts: Vec<(u32, Path)>,
+    ids: BTreeMap<(u32, Path), usize>,
     report: Report,
     ambient: Option<Option<u32>>,
     modes: BTreeSet<u32>,
@@ -660,14 +676,10 @@ impl<M: Map> Sources<'_, M> {
         let Some(src) = self.map.source(pc, path.m.bank) else {
             return;
         };
-        let fid = self
-            .contexts
-            .iter()
-            .position(|c| *c == (src, path))
-            .unwrap_or_else(|| {
-                self.contexts.push((src, path));
-                self.contexts.len() - 1
-            });
+        let fid = *self.ids.entry((src, path)).or_insert_with(|| {
+            self.contexts.push((src, path));
+            self.contexts.len() - 1
+        });
         self.agenda.push((fid, pc), st);
     }
 }
@@ -715,6 +727,7 @@ pub fn discover<M: Map>(
                 limits.steps,
             ),
             contexts: Vec::new(),
+            ids: BTreeMap::new(),
             report: Report::default(),
             ambient: None,
             modes: BTreeSet::new(),
@@ -744,14 +757,17 @@ pub fn discover<M: Map>(
             w.edge(root(pc), pc, Path::default(), w.empty())
         }
         let mut links = Links::default();
+        let mut entries = BTreeMap::new();
+        let mut known = BTreeMap::<_, Vec<(Site, Path, State)>>::new();
         let mut calls = BTreeSet::new();
         let mut queued = BTreeSet::new();
         let mut handler_code = BTreeSet::new();
-        let mut banks = BTreeSet::new();
+        let mut banks = BTreeMap::<_, BTreeSet<_>>::new();
         let mut seen = BTreeSet::new();
         let mut irq = None;
         let mut entered = BTreeSet::new();
         let mut pointers = Pointers::default();
+        let mut recovered = BTreeSet::new();
         loop {
             while let Some(((fid, pc), state)) = w.agenda.pop() {
                 let (source, path) = w.contexts[fid];
@@ -862,7 +878,33 @@ pub fn discover<M: Map>(
                     if map.link_depth() != 0 {
                         after.links = links.push(path.links, ret, map.link_depth());
                     } else {
-                        calls.insert((ret, m.handler));
+                        if map.scoped_returns() {
+                            let id = entries.len() + 1;
+                            let target = match done.exit {
+                                Exit::To(t) => t,
+                                _ => pc,
+                            };
+                            after.links = *entries.entry((target, m.bank)).or_insert(id);
+                        }
+                        if calls.insert((ret, m.handler, after.links, path.links))
+                            && map.scoped_returns()
+                        {
+                            for (from, saved, st) in known
+                                .get(&(ret, m.handler, after.links))
+                                .into_iter()
+                                .flatten()
+                            {
+                                w.edge(
+                                    *from,
+                                    ret,
+                                    Path {
+                                        links: path.links,
+                                        ..*saved
+                                    },
+                                    st.clone(),
+                                );
+                            }
+                        }
                     }
 
                     if let Some(s) = map.source(ret, m.bank) {
@@ -915,6 +957,27 @@ pub fn discover<M: Map>(
                 }
                 let mut go = |t, state| {
                     let mut after = after;
+                    if map.scoped_returns()
+                        && matches!(done.flow, Flow::Return)
+                        && !f.interrupt_return
+                    {
+                        known.entry((t, m.handler, path.links)).or_default().push((
+                            site,
+                            after,
+                            State::clone(&state),
+                        ));
+                        let mut matched = false;
+                        for &(_, _, _, parent) in calls.range(
+                            (t, m.handler, path.links, 0)..=(t, m.handler, path.links, usize::MAX),
+                        ) {
+                            matched = true;
+                            after.links = parent;
+                            w.edge(site, t, after, State::clone(&state));
+                        }
+                        if matched {
+                            return;
+                        }
+                    }
                     if returning {
                         after.links = caller.filter(|(ret, _)| *ret == t).map_or(0, |(_, id)| id);
                     }
@@ -971,7 +1034,10 @@ pub fn discover<M: Map>(
                             next[i].all = true
                         }
                         if matches!(done.flow, Flow::Return) {
-                            banks.insert((out.bank, m.handler));
+                            banks
+                                .entry((m.handler, path.links))
+                                .or_default()
+                                .insert(out.bank);
                         } else {
                             w.report.miss(site, Miss::Computed, path.guessed);
                         }
@@ -1009,9 +1075,9 @@ pub fn discover<M: Map>(
                     );
                 }
             }
-            for &(pc, handler) in &calls {
-                for &(bank, owner) in &banks {
-                    if owner == handler && seen.insert((pc, bank, handler)) {
+            for &(pc, handler, callee, parent) in &calls {
+                for &bank in banks.get(&(handler, callee)).into_iter().flatten() {
+                    if seen.insert((pc, bank, handler, parent)) {
                         w.edge(
                             root(pc),
                             pc,
@@ -1021,6 +1087,7 @@ pub fn discover<M: Map>(
                                     handler,
                                     ..Mapping::default()
                                 },
+                                links: parent,
                                 ..Path::default()
                             },
                             w.empty(),
@@ -1058,7 +1125,32 @@ pub fn discover<M: Map>(
                 }
             }
             if !w.agenda.pending() {
-                break;
+                for table in map.table_roots(&w.report) {
+                    for target in table.targets {
+                        if recovered.insert((table.bank, target)) {
+                            w.edge(
+                                table.site,
+                                target.into(),
+                                Path {
+                                    m: Mapping {
+                                        bank: table.bank,
+                                        ..Mapping::default()
+                                    },
+                                    ..Path::default()
+                                },
+                                w.empty(),
+                            );
+                        }
+                        w.report
+                            .tables
+                            .entry(table.site)
+                            .or_default()
+                            .insert(target);
+                    }
+                }
+                if !w.agenda.pending() {
+                    break;
+                }
             }
         }
         pointers.finish(&mut w, &mut next);

@@ -115,6 +115,143 @@ fn a_possible_selector_store_keeps_the_window_continuation() {
 }
 
 #[test]
+fn a_known_inner_return_preserves_the_outer_call_scope() {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xe000, &[0x4c, 0, 0x80]);
+    banked(&mut rom, 0, 0x8000, &[0x20, 0, 0xe1, 0x4c, 3, 0x80]);
+    banked(&mut rom, 1, 0x8003, &[0x4c, 3, 0x80]);
+    fixed(
+        &mut rom,
+        0xe100,
+        &[
+            0x78, 0xa2, 0xf0, 0x9a, 0x20, 0x10, 0xe1, 0xa9, 0x20, 0x8d, 0x26, 0x20, 0x60,
+        ],
+    );
+    fixed(&mut rom, 0xe110, &[0x60]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, 1, 0x8003));
+}
+
+#[test]
+fn unrelated_returns_do_not_exchange_window_banks() {
+    let mut rom = cart(2);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0xa5, 0x10, 0xf0, 3, 0x4c, 0, 0x80, 0xa9, 0x20, 0x8d, 0x26, 0x20, 0x4c, 0x20, 0x80,
+        ],
+    );
+    banked(&mut rom, 0, 0x8000, &[0x20, 0x00, 0xe1, 0x4c, 3, 0x80]);
+    banked(&mut rom, 1, 0x8020, &[0x20, 0x10, 0xe1, 0x4c, 0x23, 0x80]);
+    fixed(&mut rom, 0xe100, &[0x60]);
+    fixed(&mut rom, 0xe110, &[0x60]);
+    banked(&mut rom, 1, 0x8003, &[0x4c, 3, 0x80]);
+    banked(&mut rom, 0, 0x8023, &[0x4c, 0x23, 0x80]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, 0, 0x8003) && has(&r, 1, 0x8023));
+    assert!(!has(&r, 1, 0x8003) && !has(&r, 0, 0x8023));
+}
+
+#[test]
+fn a_word_fetch_helper_dispatches_through_ram_or_a_copied_callback() {
+    for copied in [false, true] {
+        let mut rom = cart(2);
+        let mut program = vec![0xad, 0x20, 0x20, 0x29, 1, 0xa2, 0xd1, 0xa0, 0x40];
+        if copied {
+            program.extend([0x20, 0, 0xe2, 0x8e, 0x11, 2, 0x8c, 0x10, 2, 0x6c, 0x10, 2]);
+        } else {
+            program.extend([0x20, 0, 0xe1, 0x4c, 0x0c, 0xe0]);
+        }
+        fixed(&mut rom, 0xe000, &program);
+        fixed(&mut rom, 0xe100, &[0x20, 0, 0xe2, 0x6c, 0x64, 0]);
+        fixed(
+            &mut rom,
+            0xe200,
+            &[
+                0x0a, 0x85, 0x64, 0x90, 1, 0xe8, 0x98, 0x18, 0x65, 0x64, 0x85, 0x64, 0x8a, 0x69, 0,
+                0x85, 0x65, 0xa0, 1, 0xb1, 0x64, 0xaa, 0xb2, 0x64, 0xa8, 0x85, 0x64, 0x86, 0x65,
+                0x60,
+            ],
+        );
+        fixed(&mut rom, 0xd140, &[0x80, 0xe4, 0x50, 0xe6, 0x80, 0xe7]);
+        for addr in [0xe480, 0xe650, 0xe780] {
+            let [lo, hi] = u16::to_le_bytes(addr);
+            fixed(&mut rom, addr, &[0x4c, lo, hi]);
+        }
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert!(
+            has(&r, FIXED_SOURCE, 0xe480) && has(&r, FIXED_SOURCE, 0xe650),
+            "{copied} {:?}",
+            r.unresolved
+        );
+        assert!(!has(&r, FIXED_SOURCE, 0xe780));
+    }
+}
+
+#[test]
+fn a_callback_requires_one_intact_definition_at_the_jump() {
+    for middle in [
+        vec![0xe6, 0x16],
+        vec![0xa9, 0x90, 0x85, 0x16],
+        vec![0x91, 0x26],
+        vec![0x20, 0, 0xe1],
+        vec![0x20, 0, 0xe2],
+    ] {
+        let mut rom = cart(2);
+        let mut program = vec![0xa9, 0x80, 0x85, 0x16, 0xa9, 0xe8, 0x85, 0x17];
+        program.extend(&middle);
+        program.extend([0x6c, 0x16, 0]);
+        fixed(&mut rom, 0xe000, &program);
+        fixed(&mut rom, 0xe100, &[0x64, 0x16, 0x6c, 0x16, 0]);
+        fixed(&mut rom, 0xe200, &[0x91, 0x26, 0x6c, 0x16, 0]);
+        for addr in [0xe880, 0xe881, 0xe890, 0xe800] {
+            let [l, h] = u16::to_le_bytes(addr);
+            fixed(&mut rom, addr, &[0x4c, l, h]);
+        }
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert!(!has(&r, FIXED_SOURCE, 0xe880), "{middle:?}");
+    }
+}
+
+#[test]
+fn a_data_pointer_does_not_install_a_callback_in_a_reused_slot() {
+    let mut rom = cart(2);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0xa9, 0x80, 0x85, 0x16, 0xa9, 0xe8, 0x85, 0x17, 0x20, 0, 0xe1, 0xad, 0x20, 0x20, 0x85,
+            0x16, 0xad, 0x21, 0x20, 0x85, 0x17, 0x6c, 0x16, 0,
+        ],
+    );
+    fixed(&mut rom, 0xe100, &[0xb2, 0x16, 0x60]);
+    fixed(&mut rom, 0xe880, &[0x4c, 0x80, 0xe8]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(!has(&r, FIXED_SOURCE, 0xe880));
+}
+
+#[test]
+fn an_installed_callback_survives_a_join_without_crossing_its_bytes() {
+    let mut rom = cart(2);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0xad, 0x20, 0x20, 0xf0, 10, 0xa9, 0x42, 0x85, 0x22, 0xa9, 0xe2, 0x85, 0x23, 0x80, 8,
+            0xa9, 0x76, 0x85, 0x22, 0xa9, 0xe3, 0x85, 0x23, 0x6c, 0x22, 0,
+        ],
+    );
+    for addr in [0xe242, 0xe376, 0xe276, 0xe342] {
+        let [lo, hi] = u16::to_le_bytes(addr);
+        fixed(&mut rom, addr, &[0x4c, lo, hi]);
+    }
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, FIXED_SOURCE, 0xe242) && has(&r, FIXED_SOURCE, 0xe376));
+    assert!(!has(&r, FIXED_SOURCE, 0xe276) && !has(&r, FIXED_SOURCE, 0xe342));
+}
+
+#[test]
 fn a_jump_into_work_ram_is_reported_not_run() {
     let mut rom = cart(1);
     fixed(&mut rom, 0xE000, &[0x4C, 0x00, 0x02]);

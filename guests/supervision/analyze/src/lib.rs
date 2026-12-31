@@ -14,8 +14,10 @@
 //! runtime's `sv_code_source` names it), so the same address in two banks is
 //! two instructions. `JMP (abs)` and `JMP (abs,X)` reach their targets when
 //! the pointer and the index are known; `RTS` when the stack is, otherwise
-//! it goes back to the instruction after one of the calls found (each a root
-//! of its own). The NMI and IRQ entries start from the join of every state
+//! it goes back to the calls to that entry under that mapping. If the
+//! scoped walk exceeds six visits per cartridge byte, discovery restarts
+//! with the ambient return banks shared across all calls.
+//! The NMI and IRQ entries start from the join of every state
 //! found. A direct transfer to work RAM with a known JMP opcode store
 //! admits an opcode-checked jump with live operands. Any other transfer
 //! with no known target, other code below `0x8000`, an
@@ -24,6 +26,7 @@
 
 mod image;
 mod mapped;
+mod tables;
 pub use mapped::analyze;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -115,6 +118,9 @@ pub struct Report {
     pub returns: BTreeSet<Loc>,
     /// Blocks run.
     pub steps: usize,
+    /// The scoped call walk exceeded its cost limit. The unrestricted
+    /// ambient return walk supplied this result instead.
+    pub ambient_returns: bool,
     /// Discovery stopped at its step budget.
     pub truncated: bool,
 }

@@ -12,7 +12,7 @@ use relift_discover::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
-struct Cart<'a>(&'a Image, Options, RefCell<BTreeSet<u16>>);
+struct Cart<'a>(&'a Image, Options, RefCell<BTreeSet<u16>>, bool);
 impl Arch for Cart<'_> {
     fn aw(&self) -> u32 {
         16
@@ -108,6 +108,15 @@ impl Map for Cart<'_> {
             m.masked = if v.is_some_and(|x| x & 1 == 0) { 2 } else { 0 }
         }
     }
+    fn table_roots(&self, report: &mapped::Report) -> Vec<mapped::TableRoots> {
+        super::tables::roots(self.0, report, |pc, bank| self.fetch(pc, bank).is_some())
+    }
+    fn scoped_returns(&self) -> bool {
+        self.3
+    }
+    fn continuation_roots(&self) -> bool {
+        self.3
+    }
     fn redispatch(&self) -> bool {
         true
     }
@@ -121,24 +130,34 @@ impl Map for Cart<'_> {
 /// Discover from all vectors and optional roots under an unknown bank.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
-    let cart = Cart(img, options(), RefCell::default());
-    let mut r = mapped::discover(
-        &cart,
-        (
-            Entry::Reset.addr(),
-            Mapping {
-                bank: Some(0),
-                masked: 2,
-                handler: None,
+    let walk = |scoped, steps| {
+        let cart = Cart(img, options(), RefCell::default(), scoped);
+        let result = mapped::discover(
+            &cart,
+            (
+                Entry::Reset.addr(),
+                Mapping {
+                    bank: Some(0),
+                    masked: 2,
+                    handler: None,
+                },
+            ),
+            &[Entry::Irq.addr(), Entry::Nmi.addr()],
+            &extra.iter().map(|x| u64::from(*x)).collect::<Vec<_>>(),
+            Limits {
+                steps: steps as u64,
             },
-        ),
-        &[Entry::Irq.addr(), Entry::Nmi.addr()],
-        &extra.iter().map(|x| u64::from(*x)).collect::<Vec<_>>(),
-        Limits {
-            steps: cfg.steps as u64,
-        },
-        mapped::Lifts::Stream,
-    );
+            mapped::Lifts::Stream,
+        );
+        (result, cart.2.into_inner())
+    };
+    let budget = img.banks().saturating_mul(BANK * 6);
+    let (mut r, mut jumps) = walk(true, cfg.steps.min(budget));
+    let ambient_returns = r.truncated && budget < cfg.steps;
+    if ambient_returns {
+        drop(r);
+        (r, jumps) = walk(false, cfg.steps - budget);
+    }
     let loc = |s: mapped::Site| Loc {
         src: s.source,
         addr: s.addr as u16,
@@ -148,7 +167,8 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
     }
     let mut report = Report {
         switches: r.switches.into_iter().map(loc).collect(),
-        steps: r.steps as usize,
+        ambient_returns,
+        steps: r.steps as usize + if ambient_returns { budget } else { 0 },
         truncated: r.truncated,
         code: r.code.into_iter().map(|(k, v)| (loc(k), v)).collect(),
         banks: r.banks,
@@ -172,6 +192,6 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
             })
             .collect(),
     };
-    super::install_jumps(&mut report, &cart.2.into_inner());
+    super::install_jumps(&mut report, &jumps);
     report
 }

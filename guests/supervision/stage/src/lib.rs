@@ -232,12 +232,17 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     ui.done(
         row,
         Line::new().text(format!(
-            "{}, {} banks, {} targets in every bank, {} not lifted, {} unresolved",
+            "{}, {} banks, {} targets in every bank, {} not lifted, {} unresolved{}",
             noun(report.code.len() as u64, "instruction"),
             report.banks.len(),
             report.all_banks.len(),
             lifted.unlifted.len(),
-            report.unresolved.len()
+            report.unresolved.len(),
+            if report.ambient_returns {
+                ", scoped return budget reached; retried with ambient returns"
+            } else {
+                ""
+            }
         )),
     );
     let desc = program::Program {

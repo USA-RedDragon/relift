@@ -9,6 +9,7 @@
 //! the first write of a read-modify-write included, at its cycle.
 
 mod decode;
+pub mod dispatch;
 mod frontend;
 pub mod lift;
 pub mod regs;
