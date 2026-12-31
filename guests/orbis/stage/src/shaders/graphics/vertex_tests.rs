@@ -2443,11 +2443,22 @@ fn ngg_indexed_matrix_normalizes_waited_parameter_vectors() {
         let mut code = indexed_matrix_two_attributes();
         let pos = code.iter().position(|&word| word == 0xf80008cf).unwrap();
         let at = pos + if late { 2 } else { 0 };
-        code.splice(at..at, [0x7e205d10, 0x202020ff, 0x3f000000, 0x10202110]);
+        code.splice(
+            at..at,
+            [
+                0x7e205d10, 0x202020ff, 0x3f000000, 0x102020ff, 0x3f800000, 0x0a202080, 0x10202110,
+            ],
+        );
         let catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).expect("matrix parameter RSQ");
         assert_eq!(catalog.entries.len(), 1);
         assert!(catalog.entries.keys().all(|key| key.wave == 64));
         assert!(ngg_catalog_mode(&code, 8, 2, 0x30).is_err());
+        for (offset, words, scalar) in [(1, 2, 0x2020200a), (3, 2, 0x1020200a), (5, 1, 0x0a20200a)]
+        {
+            let mut bad = code.clone();
+            bad.splice(at + offset..at + offset + words, [scalar]);
+            assert!(ngg_catalog_mode(&bad, 8, 2, 0xc0).is_err());
+        }
         for invalid in [0x7e205dff, 0x7e205c20] {
             code[at] = invalid;
             assert!(ngg_catalog_mode(&code, 8, 2, 0xc0).is_err());

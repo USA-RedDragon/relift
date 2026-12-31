@@ -195,6 +195,22 @@ impl Trace<'_> {
     }
 }
 
+#[test]
+fn matrix_literal_encodings_do_not_accept_a_scalar_word() {
+    use crate::{Isa, cfg::Graph};
+    for word in [0x102020ff, 0x202020ff] {
+        let graph = Graph::decode(Isa::Ps5, &[word, 0x3f800000, 0xbf810000]).unwrap();
+        let mut i = graph.nodes[0].inst;
+        assert_eq!(i.encoding().name, "VOP2_INST_LITERAL");
+        assert_eq!(matrix_alu(&i), Some((16, [None, Some(272), None])));
+        i.raw[0] = (word & !511) | 10;
+        assert_eq!(matrix_alu(&i), None);
+    }
+    let g = Graph::decode(Isa::Ps5, &[0x0a20200a, 0xbf810000]).unwrap();
+    assert_eq!(g.nodes[0].inst.name(), "V_SUBREV_F32");
+    assert_eq!(matrix_alu(&g.nodes[0].inst), None);
+}
+
 pub(crate) fn matrix_alu(i: &Inst) -> Option<(usize, [Option<u32>; 3])> {
     let a = i.raw[0];
     let b = i.raw[1];

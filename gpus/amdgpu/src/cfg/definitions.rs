@@ -329,6 +329,18 @@ fn known_exec(state: &State) -> bool {
         .all(|d| matches!(d, Entry | Write { .. }))
 }
 
+#[test]
+fn matrix_definitions_without_rsq_are_unchanged() {
+    let words = [
+        0x7e200305, 0x0a202080, 0x102020ff, 0x3f800000, 0x202020ff, 0x3f000000, 0xbf810000,
+    ];
+    let graph = Graph::decode(Isa::Ps5, &words).unwrap();
+    let ordinary = Definitions::analyze(&graph).unwrap();
+    let matrix = Definitions::analyze_vertex_matrix(&graph).unwrap();
+    assert_eq!(ordinary.incoming, matrix.incoming);
+    assert_eq!(ordinary.predecessors, matrix.predecessors);
+}
+
 fn vector_write(state: &mut State, node: usize, i: &Inst) {
     let Some(dst) = i
         .op()
