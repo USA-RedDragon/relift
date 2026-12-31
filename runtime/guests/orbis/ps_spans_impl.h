@@ -434,7 +434,7 @@ static void ps_plane_store_locked(const ps_plane *p, uint8_t *guest)
     }
 }
 
-const char *rl_ps_spans_commit(rl_ps_spans *s, const atomic_bool *cancelled)
+static const char *ps_spans_close(rl_ps_spans *s)
 {
     if (!s || s->closed)
         return "PS spans closed";
@@ -442,15 +442,75 @@ const char *rl_ps_spans_commit(rl_ps_spans *s, const atomic_bool *cancelled)
     for (unsigned i = 0; i < s->count; ++i)
         if (!s->planes[i].ready && !s->planes[i].read_only)
             return "PS spans incomplete";
-    if (!cancelled || !rl_ps_versions_lock())
-        return "PS spans writers";
+    return NULL;
+}
+
+static const char *ps_spans_store_locked(rl_ps_spans *s, const atomic_bool *cancelled)
+{
     uint8_t *guest[PS_SPAN_PLANES];
     const char *reason = ps_spans_current_locked(s, guest);
     if (!reason && atomic_load_explicit(cancelled, memory_order_acquire))
         reason = "PS spans cancelled";
+    if (!reason && rl_vkdev_lost())
+        reason = "PS submit device lost";
     if (!reason)
         for (unsigned i = 0; i < s->count; ++i)
             ps_plane_store_locked(&s->planes[i], guest[i]);
+    return reason;
+}
+
+const char *rl_ps_spans_commit(rl_ps_spans *s, const atomic_bool *cancelled)
+{
+    const char *reason = ps_spans_close(s);
+    if (reason)
+        return reason;
+    if (!cancelled || !rl_ps_versions_lock())
+        return "PS spans writers";
+    reason = ps_spans_store_locked(s, cancelled);
     rl_ps_versions_unlock();
     return reason;
+}
+
+static bool ps_plane_covered(const ps_plane *p, const rl_ps_draw_owner *owner, bool *used)
+{
+    for (unsigned i = 0; i < owner->count; ++i) {
+        rl_ps_draw_range range = owner->ranges[i].range;
+        if (range.target == p->read_only || range.addr > p->image.address || range.bytes < p->bytes)
+            continue;
+        if (p->image.address - range.addr <= range.bytes - p->bytes) {
+            used[i] = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *rl_ps_spans_publish_locked(void *arg, const rl_ps_draw_owner *owner, const atomic_bool *cancelled)
+{
+    rl_ps_spans *s = arg;
+    const char *reason = ps_spans_close(s);
+    if (reason)
+        return reason;
+    if (!ps_versions_held || !cancelled || !owner || !owner->count || owner->count > RL_PS_DRAW_RANGES)
+        return "PS spans writers";
+    bool used[RL_PS_DRAW_RANGES] = {0};
+    for (unsigned i = 0; i < s->count; ++i) {
+        const ps_plane *p = &s->planes[i];
+        if (p->token <= owner->ranges[owner->count - 1].token)
+            return "PS spans epoch";
+        if (!ps_plane_covered(p, owner, used)) {
+            if (p->read_only)
+                return "PS spans input";
+            if (p == s->htile)
+                return "PS spans HTILE target";
+            if (i >= s->colors && i < s->depth)
+                return "PS spans DCC target";
+            return "PS spans target";
+        }
+    }
+    for (unsigned i = 0; i < owner->count; ++i)
+        if (owner->ranges[i].range.target && !used[i])
+            return "PS spans unused target";
+    reason = rl_ps_draw_owned_locked(owner);
+    return reason ? reason : ps_spans_store_locked(s, cancelled);
 }

@@ -814,4 +814,6 @@ TEST(orbis_ps_spans_htile_stop)
     rl_ps_spans_free(s);
     rl_orbis_pm4_free(p);
 }
+
+#include "ps_submit_planes_test.h"
 #endif

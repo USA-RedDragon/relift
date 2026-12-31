@@ -1,4 +1,20 @@
+#include "ps_draw_submit.h"
+
 enum credit_case { CREDIT_OFF, CREDIT_REMAP, CREDIT_SHUTDOWN };
+
+static void credit_refusal(const char *expected)
+{
+    rl_ps_submit s = {0};
+    atomic_uint pending = 0;
+    atomic_bool cancelled = false;
+    rl_ps_draw_range range = { FENCE, 4, true };
+    const char *why = rl_ps_submit_begin(&s, RL_PS_ISOLATED_FIXTURE, &range, 1, &pending, &cancelled);
+    if (!why || strcmp(why, expected)) {
+        fprintf(stderr, "submit expected %s, got %s\n", expected, why ? why : "admitted");
+        _exit(162);
+    }
+}
+
 static enum credit_case credit_mode;
 static atomic_bool credit_entered, credit_execute, credit_written, credit_release;
 static atomic_uint credit_seen;
@@ -11,6 +27,7 @@ static void credit_before(uint64_t addr)
             sched_yield();
     } else if (addr == WORDS + 64) {
         credit_seen = rl_orbis_acb_outstanding();
+        credit_refusal(credit_seen ? "PS submit ACB" : "PS submit DCB");
     }
 }
 
@@ -56,6 +73,7 @@ static void credit_start(void)
         rl_st32(mem, DCB + 16 * i + 8, 5);
         rl_st32(mem, DCB + 16 * i + 12, i == 2);
     }
+    credit_refusal("PS submit live");
     credit_observe(0);
     rl_orbis_call acb = { .a = { 0x20, DCB } };
     if (h_sceAgcDriverSubmitAcb(&acb))
@@ -86,6 +104,7 @@ static void credit_start(void)
     credit_observe(2);
     if (credit_mode == CREDIT_SHUTDOWN) {
         rl_orbis_queue_shutdown();
+        credit_refusal("PS submit cancelled");
     } else {
         credit_release = true;
         while (rl_orbis_acb_outstanding())

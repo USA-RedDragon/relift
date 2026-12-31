@@ -112,6 +112,8 @@ bool rl_orbis_queue_cancelled(void)
     return atomic_load(&queue_cancel);
 }
 
+#include "ps_draw_submit_impl.h"
+
 
 uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k)
 {

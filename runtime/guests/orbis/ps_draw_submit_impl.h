@@ -1,0 +1,154 @@
+/** @file ps_draw_submit_impl.h
+ * @brief Included by hle.c. g_submit excludes queue startup and protects the
+ * sole fixture ticket. Acquire it before the versions lock and drop both
+ * between calls. No HLE session, even one since closed, is a fixture. */
+#include "ps_draw_submit.h"
+#include "vkdev.h"
+
+static rl_ps_submit *ps_active;
+
+static const char *ps_queue_veto(void)
+{
+    if (rl_orbis_queue_cancelled())
+        return "PS submit cancelled";
+    unsigned work = atomic_load(&worker_outstanding);
+    if (work >= ACB_CREDIT)
+        return "PS submit ACB";
+    if (work)
+        return "PS submit DCB";
+    if (atomic_load(&queue_generation))
+        return "PS submit live";
+    return NULL;
+}
+
+static const char *ps_submit_lock(const rl_ps_submit *s)
+{
+    const char *why = ps_queue_veto();
+    if (why)
+        return why;
+    if (rl_vkdev_lost())
+        return "PS submit device lost";
+    if (!rl_ps_versions_lock())
+        return rl_vkdev_lost() ? "PS submit device lost" : "PS retry writers";
+    if (atomic_load(s->cancelled))
+        why = "PS submit cancelled";
+    else if (atomic_load(s->pending))
+        why = "PS submit outstanding";
+    if (why)
+        rl_ps_versions_unlock();
+    return why;
+}
+
+static const char *ps_submit_close(rl_ps_submit *s, const char *why)
+{
+    ps_active = NULL;
+    s->action = why ? RL_PS_STOP : RL_PS_COMMITTED;
+    return why;
+}
+
+static bool ps_same_ranges(const rl_ps_draw_owner *owner, const rl_ps_draw_range *ranges, unsigned count)
+{
+    if (!ranges || count != owner->count)
+        return false;
+    for (unsigned i = 0; i < count; ++i) {
+        rl_ps_draw_range before = owner->ranges[i].range;
+        if (before.addr != ranges[i].addr || before.bytes != ranges[i].bytes || before.target != ranges[i].target)
+            return false;
+    }
+    return true;
+}
+
+const char *rl_ps_submit_begin(rl_ps_submit *s, rl_ps_ownership mode, const rl_ps_draw_range *ranges,
+                               unsigned count, const atomic_uint *pending, const atomic_bool *cancelled)
+{
+    if (!s)
+        return "PS submit isolation";
+    const char *why = ps_queue_veto();
+    if (why && !s->pending)
+        return why;
+    pthread_mutex_lock(&g_submit);
+    if (mode != RL_PS_ISOLATED_FIXTURE || !pending || !cancelled) {
+        why = "PS submit isolation";
+        if (ps_active == s)
+            ps_submit_close(s, why);
+    } else if (ps_active && ps_active != s) {
+        why = "PS submit busy";
+    } else if (ps_active ? s->action != RL_PS_RESTART : s->pending != NULL) {
+        why = "PS submit state";
+    } else if (ps_active && (s->pending != pending || s->cancelled != cancelled || !ps_same_ranges(&s->owner, ranges, count))) {
+        why = ps_submit_close(s, "PS submit changed command");
+    } else {
+        s->pending = pending;
+        s->cancelled = cancelled;
+        why = ps_submit_lock(s);
+        if (!why) {
+            why = rl_ps_draw_own_locked(&s->owner, ranges, count);
+            rl_ps_versions_unlock();
+        }
+        if (!why) {
+            ps_active = s;
+            s->action = RL_PS_REPEAT;
+        } else if (ps_active) {
+            ps_submit_close(s, why);
+        } else {
+            s->pending = NULL;
+            s->cancelled = NULL;
+        }
+    }
+    pthread_mutex_unlock(&g_submit);
+    return why;
+}
+
+static const char *ps_submit_step(rl_ps_submit *s, rl_ps_action next, rl_ps_publish_locked sink, void *arg)
+{
+    if (!s || ps_active != s)
+        return "PS submit state";
+    if (next == RL_PS_STOP)
+        return ps_submit_close(s, "PS submit aborted");
+    bool commit = next == RL_PS_COMMITTED;
+    if (commit ? !sink || s->action != RL_PS_COMPLETE :
+                 s->action != RL_PS_REPEAT || (next != RL_PS_COMPLETE && next != RL_PS_REPEAT))
+        return ps_submit_close(s, "PS submit state");
+    const char *why = ps_submit_lock(s);
+    if (why)
+        return ps_submit_close(s, why);
+    why = rl_ps_draw_owned_locked(&s->owner);
+    if (!why && commit)
+        why = sink(arg, &s->owner, s->cancelled);
+    if (why && (!strcmp(why, "PS owner version changed") || !strcmp(why, "PS owner mapping changed"))) {
+        if (s->restarted) {
+            why = "PS retry version changed";
+        } else {
+            s->restarted = true;
+            next = RL_PS_RESTART;
+            why = NULL;
+        }
+    }
+    if (!why && (next == RL_PS_RESTART || next == RL_PS_REPEAT)) {
+        if (s->repeats >= RL_PS_REPEATS)
+            why = "PS retry limit 32";
+        else
+            ++s->repeats;
+    }
+    rl_ps_versions_unlock();
+    if (why || next == RL_PS_COMMITTED)
+        return ps_submit_close(s, why);
+    s->action = next;
+    return NULL;
+}
+
+const char *rl_ps_submit_recheck(rl_ps_submit *s, rl_ps_action result)
+{
+    pthread_mutex_lock(&g_submit);
+    const char *why = ps_submit_step(s, result, NULL, NULL);
+    pthread_mutex_unlock(&g_submit);
+    return why;
+}
+
+const char *rl_ps_submit_publish(rl_ps_submit *s, rl_ps_publish_locked sink, void *arg)
+{
+    pthread_mutex_lock(&g_submit);
+    const char *why = ps_submit_step(s, RL_PS_COMMITTED, sink, arg);
+    pthread_mutex_unlock(&g_submit);
+    return why;
+}
