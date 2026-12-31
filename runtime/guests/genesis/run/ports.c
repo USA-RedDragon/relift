@@ -5,8 +5,6 @@
 extern const rl_port_decl md_ports[];
 extern const uint32_t md_ports_count;
 
-bool md_declare_pads(void) { return rl_ports_declare(md_ports, md_ports_count); }
-
 void md_poll_pads(md_machine *m, md_accessories *accessories, uint64_t frame)
 {
     rl_ports_script_frame(frame);

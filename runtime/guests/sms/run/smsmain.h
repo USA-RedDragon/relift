@@ -136,7 +136,8 @@ const char *sms_pad_port(sms_system system, unsigned bit);
  * @brief Declares the ports of system's controls (the pad, or the MSX1's joysticks and keyboard) and, for the MSX1,
  * its full keyboard (rl_menu_full_keyboard), so that its F1 to F5, Insert and Esc are the game's.
  */
-void sms_declare_controls(sms_system system);
+bool sms_declare_controls(sms_system system);
+bool sms_declare_gg_pad(void);
 void sms_genesis_slot_declare_controls(void);
 rl_control_ref sms_genesis_slot_pad_ref(unsigned bit);
 /** @brief The counters of the current or last run. */

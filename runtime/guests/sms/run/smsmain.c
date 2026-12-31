@@ -176,8 +176,6 @@ static void to_rgb(host *H, const sms *m)
 
 extern const rl_port_decl rl_sms_ports[];
 extern const uint32_t rl_sms_ports_count;
-extern const rl_port_decl rl_gg_ports[];
-extern const uint32_t rl_gg_ports_count;
 extern const rl_port_decl rl_sg1000_ports[];
 extern const uint32_t rl_sg1000_ports_count;
 extern const rl_port_decl rl_cv_ports[];
@@ -229,18 +227,18 @@ static void read_keys(void *user, uint8_t rows[SMS_PPI_ROWS])
             sms_msx_key_press(rows, i);
 }
 
-void sms_declare_controls(sms_system system)
+bool sms_declare_controls(sms_system system)
 {
-    bool gg = system == SMS_SYSTEM_GG;
-    if (system == SMS_SYSTEM_CV)
-        rl_ports_declare(rl_cv_ports, rl_cv_ports_count);
-    else if (system == SMS_SYSTEM_MSX1)
-        rl_ports_declare(rl_msx1_ports, rl_msx1_ports_count);
-    else if (sms_system_tms(system))
-        rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
-    else
-        rl_ports_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
     rl_menu_full_keyboard(system == SMS_SYSTEM_MSX1);
+    if (system == SMS_SYSTEM_CV)
+        return rl_ports_declare(rl_cv_ports, rl_cv_ports_count);
+    if (system == SMS_SYSTEM_MSX1)
+        return rl_ports_declare(rl_msx1_ports, rl_msx1_ports_count);
+    if (sms_system_tms(system))
+        return rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
+    if (system == SMS_SYSTEM_GG)
+        return sms_declare_gg_pad();
+    return rl_ports_declare(rl_sms_ports, rl_sms_ports_count);
 }
 
 static int on_frame(void *user, sms *m, uint64_t frame)
@@ -773,6 +771,8 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     }
     if (p->system == SMS_SYSTEM_MS && !p->genesis_slot)
         sms_video_chip_game(p);
+    if (p->system == SMS_SYSTEM_GG && !sms_declare_controls(p->system))
+        return 1;
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -878,7 +878,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     if (P.genesis_slot) {
         sms_genesis_slot_declare_controls();
         rl_menu_full_keyboard(false);
-    } else {
+    } else if (!gg) {
         sms_declare_controls(p->system);
     }
     if (H.input_count) {

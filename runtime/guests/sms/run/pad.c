@@ -4,6 +4,15 @@
  * by the native program and the WebAssembly host.
  */
 #include "smsmain.h"
+#include <relift/touchpad.h>
+
+extern const rl_port_decl rl_gg_ports[];
+extern const uint32_t rl_gg_ports_count;
+
+bool sms_declare_gg_pad(void)
+{
+    return rl_ports_declare(rl_gg_ports, rl_gg_ports_count) && rl_touchpad_attach(rl_gg_ports, "gg", 160, 144, NULL);
+}
 
 static const char *const button_names[8] = {"up", "down", "left", "right", "1", "2", NULL, "reset"};
 

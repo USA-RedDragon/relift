@@ -2,6 +2,8 @@
 #include "run/genesismain.h"
 #include <relift/mouse.h>
 #include <relift/settings.h>
+#include <relift/touchpad.h>
+#include <string.h>
 
 static uint8_t pad_id_low(md_io *io, unsigned port, uint64_t now)
 {
@@ -13,6 +15,25 @@ static uint8_t pad_id_low(md_io *io, unsigned port, uint64_t now)
     uint8_t low = md_io_read(io, now + 1536u, 1 + port) & 0x0fu;
     md_io_write(io, now + 1792u, 1 + port, 0x40);
     return low;
+}
+
+TEST(genesis_on_screen_pad_reaches_player_one)
+{
+    CHECK(md_declare_pads());
+    CHECK(rl_touchpad_current());
+    CHECK_EQ(rl_ports_control_count(RL_TOUCHPAD_PORT), 12);
+    char *args[] = { "fixture", "--relift-set", "input.touch_pad.show=always" };
+    rl_settings_args(3, args);
+    rl_touchpad_view(1920, 1080, 2.625f, NULL);
+    rl_touchpad_rect rects[16];
+    unsigned n = rl_touchpad_placed(rects, 16);
+    for (unsigned i = 0; i < n; i++)
+        if (rects[i].control && !strcmp(rects[i].control, "z"))
+            rl_touchpad_finger(1, RL_TOUCHPAD_DOWN, (rects[i].x0 + rects[i].x1) / 2, (rects[i].y0 + rects[i].y1) / 2);
+    CHECK(rl_ports_read(rl_ports_find("p1", "z")) > 0.5f);
+    rl_touchpad_reset();
+    rl_ports_reset();
+    rl_settings_reset();
 }
 
 TEST(md_native_pad_mode_held_at_power_on_latches_only_that_pad)

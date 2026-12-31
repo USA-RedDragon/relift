@@ -13,6 +13,7 @@
 #include <relift/menu.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
+#include <relift/touchpad.h>
 #include <string.h>
 
 extern const rl_port_decl rl_msx1_ports[];
@@ -37,6 +38,25 @@ static const rl_port_decl *port(const char *id)
         if (!strcmp(rl_msx1_ports[i].id, id))
             return &rl_msx1_ports[i];
     return NULL;
+}
+
+TEST(game_gear_on_screen_pad_reaches_player_one)
+{
+    sms_declare_controls(SMS_SYSTEM_GG);
+    CHECK(rl_touchpad_current());
+    CHECK_EQ(rl_ports_control_count(RL_TOUCHPAD_PORT), 7);
+    char *args[] = { "fixture", "--relift-set", "input.touch_pad.show=always" };
+    rl_settings_args(3, args);
+    rl_touchpad_view(1920, 1080, 2.625f, NULL);
+    rl_touchpad_rect rects[16];
+    unsigned n = rl_touchpad_placed(rects, 16);
+    for (unsigned i = 0; i < n; i++)
+        if (rects[i].control && !strcmp(rects[i].control, "2"))
+            rl_touchpad_finger(1, RL_TOUCHPAD_DOWN, (rects[i].x0 + rects[i].x1) / 2, (rects[i].y0 + rects[i].y1) / 2);
+    CHECK(rl_ports_read(rl_ports_find("p1", "2")) > 0.5f);
+    rl_touchpad_reset();
+    rl_ports_reset();
+    rl_settings_reset();
 }
 
 TEST(msx1_declares_two_joysticks_and_the_keyboard)

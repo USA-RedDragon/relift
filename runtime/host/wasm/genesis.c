@@ -8,6 +8,7 @@
 #include <relift/appinfo.h>
 #include <relift/menu.h>
 #include <relift/settings.h>
+#include <relift/touchpad.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +16,6 @@
 #include <time.h>
 
 extern const rl_port_decl md_ports[];
-extern const uint32_t md_ports_count;
 
 #ifndef RL_WASM_JSPI
 #error "Genesis requires JSPI and an exported __stack_pointer"
@@ -144,7 +144,12 @@ static bool input(bool power_on)
         if (!rl_channel_keys(&pad))
             return false;
     } while (rl_wasm_menu_frame());
+    rl_input_snapshot touch = {0};
+    rl_touchpad_fill(touch.touch_pad, RL_INPUT_TOUCH_PAD);
     players[0] = (uint16_t)pad;
+    for (unsigned b = 0; b < md_ports[0].count; ++b)
+        if (rl_ports_eval(rl_ports_find(md_ports[0].id, md_ports[0].controls[b].id), &touch) > 0.5f)
+            players[0] |= (uint16_t)(1u << b);
     players[1] = (uint16_t)(pad >> 16);
     if (power_on)
         md_accessories_power_on_pads(&machine.io, players);
@@ -172,7 +177,9 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
     if (!rl_channel_open() || !md_console_declare())
         return 1;
     rl_report_info("guest", "genesis");
-    rl_wasm_input_declare(md_ports, md_ports_count);
+    if (!md_declare_pads())
+        return 1;
+    rl_ports_bind_defaults();
     for (int i = 1; i + 1 < argc; i++)
         if (!strcmp(argv[i], "--relift-settings"))
             rl_settings_load_file(argv[++i]);

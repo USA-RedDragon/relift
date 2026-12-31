@@ -1,7 +1,16 @@
 #include "genesismain.h"
 #include "m68k.h"
 #include <relift/settings.h>
+#include <relift/touchpad.h>
 #include <string.h>
+
+extern const rl_port_decl md_ports[];
+extern const uint32_t md_ports_count;
+
+bool md_declare_pads(void)
+{
+    return rl_ports_declare(md_ports, md_ports_count) && rl_touchpad_attach(md_ports, "genesis", MD_VDP_W, 224, NULL);
+}
 
 enum md_board_profile {
     MD_BOARD_MD1_VA0_VA5, MD_BOARD_MD1_VA4_SAMSUNG,
