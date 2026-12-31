@@ -27,6 +27,7 @@ pub use cull::{
 };
 pub use exports128::{NggClipExports, NggClipWitness, ngg_wave64_clip_exports};
 pub use exports128::{NggExportRead, NggExports, ngg_wave64_exports};
+pub use masks::smem as ngg_smem;
 pub use masks::{NggMaskInput, NggMaskProof, ngg_wave64_masks};
 pub use paths::analyze_ngg_paths;
 pub use raw::RawWindow;

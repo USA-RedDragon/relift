@@ -1,6 +1,8 @@
 use crate::cfg::{Flow, Graph};
 use crate::{Inst, Isa};
 
+pub mod smem;
+
 const EXEC: usize = 126;
 const VCC: usize = 106;
 type Proof<T> = Result<T, &'static str>;
@@ -26,6 +28,7 @@ pub struct NggMaskInput<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Word {
+    Pending,
     Unknown,
     Broadcast,
     Known(u32),
@@ -40,6 +43,9 @@ impl Word {
     }
 
     fn ready(self) -> Proof<Self> {
+        if self == Self::Pending {
+            return Err(smem::UNWAITED);
+        }
         (self != Self::Unknown)
             .then_some(self)
             .ok_or("NGG undefined mask source")
@@ -102,6 +108,13 @@ impl NggMaskProof {
         Some(u64::from(self.scalar[r].value()?) | u64::from(self.scalar[r + 1].value()?) << 32)
     }
 
+    fn read_pair(&self, r: usize, undefined: &'static str) -> Proof<u64> {
+        if self.scalar[r..r + 2].contains(&Word::Pending) {
+            return Err(smem::UNWAITED);
+        }
+        self.pair(r).ok_or(undefined)
+    }
+
     fn put(&mut self, r: usize, mask: u64) {
         if r == EXEC {
             self.exec = mask;
@@ -159,7 +172,7 @@ impl NggMaskProof {
                 (self.exec() != 0, name == "S_CBRANCH_EXECNZ")
             }
             "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ" => {
-                let vote = self.vcc().ok_or("NGG undefined VCC vote")?;
+                let vote = self.read_pair(VCC, "NGG undefined VCC vote")?;
                 (vote != 0, name == "S_CBRANCH_VCCNZ")
             }
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => (
@@ -204,7 +217,7 @@ impl NggMaskProof {
                 if pair_register(d) =>
             {
                 let value = if pair_register(src) {
-                    self.pair(src).ok_or("NGG undefined mask pair")?
+                    self.read_pair(src, "NGG undefined mask pair")?
                 } else {
                     inline(src)?
                 };
@@ -332,6 +345,24 @@ fn active(exec: u64) -> impl Iterator<Item = usize> {
 /// joins need no union of alternative register states for this input.
 /// Paths that bypass the region entirely are not certified.
 pub fn ngg_wave64_masks(words: &[u32], input: NggMaskInput<'_>) -> Proof<NggMaskProof> {
+    walk(words, input, NggMaskProof::step)
+}
+
+impl NggMaskProof {
+    fn step(&mut self, i: &Inst) -> Proof<()> {
+        if i.name().starts_with("V_") {
+            self.vector_step(i)
+        } else {
+            self.scalar_step(i)
+        }
+    }
+}
+
+fn walk(
+    words: &[u32],
+    input: NggMaskInput<'_>,
+    mut step: impl FnMut(&mut NggMaskProof, &Inst) -> Proof<()>,
+) -> Proof<NggMaskProof> {
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| "NGG mask graph")?;
     let nodes = &graph.nodes;
     let index = |word| {
@@ -363,11 +394,7 @@ pub fn ngg_wave64_masks(words: &[u32], input: NggMaskInput<'_>) -> Proof<NggMask
         let i = &node.inst;
         at = match node.flow {
             Flow::Next(next) => {
-                if i.name().starts_with("V_") {
-                    state.vector_step(i)?;
-                } else {
-                    state.scalar_step(i)?;
-                }
+                step(&mut state, i)?;
                 next
             }
             Flow::Jump(to) => to,
