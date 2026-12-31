@@ -37,7 +37,7 @@ fn trace(graph: &Graph, wide: bool) -> Res<super::CheckedRead> {
         proof.reads[n] = Some((proof.sites.len() as u32, dst));
         proof.sites.push(site);
     }
-    roots::prove(graph, &launch(wide), &mut proof)?;
+    roots::prove(graph, &launch(wide), &mut proof, None)?;
     Ok(proof.recipes[1])
 }
 
@@ -57,7 +57,12 @@ fn unrelated_writes_preserve_pointer_not_mask_authority() {
         let read = trace(&g, wide).expect("unrelated mask killed pointer");
         assert_eq!(read.source, Some((1, 0)));
         assert_eq!(
-            checkedimage::prove(&g, &launch(wide), &[], true, false).err(),
+            checkedimage::prove(&g, &launch(wide), &[], true, false, None).err(),
+            Some(stop(reason))
+        );
+        let mut plan = roots::math::Plan::default();
+        assert_eq!(
+            checkedimage::prove(&g, &launch(wide), &[], true, false, Some(&mut plan)).err(),
             Some(stop(reason))
         );
     }
@@ -68,7 +73,7 @@ fn image_checks_mask_only_after_pointer() {
     let options = launch(true);
     let check = |writer| {
         let graph = graph(0xf404_0300, writer, 0xf400_0206, DIRECT);
-        checkedimage::prove(&graph, &options, &[], true, false).err()
+        checkedimage::prove(&graph, &options, &[], true, false, None).err()
     };
     assert_eq!(
         check(0xbe8c_0a7e),

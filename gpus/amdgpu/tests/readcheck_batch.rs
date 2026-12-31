@@ -204,10 +204,20 @@ fn batch_attempt_budget() {
 
 #[test]
 fn checked_read_exit_budget() {
-    for n in [33usize, 128, 384] {
-        let words = loads(n, 32);
-        let (module, sites) = CheckedSite::lower_batch_v2(&words, &options()).unwrap();
-        assert_eq!(sites.len(), n);
+    let cases = [33usize, 128, 384].map(|n| [(n, false), (n, true)]);
+    for (n, math) in cases.into_iter().flatten() {
+        let mut words = loads(n, 32);
+        let module = if math {
+            words.insert(0, 0x8000_8400);
+            assert!(CheckedSite::lower_roots(&words, &options()).is_err());
+            let (module, plan) = CheckedSite::lower_math(&words, &options()).unwrap();
+            assert_eq!(plan[2] as usize, n);
+            module
+        } else {
+            let (module, sites) = CheckedSite::lower_batch_v2(&words, &options()).unwrap();
+            assert_eq!(sites.len(), n);
+            module
+        };
         let mut body = &module[5..];
         let mut helper = None;
         let mut flags = Vec::new();
@@ -236,10 +246,10 @@ fn checked_read_exit_budget() {
             body = &body[(word >> 16) as usize..];
             instructions += 1;
         }
-        println!("sites={n} instructions={instructions} exits={exits} claims={claims}");
+        println!("math={math} sites={n} ops={instructions} exits={exits} claims={claims}");
         assert!(!flags.is_empty());
         assert_eq!(claims, n);
-        assert!(exits <= 2 + n.div_ceil(32), "checked read exit budget: {n}");
+        assert_eq!(exits, 2 + n.div_ceil(32), "checked read exit budget: {n}");
         assert!(!helper_exit, "helper-only exit");
     }
 }

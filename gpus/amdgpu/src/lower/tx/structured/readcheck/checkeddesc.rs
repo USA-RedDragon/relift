@@ -108,7 +108,7 @@ fn source(
 /// all versions before publication. A fault dominates any pending request.
 pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<CheckedPixel> {
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked descriptor control"))?;
-    let proof = checkedimage::prove(&graph, options, &[], false, true)?;
+    let proof = checkedimage::prove(&graph, options, &[], false, true, None)?;
     let mut incoming = vec![Vec::new(); graph.nodes.len()];
     for (from, node) in graph.nodes.iter().enumerate() {
         if matches!(node.flow, super::super::Flow::Branch { .. })

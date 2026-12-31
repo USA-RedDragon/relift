@@ -7,6 +7,8 @@ use std::fmt::{self, Write};
 
 mod alu;
 #[cfg(all(test, target_os = "linux"))]
+mod math;
+#[cfg(all(test, target_os = "linux"))]
 mod tests;
 
 pub(super) const BASE: u32 = 1 << 31;
@@ -69,13 +71,7 @@ impl Graph {
         )?;
         writeln!(c, "    (void)data; (void)read_word;\n    switch (id) {{")?;
         for &root in &self.roots {
-            let mut needed = BTreeSet::new();
-            let mut todo = vec![root];
-            while let Some(id) = todo.pop() {
-                if needed.insert(id) && id >= BASE {
-                    todo.extend(&self.exprs[(id - BASE) as usize].inputs);
-                }
-            }
+            let needed = self.needed(root);
             writeln!(c, "    case {root}u: {{")?;
             for id in needed {
                 if id < BASE {
@@ -85,13 +81,29 @@ impl Graph {
                     )?;
                     writeln!(c, "        uint64_t v{id} = w{id};")?;
                 } else {
-                    let body = &self.exprs[(id - BASE) as usize].body;
-                    writeln!(c, "        uint64_t v{id} = {body};")?;
+                    self.emit_step(c, id)?;
                 }
             }
             writeln!(c, "        *out = (uint32_t)v{root}; return true;\n    }}")?;
         }
         writeln!(c, "    default: return false;\n    }}\n}}")?;
+        Ok(())
+    }
+
+    fn needed(&self, root: u32) -> BTreeSet<u32> {
+        let mut needed = BTreeSet::new();
+        let mut todo = vec![root];
+        while let Some(id) = todo.pop() {
+            if needed.insert(id) && id >= BASE {
+                todo.extend(&self.exprs[(id - BASE) as usize].inputs);
+            }
+        }
+        needed
+    }
+
+    fn emit_step(&self, c: &mut String, id: u32) -> fmt::Result {
+        let body = &self.exprs[(id - BASE) as usize].body;
+        writeln!(c, "        uint64_t v{id} = {body};")?;
         Ok(())
     }
 

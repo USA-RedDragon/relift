@@ -1,3 +1,4 @@
+use super::readcheck::roots::math::Plan as MathPlan;
 use super::readcheck::{self, CheckedRead, CheckedSite, Proof};
 use super::{
     Flow, FrozenLoad, Graph, Isa, Options, Res, Route, WaveSize, image_forms, lower, stop,
@@ -86,11 +87,23 @@ pub fn lower_pixel_checked_images(
     loads: &[FrozenLoad],
     samples: &[[u32; 2]],
 ) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
-    let (module, proof) = build(words, options, loads, samples, false)?;
+    let (module, proof) = build(words, options, loads, samples, false, None)?;
     Ok((module, proof.sites))
 }
 
 impl CheckedSite {
+    /// Like lower_math, with the image proof and no unvalidated frozen prefix.
+    pub fn lower_image_math(
+        words: &[u32],
+        options: &Options,
+        samples: &[[u32; 2]],
+    ) -> Res<(Vec<u32>, Vec<u32>)> {
+        let mut plan = MathPlan::default();
+        let (module, _) = build(words, options, &[], samples, true, Some(&mut plan))?;
+        let table = plan.finish(words, options, &module)?;
+        Ok((module, table))
+    }
+
     /// As lower_pixel_checked_images, with lower_roots v2 reports and recipes.
     /// A frozen prefix is not a resident answer and cannot supply a pointer.
     pub fn lower_image_roots(
@@ -99,7 +112,7 @@ impl CheckedSite {
         loads: &[FrozenLoad],
         samples: &[[u32; 2]],
     ) -> Res<(Vec<u32>, Vec<CheckedRead>)> {
-        let (module, proof) = build(words, options, loads, samples, true)?;
+        let (module, proof) = build(words, options, loads, samples, true, None)?;
         Ok((module, proof.recipes))
     }
 }
@@ -110,6 +123,7 @@ fn build(
     loads: &[FrozenLoad],
     samples: &[[u32; 2]],
     rich: bool,
+    math: Option<&mut MathPlan>,
 ) -> Res<(Vec<u32>, Proof)> {
     if samples.is_empty() || samples.len() > crate::lower::MAX_SNAPSHOT_IMAGES {
         return Err(stop("checked image binding count"));
@@ -121,7 +135,7 @@ fn build(
         return Err(stop("checked computed descriptor"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked image control"))?;
-    let proof = prove(&graph, options, loads, rich, false)?;
+    let proof = prove(&graph, options, loads, rich, false, math)?;
     let recipe = Recipe {
         proof,
         loads,
@@ -172,6 +186,7 @@ pub(super) fn prove(
     loads: &[FrozenLoad],
     rich: bool,
     demand: bool,
+    math: Option<&mut MathPlan>,
 ) -> Res<Proof> {
     let wave = if options.wave64 {
         WaveSize::Wave64
@@ -289,7 +304,7 @@ pub(super) fn prove(
         return Err(stop("checked image overwritten root"));
     }
     if rich {
-        readcheck::roots::prove(graph, options, &mut proof)?;
+        readcheck::roots::prove(graph, options, &mut proof, math)?;
         readcheck::coverage::check_masks(graph, options.wave64)?;
     }
     Ok(proof)

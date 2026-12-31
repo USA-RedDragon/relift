@@ -30,7 +30,7 @@ fn bytes(words: &[u32]) -> Vec<u8> {
 }
 
 fn attempt(base: u32, extent: u32, length: usize, present: u32, fault: u32, missing: u32) {
-    draw(base, extent, length, present, fault, missing, false);
+    draw(&[base, 0], extent, length, present, fault, missing, false);
 }
 
 /// SPVI has no external boolean memory layout. Replace only the builtin
@@ -58,7 +58,7 @@ fn force_helper(module: &mut [u32]) {
 }
 
 fn draw(
-    base: u32,
+    launch: &[u32],
     extent: u32,
     length: usize,
     present: u32,
@@ -66,16 +66,37 @@ fn draw(
     missing: u32,
     helper: bool,
 ) {
-    let mut options = Options::graphics(Stage::Pixel, 2, 0x302);
+    let mut options = Options::graphics(Stage::Pixel, launch.len() as u32, 0x302);
     options.float_mode = 0xc0;
     options.ieee = false;
     options.wave64 = true;
     options.color_format = 9;
-    let (mut module, sites) = CheckedSite::lower_batch_v2(&WORDS, &options).unwrap();
+    let (mut module, count) = if launch.len() == 4 {
+        let words = [
+            0x8000_8400,
+            0x8002_8402,
+            0x8003_8403,
+            0xf400_0200,
+            0xfa00_0000,
+            0xf400_0240,
+            0x0400_0000,
+            0xf400_0280,
+            0x0600_0000,
+            0xbf8c_c07f,
+            0x7e08_0209,
+        ];
+        let code = [words.as_slice(), &WORDS[6..]].concat();
+        let (module, plan) = CheckedSite::lower_math(&code, &options).unwrap();
+        assert_eq!(plan[2], 3);
+        (module, 3)
+    } else {
+        let (module, sites) = CheckedSite::lower_batch_v2(&WORDS, &options).unwrap();
+        assert_eq!(sites.len(), 2);
+        (module, 2)
+    };
     if helper {
         force_helper(&mut module);
     }
-    assert_eq!(sites.len(), 2);
     spirv_val(&module);
     let mut env = env();
     env.log_stores = true;
@@ -87,12 +108,12 @@ fn draw(
     ]);
     env.io.insert(io_key(3, 0, false), COLOR);
     let mut abi = [0; ABI_WORDS as usize];
-    abi[0] = base;
-    let mut requests = [0; 25];
+    abi[..launch.len()].copy_from_slice(launch);
+    let mut requests = vec![0; 1 + 12 * count];
     requests[0] = 2;
-    let mut view = [0; 61];
+    let mut view = [0; 89];
     view[..5].copy_from_slice(&[13, 5, 0, 7, extent]);
-    for site in 0..2 {
+    for site in 0..count as u32 {
         if present & (1 << site) != 0 {
             let slot = 5 + 28 * site as usize;
             view[slot..slot + 12].copy_from_slice(&request(site));
@@ -116,7 +137,7 @@ fn draw(
         result.stores.iter().filter(|s| s.addr == at).count(),
         usize::from(fault != 0)
     );
-    for site in 0..2 {
+    for site in 0..count as u32 {
         if missing & (1 << site) != 0 {
             let start = 1 + 12 * site as usize;
             requests[start..start + 12].copy_from_slice(&request(site));
@@ -136,10 +157,19 @@ fn draw(
 
 #[test]
 fn helper_never_publishes() {
-    draw(BASE, 8, 1, 0, 0, 0, true);
-    draw(BASE, 4, 61, 0, 0, 0, true);
-    draw(BASE, 8, 61, 0, 0, 0, true);
-    draw(BASE, 8, 61, 3, 0, 0, true);
+    draw(&[BASE, 0], 8, 1, 0, 0, 0, true);
+    draw(&[BASE, 0], 4, 61, 0, 0, 0, true);
+    draw(&[BASE, 0], 8, 61, 0, 0, 0, true);
+    draw(&[BASE, 0], 8, 61, 3, 0, 0, true);
+}
+
+#[test]
+fn arithmetic_faults_after_miss() {
+    for (a, b, fault) in [(1, 12, fault::MISALIGNED), (12, 1, fault::OUTSIDE)] {
+        let launch = [BASE - 4, 0, a, b];
+        draw(&launch, 12, 89, 0, fault, 1, false);
+        draw(&launch, 12, 89, 0, 0, 0, true);
+    }
 }
 
 #[test]

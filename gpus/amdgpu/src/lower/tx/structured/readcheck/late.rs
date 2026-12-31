@@ -16,7 +16,7 @@ impl CheckedBuffer {
     /// Keep 134 valid even on a miss. Only ready entries authorize access;
     /// faulted or requesting attempts must never publish their outputs.
     pub fn lower_on_demand(words: &[u32], options: &Options) -> Res<Buffered> {
-        build(words, options, Directory::OnDemand, false, None)
+        build(words, options, Directory::OnDemand, false, None, None)
     }
 }
 

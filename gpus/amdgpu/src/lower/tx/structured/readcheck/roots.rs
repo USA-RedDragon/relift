@@ -5,6 +5,8 @@ use super::{
 use crate::Inst;
 use crate::cfg::{WaveSize, scalar_writes};
 
+pub(in super::super) mod math;
+
 /// Frozen v2 recipe. Each source tuple is (producer site plus one, first
 /// payload word), in rl_ps_source order. None selects the launch pair or V# at
 /// site.root or the launch word at offset_register. No register means zero.
@@ -31,6 +33,7 @@ impl CheckedSite {
             super::Directory::Absent,
             true,
             Some(&mut reads),
+            None,
         )?;
         Ok((module, reads))
     }
@@ -106,7 +109,12 @@ impl Origins<'_> {
     }
 }
 
-pub(in super::super) fn prove(graph: &Graph, options: &Options, proof: &mut Proof) -> Res<()> {
+pub(in super::super) fn prove(
+    graph: &Graph,
+    options: &Options,
+    proof: &mut Proof,
+    math: Option<&mut math::Plan>,
+) -> Res<()> {
     if proof.sites.is_empty() {
         return Err(stop("checked no reads"));
     }
@@ -145,6 +153,12 @@ pub(in super::super) fn prove(graph: &Graph, options: &Options, proof: &mut Proo
         writes,
         proof,
     };
+    if let Some(plan) = math {
+        let (recipes, dependencies) = math::prove(graph, &origins, plan)?;
+        proof.recipes = recipes;
+        proof.runs = Some(batch::runs(graph, proof, &dependencies)?);
+        return Ok(());
+    }
     let mut reads = Vec::with_capacity(proof.sites.len());
     for (n, &read) in proof.reads.iter().enumerate() {
         let Some((index, _)) = read else { continue };
@@ -167,7 +181,7 @@ pub(in super::super) fn prove(graph: &Graph, options: &Options, proof: &mut Proo
         });
     }
     proof.recipes = reads;
-    proof.runs = Some(batch::runs(graph, proof)?);
+    proof.runs = Some(batch::runs(graph, proof, &[])?);
     Ok(())
 }
 

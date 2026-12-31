@@ -6,6 +6,7 @@ use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
 mod batch;
 pub(super) mod buffers;
+mod math_ops;
 pub use buffers::CheckedBuffer;
 pub(super) mod checkeddesc;
 pub(super) mod coverage;
@@ -67,7 +68,7 @@ pub(super) struct Proof {
 /// A terminal null writes nothing. A later miss kills this invocation,
 /// including any earlier stores to its fragment outputs.
 pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
-    let (module, sites, _) = build(words, options, Directory::Absent, false, None)?;
+    let (module, sites, _) = build(words, options, Directory::Absent, false, None, None)?;
     Ok((module, sites))
 }
 
@@ -76,7 +77,7 @@ type Buffered = (Vec<u32>, Vec<CheckedSite>, Vec<CheckedBuffer>);
 /// Same private-attempt contract as lower_pixel_checked, plus a validated,
 /// immutable binding 134 for the entire draw. See CheckedBuffer.
 pub fn lower_pixel_checked_buffers(words: &[u32], options: &Options) -> Res<Buffered> {
-    build(words, options, Directory::Frozen, false, None)
+    build(words, options, Directory::Frozen, false, None, None)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,6 +93,7 @@ fn build(
     directory: Directory,
     batch: bool,
     recipes: Option<&mut Vec<CheckedRead>>,
+    math: Option<&mut roots::math::Plan>,
 ) -> Res<Buffered> {
     let (body, cutoff) = export::split(words, options).map_or((words, None), |(p, k)| (p, Some(k)));
     let decode = |code: &[u32]| Graph::decode(Isa::Ps5, code).map_err(|_| stop("checked control"));
@@ -195,7 +197,7 @@ fn build(
             }
             continue;
         }
-        let (dst, site) = if recipes.is_some() {
+        let (dst, site) = if recipes.is_some() || math.is_some() {
             roots::decode(i)?
         } else {
             pointer(i)?
@@ -203,6 +205,7 @@ fn build(
         let base = site.root;
         let words = site.words;
         if recipes.is_none()
+            && math.is_none()
             && (base + 2 > options.user_sgprs || root.replace(base).is_some_and(|r| r != base))
         {
             return Err(stop("checked dependent or multiple roots"));
@@ -214,9 +217,11 @@ fn build(
         proof.reads[n] = Some((proof.sites.len() as u32, dst));
         proof.sites.push(site);
     }
-    if let Some(out) = recipes {
-        roots::prove(&graph, options, &mut proof)?;
-        out.clone_from(&proof.recipes);
+    if recipes.is_some() || math.is_some() {
+        roots::prove(&graph, options, &mut proof, math)?;
+        if let Some(out) = recipes {
+            out.clone_from(&proof.recipes);
+        }
     } else {
         let root = root.ok_or_else(|| stop("checked no reads"))?;
         if written & (3u128 << root) != 0 {
@@ -230,7 +235,7 @@ fn build(
         proof.late_buffers(&graph, options)?;
     }
     if batch && proof.runs.is_none() {
-        proof.runs = Some(batch::runs(&graph, &proof)?);
+        proof.runs = Some(batch::runs(&graph, &proof, &[])?);
     }
     let module = lower(&body, options, Route::Checked(&proof))?;
     Ok((module, proof.sites, proof.buffers))

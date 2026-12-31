@@ -2923,6 +2923,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 structured pixel snapshot expressions
 
+- Private checked draws can freeze 512 scalar address expressions of depth 32, including unsigned carry chains. The host rebuilds pointers and offsets from launch words and validated earlier answers. Wave-dependent inputs, selects, recurrences and unequal joins stop. This does not publish draws or resolve image descriptors.
+
 - Sampled cube-coordinate ALU follows RDNA §12.12 with ordered Z, Y, X priority. Cube OP_SEL, CLAMP and OMOD remain refused; no console result for NaN payloads is claimed.
 - RDNA 2 §§8.2.1, 8.2.4–7: FP32 `IMAGE_SAMPLE_L` and `IMAGE_SAMPLE_LZ` DIM=3 use projected S,T and `8*slice + face` (+X, -X, +Y, -Y, +Z, -Z). Only normalized nonseamless point/clamp sampling and valid face IDs are covered. Implicit derivatives across faces, explicit gradients, packed addresses, offsets, depth, anisotropy, seamless filtering and cube fetch stay out.
 - Cube T# TYPE=11 uses square power-of-two RGBA8 `4KB_S`, whole six-face groups and a view from level zero through MAX_MIP. Linear, R_X, BC, metadata, partial mip views and incomplete face groups stop. The 2D-array upload is bounded by `maxImageArrayLayers`; the hardware equivalent is unverified. 1D array and multisampled views are not enabled here.

@@ -299,3 +299,103 @@ TEST(ps_batch_scalar_buffer)
     CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 13, 2, live, 2, answers).error, RL_PS_BATCH_OK);
     CHECK_EQ(rl_ps_batch_roots(words, 25, sites, 2, 14, 2, live, 2, answers).error, RL_PS_BATCH_DEPENDENCY);
 }
+
+static uint64_t math_sum(uint64_t hash, const uint32_t *data, size_t size)
+{
+    for (size_t i = 0; i < size; ++i)
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            hash = (hash ^ ((data[i] >> shift) & 255)) * UINT64_C(1099511628211);
+    return hash;
+}
+
+static void seal(uint32_t *table, const rl_ps_math *m)
+{
+    size_t end = m->table_words - 2;
+    uint64_t sum = math_sum(UINT64_C(14695981039346656037), table, end);
+    sum = math_sum(sum, m->code, m->code_words);
+    sum = math_sum(sum, m->module, m->module_words);
+    table[end] = (uint32_t)sum;
+    table[end + 1] = (uint32_t)(sum >> 32);
+}
+
+TEST(ps_batch_math)
+{
+    uint32_t code[] = { 0xbf810000 }, module[] = { 0x07230203 }, launch[] = { 64, 0 };
+    uint32_t table[] = {
+        1, 2, 2, 8, 1, 1,
+        0, 0, 2, 0x20001, 0, 0,
+        8, 0, 1, 0x80006, 0, 0,
+        0, 0, 0, 1, 1, 0, 1, 0x10000, 2, 4,
+        0x30003, 5, 0x30004, 5, 0x40005, 0x70002,
+        0, 0,
+    };
+    rl_ps_math m = { table, code, module, launch, sizeof table / sizeof *table, 1, 1, 2 };
+    seal(table, &m);
+    rl_ps_site sites[] = { { .words = 2, .extent = 8 }, { .root = 8, .words = 1, .extent = 4 } };
+    rl_ps_answer answers[2] = {
+        { .request = { 1, 1, 13, 0, 0, 0, 0, 0, 0, 64, 0, 2 }, .data = { UINT32_MAX - 3, 0 } },
+        { .request = { 1, 1, 13, 0, 1, 1, 8, 0, 0, 0, 1, 1 } },
+    };
+    uint32_t words[25] = { 2 };
+    memcpy(words + 13, &answers[1].request, sizeof(rl_ps_request));
+    rl_ps_site_set live = { 0 };
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 13, 1, live, 1, answers, &m).error, RL_PS_BATCH_DEPENDENCY);
+    live.bits[0] = 1;
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 13, 1, live, 1, answers, &m).error, RL_PS_BATCH_OK);
+    module[0]++;
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 13, 1, live, 1, answers, &m).error, RL_PS_BATCH_MATH_IDENTITY);
+    module[0]--;
+    code[0]++;
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 13, 1, live, 1, answers, &m).error, RL_PS_BATCH_MATH_IDENTITY);
+    code[0]--;
+    answers[0].request.epoch_lo++;
+    words[15]++;
+    answers[0].data[0] = 256;
+    rl_ps_batch stale = rl_ps_batch_math(words, 25, sites, 2, 14, 1, live, 3, answers, &m);
+    CHECK_EQ(stale.error, RL_PS_BATCH_FIELDS);
+    words[22] = 260;
+    words[23] = 0;
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 14, 1, live, 3, answers, &m).error, RL_PS_BATCH_OK);
+    answers[0].data[0]++;
+    words[22]++;
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 14, 1, live, 3, answers, &m).error, RL_PS_BATCH_FIELDS);
+    answers[0].data[0] = UINT32_MAX - 3;
+    answers[0].data[1] = 65535;
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 14, 1, live, 3, answers, &m).error, RL_PS_BATCH_FIELDS);
+    table[28] = 0x60003;
+    seal(table, &m);
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 14, 1, live, 3, answers, &m).error, RL_PS_BATCH_MATH_ROW);
+    table[28] = 0x300ff;
+    seal(table, &m);
+    CHECK_EQ(rl_ps_batch_math(words, 25, sites, 2, 14, 1, live, 3, answers, &m).error, RL_PS_BATCH_MATH_OPCODE);
+}
+
+TEST(ps_batch_math_bounds)
+{
+    uint32_t code[] = { 1 }, module[] = { 2 }, launch[] = { 64, 0 };
+    uint32_t table[8 + 6 + 2 * 35] = { 1, 2, 1, 35, 1, 1, 0, 0, 1, 0x20001, 0, 0, 0, 0, 0, 1 };
+    rl_ps_math m = { table, code, module, launch, sizeof table / sizeof *table, 1, 1, 2 };
+    rl_ps_site site = { .words = 1, .extent = 4 };
+    rl_ps_answer answer = { 0 };
+    uint32_t words[13] = { 2 };
+    rl_ps_site_set live = { 0 };
+    for (unsigned id = 3; id <= 35; ++id) {
+        table[12 + 2 * (id - 1)] = ((id - 1) << 16) | 3;
+        table[13 + 2 * (id - 1)] = 1;
+    }
+    seal(table, &m);
+    CHECK_EQ(rl_ps_batch_math(words, 13, &site, 1, 1, 0, live, 0, &answer, &m).error, RL_PS_BATCH_MATH_DEPTH);
+    table[12 + 2 * 34] = 0x10003;
+    seal(table, &m);
+    CHECK_EQ(rl_ps_batch_math(words, 13, &site, 1, 1, 0, live, 0, &answer, &m).error, RL_PS_BATCH_OK);
+    table[9] = 0x20024;
+    seal(table, &m);
+    CHECK_EQ(rl_ps_batch_math(words, 13, &site, 1, 1, 0, live, 0, &answer, &m).error, RL_PS_BATCH_MATH_ROW);
+    table[9] = 0x20001;
+    table[12 + 2 * 34] = 0x10005;
+    table[13 + 2 * 34] = 0x10001;
+    seal(table, &m);
+    CHECK_EQ(rl_ps_batch_math(words, 13, &site, 1, 1, 0, live, 0, &answer, &m).error, RL_PS_BATCH_MATH_ROW);
+    table[3] = 513;
+    CHECK_EQ(rl_ps_batch_math(words, 13, &site, 1, 1, 0, live, 0, &answer, &m).error, RL_PS_BATCH_MATH_IDENTITY);
+}
