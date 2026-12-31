@@ -134,10 +134,11 @@ typedef struct { int width, height, layers, format, usage; } AHardwareBuffer_Des
 #define IDLE_WAIT_MS 1
 #define ALooper_pollOnce(timeout, ...) poll_timeline(timeout)
 typedef uintptr_t rlvk_handle;
+typedef void (*rlvk_proc)(void);
 typedef struct {
     uintptr_t device;
     int (*checked_WaitForFences)(int, int, int *, int, uint64_t);
-    void *(*vkGetDeviceProcAddr)(uintptr_t, const char *);
+    rlvk_proc (*vkGetDeviceProcAddr)(rlvk_handle, const char *);
     void (*vkDestroyImage)(uintptr_t, uintptr_t, void *);
     void (*vkFreeMemory)(uintptr_t, uintptr_t, void *);
 } rlvk_dev;
@@ -198,7 +199,7 @@ static void rl_sleep_ns(uint64_t duration) {
 #include "present_android.h"
 
 static int probes;
-static void *probe(uintptr_t dev, const char *name) {
+static rlvk_proc probe(rlvk_handle dev, const char *name) {
     probes++;
     return NULL;
 }

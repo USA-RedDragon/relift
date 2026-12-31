@@ -63,20 +63,20 @@ static rlvk_result RLVK_CALL gated_wait(rlvk_handle device, uint32_t count,
     return vkWaitForFences((VkDevice)(uintptr_t)device, count, &fence, all, timeout);
 }
 
-static void *RLVK_CALL instance_proc(rlvk_handle handle, const char *name)
+static rlvk_proc RLVK_CALL instance_proc(rlvk_handle handle, const char *name)
 {
     assert(handle == HANDLE(instance));
-    if (!strcmp(name, "vkQueueWaitIdle")) return queue_idle;
-    if (!strcmp(name, "vkDeviceWaitIdle")) return device_idle;
-    if (!strcmp(name, "vkWaitForFences")) return gated_wait;
-    if (!strcmp(name, "vkQueueSubmit2")) return foreign_submit;
-    return (void *)vkGetInstanceProcAddr(instance, name);
+    if (!strcmp(name, "vkQueueWaitIdle")) return (rlvk_proc)queue_idle;
+    if (!strcmp(name, "vkDeviceWaitIdle")) return (rlvk_proc)device_idle;
+    if (!strcmp(name, "vkWaitForFences")) return (rlvk_proc)gated_wait;
+    if (!strcmp(name, "vkQueueSubmit2")) return (rlvk_proc)foreign_submit;
+    return vkGetInstanceProcAddr(instance, name);
 }
 
-static void *RLVK_CALL device_proc(rlvk_handle handle, const char *name)
+static rlvk_proc RLVK_CALL device_proc(rlvk_handle handle, const char *name)
 {
-    if (handle == HANDLE(devices[SHARED]) && !strcmp(name, "vkQueueSubmit2")) return owned_submit;
-    return (void *)vkGetDeviceProcAddr((VkDevice)(uintptr_t)handle, name);
+    if (handle == HANDLE(devices[SHARED]) && !strcmp(name, "vkQueueSubmit2")) return (rlvk_proc)owned_submit;
+    return vkGetDeviceProcAddr((VkDevice)(uintptr_t)handle, name);
 }
 
 static void create_device(unsigned slot, uint32_t family)
@@ -141,10 +141,10 @@ int main(void)
     driver_instance = instance_proc;
     driver_device = device_proc;
     shared_instance = HANDLE(instance);
-    __typeof__(&checked_QueueWaitIdle) idle = checked_gipa(HANDLE(instance), "vkQueueWaitIdle");
-    __typeof__(&checked_DeviceWaitIdle) wait_idle = checked_gipa(HANDLE(instance), "vkDeviceWaitIdle");
-    wait_fences = checked_gipa(HANDLE(instance), "vkWaitForFences");
-    __typeof__(&checked_QueueSubmit2) submit = checked_gipa(HANDLE(instance), "vkQueueSubmit2");
+    __typeof__(&checked_QueueWaitIdle) idle = (__typeof__(idle))checked_gipa(HANDLE(instance), "vkQueueWaitIdle");
+    __typeof__(&checked_DeviceWaitIdle) wait_idle = (__typeof__(wait_idle))checked_gipa(HANDLE(instance), "vkDeviceWaitIdle");
+    wait_fences = (__typeof__(wait_fences))checked_gipa(HANDLE(instance), "vkWaitForFences");
+    __typeof__(&checked_QueueSubmit2) submit = (__typeof__(submit))checked_gipa(HANDLE(instance), "vkQueueSubmit2");
     for (unsigned slot = SHARED; slot <= WAITER; ++slot)
         create_device(slot, family);
     g_dev.device = HANDLE(devices[SHARED]);

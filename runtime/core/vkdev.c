@@ -98,7 +98,7 @@ bool rl_vkdev_lost(void)
 static rlvk_gipa_fn driver_instance, driver_device;
 
 static _Atomic(rlvk_handle) shared_instance;
-static void *RLVK_CALL checked_gipa(rlvk_handle instance, const char *name);
+static rlvk_proc RLVK_CALL checked_gipa(rlvk_handle instance, const char *name);
 
 bool rl_vkdev_same_loader(void *loader) { return loader == (void *)(uintptr_t)checked_gipa; }
 
@@ -172,30 +172,30 @@ static void load_checked(rlvk_handle dev)
     atomic_store_explicit(&shared_device, dev, memory_order_release);
 }
 
-static void *RLVK_CALL checked_gdpa(rlvk_handle dev, const char *name);
+static rlvk_proc RLVK_CALL checked_gdpa(rlvk_handle dev, const char *name);
 
-static void *checked_proc(const char *name, void *proc, bool instance)
+static rlvk_proc checked_proc(const char *name, rlvk_proc proc, bool instance)
 {
     if (!proc)
         return NULL;
     if (!strcmp(name, "vkGetInstanceProcAddr"))
-        return (void *)(uintptr_t)checked_gipa;
+        return (rlvk_proc)checked_gipa;
     if (!strcmp(name, "vkGetDeviceProcAddr"))
-        return (void *)(uintptr_t)checked_gdpa;
+        return (rlvk_proc)checked_gdpa;
     /* NVN resolves instance commands before device creation. Device users
      * must still see NULL for unsupported optional commands. */
 #define RESOLVE(cmd, owned, args, call)                                                                              \
     if (!strcmp(name, "vk" #cmd))                                                                                    \
-        return instance || driver_##cmd ? (void *)(uintptr_t)checked_##cmd : NULL;
+        return instance || driver_##cmd ? (rlvk_proc)checked_##cmd : NULL;
     CHECKED_COMMANDS(RESOLVE)
 #undef RESOLVE
     return proc;
 }
 #undef CHECKED_COMMANDS
 
-static void *RLVK_CALL checked_gipa(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL checked_gipa(rlvk_handle instance, const char *name)
 {
-    void *proc = driver_instance(instance, name);
+    rlvk_proc proc = driver_instance(instance, name);
     /* Independent instances have their own layer chains. Never let a
      * recursive instance lookup escape the public resolver, though. */
     if (instance != atomic_load_explicit(&shared_instance, memory_order_acquire) &&
@@ -204,9 +204,9 @@ static void *RLVK_CALL checked_gipa(rlvk_handle instance, const char *name)
     return checked_proc(name, proc, true);
 }
 
-static void *RLVK_CALL checked_gdpa(rlvk_handle dev, const char *name)
+static rlvk_proc RLVK_CALL checked_gdpa(rlvk_handle dev, const char *name)
 {
-    void *proc = driver_device(dev, name);
+    rlvk_proc proc = driver_device(dev, name);
     /* A forwarding instance may create an independent device. */
     if (!owns_device(dev) && strcmp(name, "vkGetInstanceProcAddr") && strcmp(name, "vkGetDeviceProcAddr"))
         return proc;

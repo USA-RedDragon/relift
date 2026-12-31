@@ -9,7 +9,7 @@
 #include "core.h"
 #include "hostlib.h"
 #include "number.h"
-#include "vkmin.h"
+#include "vkgfx.h"
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -85,7 +85,7 @@ static const char *const cmd_name[C_N] = {
     "vkDestroyPipeline",  "vkCreateCommandPool",   "vkDestroyCommandPool"
 };
 
-typedef void (*void_fn)(void);
+typedef rlvk_proc void_fn;
 
 static struct {
     pthread_mutex_t mu;
@@ -93,7 +93,7 @@ static struct {
     bool verbose;
     uint32_t window;
     rlvk_gipa_fn real_gipa;
-    _Atomic(void_fn) real_gdpa;
+    _Atomic(rlvk_gipa_fn) real_gdpa;
     _Atomic(void_fn) fallback[C_N];
     _Atomic uint64_t dev[MAX_DEVICES];
     _Atomic(void_fn) dev_fn[MAX_DEVICES][C_N];
@@ -391,19 +391,22 @@ static rlvk_result RLVK_CALL w_cbuf(rlvk_handle d, const rlvk_buffer_create_info
 }
 static void RLVK_CALL w_dbuf(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DBUF, RL_VKACCT_BUFFER, d, h, cb); }
 
-static rlvk_result RLVK_CALL w_cview(rlvk_handle d, const void *ci, const void *cb, rlvk_handle *o)
+static rlvk_result RLVK_CALL w_cview(rlvk_handle d, const rlvk_image_view_create_info *ci,
+                                     const void *cb, rlvk_handle *o)
 {
     return create_common(C_CVIEW, RL_VKACCT_IMAGE_VIEW, RA(), d, ci, cb, o, 0);
 }
 static void RLVK_CALL w_dview(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DVIEW, RL_VKACCT_IMAGE_VIEW, d, h, cb); }
 
-static rlvk_result RLVK_CALL w_csamp(rlvk_handle d, const void *ci, const void *cb, rlvk_handle *o)
+static rlvk_result RLVK_CALL w_csamp(rlvk_handle d, const rlvk_sampler_create_info *ci,
+                                     const void *cb, rlvk_handle *o)
 {
     return create_common(C_CSAMP, RL_VKACCT_SAMPLER, RA(), d, ci, cb, o, 0);
 }
 static void RLVK_CALL w_dsamp(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DSAMP, RL_VKACCT_SAMPLER, d, h, cb); }
 
-static rlvk_result RLVK_CALL w_cdpool(rlvk_handle d, const void *ci, const void *cb, rlvk_handle *o)
+static rlvk_result RLVK_CALL w_cdpool(rlvk_handle d, const rlvk_descriptor_pool_create_info *ci,
+                                      const void *cb, rlvk_handle *o)
 {
     return create_common(C_CDPOOL, RL_VKACCT_DESCRIPTOR_POOL, RA(), d, ci, cb, o, 0);
 }
@@ -412,7 +415,8 @@ static void RLVK_CALL w_ddpool(rlvk_handle d, rlvk_handle h, const void *cb)
     destroy_common(C_DDPOOL, RL_VKACCT_DESCRIPTOR_POOL, d, h, cb);
 }
 
-static rlvk_result RLVK_CALL w_cdcpool(rlvk_handle d, const void *ci, const void *cb, rlvk_handle *o)
+static rlvk_result RLVK_CALL w_cdcpool(rlvk_handle d, const rlvk_command_pool_create_info *ci,
+                                       const void *cb, rlvk_handle *o)
 {
     return create_common(C_CCPOOL, RL_VKACCT_COMMAND_POOL, RA(), d, ci, cb, o, 0);
 }
@@ -456,13 +460,13 @@ static rlvk_result pipes(int c, uintptr_t at, rlvk_handle d, rlvk_handle cache, 
     cost(t1);
     return r;
 }
-static rlvk_result RLVK_CALL w_cgpipe(rlvk_handle d, rlvk_handle cache, uint32_t n, const void *ci, const void *cb,
-                                      rlvk_handle *o)
+static rlvk_result RLVK_CALL w_cgpipe(rlvk_handle d, rlvk_handle cache, uint32_t n,
+                                      const gxv_graphics_pipeline_create_info *ci, const void *cb, rlvk_handle *o)
 {
     return pipes(C_CGPIPE, RA(), d, cache, n, ci, cb, o);
 }
-static rlvk_result RLVK_CALL w_ccpipe(rlvk_handle d, rlvk_handle cache, uint32_t n, const void *ci, const void *cb,
-                                      rlvk_handle *o)
+static rlvk_result RLVK_CALL w_ccpipe(rlvk_handle d, rlvk_handle cache, uint32_t n,
+                                      const rlvk_compute_pipeline_create_info *ci, const void *cb, rlvk_handle *o)
 {
     return pipes(C_CCPIPE, RA(), d, cache, n, ci, cb, o);
 }
@@ -504,12 +508,11 @@ static int cmd_of(const char *name)
     return -1;
 }
 
-typedef void_fn(RLVK_CALL *gdpa_fn)(rlvk_handle, const char *);
-static void *RLVK_CALL acct_gipa(rlvk_handle inst, const char *name);
+static void_fn RLVK_CALL acct_gipa(rlvk_handle inst, const char *name);
 
 static void_fn RLVK_CALL acct_gdpa(rlvk_handle dev, const char *name)
 {
-    gdpa_fn real = (gdpa_fn)atomic_load_explicit(&A.real_gdpa, memory_order_acquire);
+    rlvk_gipa_fn real = atomic_load_explicit(&A.real_gdpa, memory_order_acquire);
     if (!real)
         return NULL;
     void_fn f = real(dev, name);
@@ -524,26 +527,22 @@ static void_fn RLVK_CALL acct_gdpa(rlvk_handle dev, const char *name)
     return wrapper(c);
 }
 
-static void *RLVK_CALL acct_gipa(rlvk_handle inst, const char *name)
+static void_fn RLVK_CALL acct_gipa(rlvk_handle inst, const char *name)
 {
-    void *f = A.real_gipa(inst, name);
+    void_fn f = A.real_gipa(inst, name);
     if (!f || !name)
         return f;
     if (!strcmp(name, "vkGetInstanceProcAddr"))
-        return (void *)(uintptr_t)acct_gipa;
+        return (void_fn)acct_gipa;
     if (!strcmp(name, "vkGetDeviceProcAddr")) {
-        void_fn g;
-        memcpy(&g, &f, sizeof g);
-        atomic_store_explicit(&A.real_gdpa, g, memory_order_release);
-        return (void *)(uintptr_t)acct_gdpa;
+        atomic_store_explicit(&A.real_gdpa, (rlvk_gipa_fn)f, memory_order_release);
+        return (void_fn)acct_gdpa;
     }
     int c = cmd_of(name);
     if (c < 0)
         return f;
-    void_fn g;
-    memcpy(&g, &f, sizeof g);
-    atomic_store_explicit(&A.fallback[c], g, memory_order_release);
-    return (void *)(uintptr_t)wrapper(c);
+    atomic_store_explicit(&A.fallback[c], f, memory_order_release);
+    return wrapper(c);
 }
 
 void *rl_vkacct_wrap_gipa(void *gipa)

@@ -1684,7 +1684,7 @@ static bool pan_field(uint32_t w, uint32_t h, float shift)
                            .device = (uint64_t)d->device,
                            .queue = (uint64_t)d->guest_queue,
                            .queue_family = d->family };
-    void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
+    rlvk_gipa_fn gdpa = (rlvk_gipa_fn)d->gipa(d->instance, "vkGetDeviceProcAddr");
     memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
     rl_ffx_vk vk;
     rl_ffx_image mv = { 0 }, depth = { 0 };

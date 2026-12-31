@@ -57,8 +57,6 @@ typedef struct ngx_resource {
     bool read_write;
 } ngx_resource;
 
-typedef void *(*gipa_fn)(void *, const char *);
-
 static void set_ui(ngx_params *p, const char *name, uint32_t v)
 {
     ((void (*)(ngx_params *, const char *, unsigned int))p->vtable[SET_UI])(p, name, v);
@@ -181,9 +179,9 @@ static bool has_dlss(const char *dir, char *found, size_t size)
 static uint32_t vendor_of(const rl_post_device *device)
 {
     void *raw = rl_hostlib_vulkan_gipa();
-    gipa_fn gipa;
+    rlvk_gipa_fn gipa;
     memcpy(&gipa, &raw, sizeof gipa);
-    void *fp = raw ? gipa((void *)(uintptr_t)device->instance, "vkGetPhysicalDeviceProperties") : NULL;
+    rlvk_proc fp = raw ? gipa(device->instance, "vkGetPhysicalDeviceProperties") : NULL;
     if (!fp)
         return 0;
     struct {

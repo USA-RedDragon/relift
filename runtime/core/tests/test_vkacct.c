@@ -8,7 +8,7 @@
 
 #include "core.h"
 #include "vkacct.h"
-#include "vkmin.h"
+#include "vkdev.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +16,7 @@
 
 #if !defined(RL_NO_DEBUG_STUB)
 
-typedef void (*void_fn)(void);
+typedef rlvk_proc void_fn;
 
 static uint64_t next_handle = 0x1000;
 static uint32_t calls_dev2;
@@ -53,19 +53,21 @@ static void_fn RLVK_CALL f_gdpa(rlvk_handle dev, const char *name)
     return NULL;
 }
 
-static void *RLVK_CALL f_gipa(rlvk_handle inst, const char *name)
+static void_fn RLVK_CALL f_gipa(rlvk_handle inst, const char *name)
 {
     (void)inst;
     if (!strcmp(name, "vkGetDeviceProcAddr"))
-        return (void *)(uintptr_t)f_gdpa;
+        return (void_fn)f_gdpa;
     return NULL;
 }
 
-typedef rlvk_result(RLVK_CALL *create_fn)(rlvk_handle, const void *, const void *, rlvk_handle *);
+typedef __typeof__(((rlvk_dev *)0)->vkCreateBuffer) create_fn;
 typedef void(RLVK_CALL *destroy_fn)(rlvk_handle, rlvk_handle, const void *);
 
 static struct {
-    create_fn cimage, alloc, cbuf;
+    __typeof__(((rlvk_dev *)0)->vkCreateImage) cimage;
+    __typeof__(((rlvk_dev *)0)->vkAllocateMemory) alloc;
+    create_fn cbuf;
     destroy_fn dimage, free, dbuf;
 } V;
 
@@ -102,11 +104,9 @@ static void setup(uint32_t window, rlvk_handle dev)
     logbuf[0] = 0;
     rl_vkacct_test_sink(tee);
     rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa);
-    void_fn (*gdpa)(rlvk_handle, const char *);
-    void *raw = gipa(0, "vkGetDeviceProcAddr");
-    memcpy(&gdpa, &raw, sizeof gdpa);
-    V.cimage = (create_fn)gdpa(dev, "vkCreateImage");
-    V.alloc = (create_fn)gdpa(dev, "vkAllocateMemory");
+    rlvk_gipa_fn gdpa = (rlvk_gipa_fn)gipa(0, "vkGetDeviceProcAddr");
+    V.cimage = (__typeof__(V.cimage))gdpa(dev, "vkCreateImage");
+    V.alloc = (__typeof__(V.alloc))gdpa(dev, "vkAllocateMemory");
     V.cbuf = (create_fn)gdpa(dev, "vkCreateBuffer");
     V.dimage = (destroy_fn)gdpa(dev, "vkDestroyImage");
     V.free = (destroy_fn)gdpa(dev, "vkFreeMemory");
@@ -134,6 +134,18 @@ static const rl_vkacct_site_stats *find(rl_vkacct_kind kind, rl_vkacct_site_stat
         if (rl_vkacct_site_get(i, st) && st->kind == kind)
             return st;
     return NULL;
+}
+
+TEST(vkacct_device_lookup_through_shared_dispatch)
+{
+    rl_vkacct_test_reset(60);
+    rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa);
+    rlvk_gipa_fn gdpa = (rlvk_gipa_fn)gipa(0, "vkGetDeviceProcAddr");
+    CHECK(gdpa != NULL);
+    CHECK(!gdpa(1, "vkUnknown"));
+    destroy_fn drop = (destroy_fn)gdpa(1, "vkDestroyBuffer");
+    CHECK(drop && drop != f_destroy);
+    drop(1, 0, NULL);
 }
 
 TEST(vkacct_alarm_names_the_churning_function_and_its_ms_every_window)
@@ -246,9 +258,7 @@ static void equal_handles(uintptr_t site2)
 {
     setup(1, 1);
     rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa);
-    void_fn (RLVK_CALL *gdpa)(rlvk_handle, const char *);
-    void *raw = gipa(0, "vkGetDeviceProcAddr");
-    memcpy(&gdpa, &raw, sizeof gdpa);
+    rlvk_gipa_fn gdpa = (rlvk_gipa_fn)gipa(0, "vkGetDeviceProcAddr");
     create_fn make2 = (create_fn)gdpa(2, "vkCreateBuffer");
     destroy_fn drop2 = (destroy_fn)gdpa(2, "vkDestroyBuffer");
     rlvk_buffer_create_info bi = { .size = 64 };
@@ -296,9 +306,7 @@ TEST(vkacct_equal_handles_survive_table_growth_and_retire_in_reverse_device_orde
     enum { pairs = 4096 };
     setup(1, 1);
     rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa);
-    void_fn (RLVK_CALL *gdpa)(rlvk_handle, const char *);
-    void *raw = gipa(0, "vkGetDeviceProcAddr");
-    memcpy(&gdpa, &raw, sizeof gdpa);
+    rlvk_gipa_fn gdpa = (rlvk_gipa_fn)gipa(0, "vkGetDeviceProcAddr");
     create_fn make2 = (create_fn)gdpa(2, "vkCreateBuffer");
     destroy_fn drop2 = (destroy_fn)gdpa(2, "vkDestroyBuffer");
     static rlvk_handle handles[pairs];

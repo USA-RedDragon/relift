@@ -597,7 +597,7 @@ static bool fake_start(void *user, const rl_post_device *d)
 {
     fake_stage *f = user;
     f->starts++;
-    void *(RLVK_CALL *gdpa)(rlvk_handle, const char *) = (void *(RLVK_CALL *)(rlvk_handle, const char *))d->get_device_proc_addr;
+    rlvk_gipa_fn gdpa = (rlvk_gipa_fn)d->get_device_proc_addr;
     f->fill = (void(RLVK_CALL *)(rlvk_handle, rlvk_handle, rlvk_size, rlvk_size, uint32_t))gdpa(d->device, "vkCmdFillBuffer");
     return f->fill != NULL && d->device && d->queue;
 }

@@ -23,10 +23,10 @@
 #endif
 
 /** @brief The loader's vkGetInstanceProcAddr, or NULL. */
-static void *(RLVK_CALL *instance_proc(void))(rlvk_handle, const char *)
+static rlvk_gipa_fn instance_proc(void)
 {
     void *raw = rl_hostlib_vulkan_gipa();
-    void *(RLVK_CALL *gipa)(rlvk_handle, const char *);
+    rlvk_gipa_fn gipa;
     memcpy(&gipa, &raw, sizeof gipa);
     return raw ? gipa : NULL;
 }
@@ -35,7 +35,7 @@ bool rl_ffx_vk_load(rl_ffx_vk *vk, const rl_post_device *d, const char *who)
 {
     memset(vk, 0, sizeof *vk);
     vk->device = d->device;
-    void *(RLVK_CALL *gdpa)(rlvk_handle, const char *);
+    rlvk_gipa_fn gdpa;
     memcpy(&gdpa, &d->get_device_proc_addr, sizeof gdpa);
 #define RL_FFX_LOAD(name, ret, args)                                                                                   \
     vk->name = (ret(RLVK_CALL *) args)gdpa(vk->device, #name);                                                       \
@@ -45,8 +45,8 @@ bool rl_ffx_vk_load(rl_ffx_vk *vk, const rl_post_device *d, const char *who)
     }
     RL_FFX_FNS(RL_FFX_LOAD)
 #undef RL_FFX_LOAD
-    void *(RLVK_CALL *gipa)(rlvk_handle, const char *) = instance_proc();
-    void *fp = gipa ? gipa(d->instance, "vkGetPhysicalDeviceMemoryProperties") : NULL;
+    rlvk_gipa_fn gipa = instance_proc();
+    rlvk_proc fp = gipa ? gipa(d->instance, "vkGetPhysicalDeviceMemoryProperties") : NULL;
     if (!fp) {
         rl_log(RL_LOG_WARN, "upscale", "%s did not start: no vkGetPhysicalDeviceMemoryProperties", who);
         return false;
@@ -59,8 +59,8 @@ bool rl_ffx_vk_load(rl_ffx_vk *vk, const rl_post_device *d, const char *who)
 
 bool rl_ffx_has_quads(const rl_post_device *d)
 {
-    void *(RLVK_CALL *gipa)(rlvk_handle, const char *) = instance_proc();
-    void *fp = gipa ? gipa(d->instance, "vkGetPhysicalDeviceProperties2") : NULL;
+    rlvk_gipa_fn gipa = instance_proc();
+    rlvk_proc fp = gipa ? gipa(d->instance, "vkGetPhysicalDeviceProperties2") : NULL;
     if (!fp)
         return false;
     void(RLVK_CALL * props2)(rlvk_handle, void *);
@@ -79,8 +79,8 @@ bool rl_ffx_has_quads(const rl_post_device *d)
 uint32_t rl_ffx_subgroup_size(const rl_post_device *d, uint32_t *operations)
 {
     *operations = 0;
-    void *(RLVK_CALL *gipa)(rlvk_handle, const char *) = instance_proc();
-    void *fp = gipa ? gipa(d->instance, "vkGetPhysicalDeviceProperties2") : NULL;
+    rlvk_gipa_fn gipa = instance_proc();
+    rlvk_proc fp = gipa ? gipa(d->instance, "vkGetPhysicalDeviceProperties2") : NULL;
     if (!fp)
         return 0;
     void(RLVK_CALL * props2)(rlvk_handle, void *);

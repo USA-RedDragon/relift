@@ -22,6 +22,7 @@
 #endif
 
 typedef uint64_t rlvk_handle;
+typedef void (RLVK_CALL *rlvk_proc)(void);
 typedef int32_t rlvk_result;
 typedef uint32_t rlvk_flags;
 typedef uint64_t rlvk_size;
@@ -700,7 +701,7 @@ typedef struct rlvk_semaphore_create_info {
     X(vkEnumerateDeviceExtensionProperties, rlvk_result,                                                            \
       (rlvk_handle, const char *, uint32_t *, rlvk_extension_properties *))                                         \
     X(vkCreateDevice, rlvk_result, (rlvk_handle, const rlvk_device_create_info *, const void *, rlvk_handle *))     \
-    X(vkGetDeviceProcAddr, void *, (rlvk_handle, const char *))
+    X(vkGetDeviceProcAddr, rlvk_proc, (rlvk_handle, const char *))
 
 /** @brief The Vulkan 1.0 functions the core loads from the device. */
 #define RLVK_DEVICE_FNS(X)                                                                                           \
@@ -789,7 +790,7 @@ typedef struct rlvk_semaphore_create_info {
     X(vkQueuePresentKHR, rlvk_result, (rlvk_handle, const rlvk_present_info *))
 
 /** @brief vkGetInstanceProcAddr and vkCreateInstance, which the loader gives before an instance exists. */
-typedef void *(RLVK_CALL *rlvk_gipa_fn)(rlvk_handle instance, const char *name);
+typedef rlvk_proc(RLVK_CALL *rlvk_gipa_fn)(rlvk_handle handle, const char *name);
 typedef rlvk_result(RLVK_CALL *rlvk_create_instance_fn)(const rlvk_instance_create_info *, const void *,
                                                          rlvk_handle *);
 /** @brief vkEnumerateInstanceExtensionProperties. */

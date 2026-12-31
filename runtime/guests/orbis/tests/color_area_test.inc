@@ -12,10 +12,10 @@ static void RLVK_CALL area_readback(VkCommandBuffer cmd, VkImage image, VkImageL
     copy(cmd, image, layout, buffer, count, regions);
 }
 
-static void *RLVK_CALL area_proc(rlvk_handle device, const char *name)
+static rlvk_proc RLVK_CALL area_proc(rlvk_handle device, const char *name)
 {
     if (!strcmp(name, "vkCmdCopyImageToBuffer"))
-        return (void *)(uintptr_t)area_readback;
+        return (rlvk_proc)area_readback;
     return target_proc(device, name);
 }
 

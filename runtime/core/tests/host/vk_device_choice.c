@@ -51,11 +51,11 @@ static void RLVK_CALL memory(rlvk_handle dev, rlvk_memory_properties *out)
     (void)dev;
     (void)out;
 }
-static void *RLVK_CALL gipa(rlvk_handle inst, const char *name)
+static rlvk_proc RLVK_CALL gipa(rlvk_handle inst, const char *name)
 {
     (void)inst;
     assert(!strcmp(name, "vkGetPhysicalDeviceProperties"));
-    return (void *)properties;
+    return (rlvk_proc)properties;
 }
 int main(void)
 {

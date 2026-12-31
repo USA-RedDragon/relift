@@ -2029,12 +2029,12 @@ static void RLVK_CALL count_typed_base(rlvk_handle cmd, uint32_t x, uint32_t y, 
     typed_base(cmd, x, y, z, nx, ny, nz);
 }
 
-static void *RLVK_CALL typed_proc(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL typed_proc(rlvk_handle instance, const char *name)
 {
-    void *fn = __real_rl_vkdev()->gipa(instance, name);
+    rlvk_proc fn = __real_rl_vkdev()->gipa(instance, name);
     if (fn && !strcmp(name, "vkCmdDispatchBase")) {
         typed_base = (void (RLVK_CALL *)(rlvk_handle, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))fn;
-        return (void *)(uintptr_t)count_typed_base;
+        return (rlvk_proc)count_typed_base;
     }
     return fn;
 }

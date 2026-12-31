@@ -77,9 +77,9 @@ static VkResult RLVK_CALL pressure_image(VkDevice device, const VkMemoryAllocate
     return allocate(device, ai, cb, out);
 }
 
-static void *RLVK_CALL pressure_proc(rlvk_handle device, const char *name)
+static rlvk_proc RLVK_CALL pressure_proc(rlvk_handle device, const char *name)
 {
-    return !strcmp(name, "vkAllocateMemory") ? (void *)(uintptr_t)pressure_image : target_proc(device, name);
+    return !strcmp(name, "vkAllocateMemory") ? (rlvk_proc)pressure_image : target_proc(device, name);
 }
 
 static void pressure_sequence(bool image, rlvk_result error, unsigned failures)

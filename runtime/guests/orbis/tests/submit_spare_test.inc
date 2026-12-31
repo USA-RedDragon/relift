@@ -74,10 +74,10 @@ static bool mapped_read(uint64_t addr, void *dst, size_t n)
     return addr < 0x400000 ? read_mem(addr, dst, n) : rl_orbis_agc_read(addr, dst, n);
 }
 
-static void *RLVK_CALL submit_proc(rlvk_handle device, const char *name)
+static rlvk_proc RLVK_CALL submit_proc(rlvk_handle device, const char *name)
 {
     if (!strcmp(name, "vkCreateGraphicsPipelines"))
-        return (void *)(uintptr_t)count_pipeline;
+        return (rlvk_proc)count_pipeline;
     return target_proc(device, name);
 }
 

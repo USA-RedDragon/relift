@@ -49,11 +49,11 @@ static void query(rlvk_handle phys, features2 *f)
     feature->enabled = supported;
 }
 
-static void *lookup(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL lookup(rlvk_handle instance, const char *name)
 {
     (void)instance;
-    if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) return instance_list;
-    if (!strcmp(name, "vkGetPhysicalDeviceFeatures2")) return query;
+    if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) return (rlvk_proc)instance_list;
+    if (!strcmp(name, "vkGetPhysicalDeviceFeatures2")) return (rlvk_proc)query;
     return NULL;
 }
 int main(void)

@@ -1,6 +1,6 @@
 static bool dcc_cpu;
 
-static void *RLVK_CALL dcc_proc(rlvk_handle device, const char *name)
+static rlvk_proc RLVK_CALL dcc_proc(rlvk_handle device, const char *name)
 {
     if (dcc_cpu && !strcmp(name, "vkCmdClearColorImage"))
         return NULL;

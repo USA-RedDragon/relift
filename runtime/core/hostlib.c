@@ -89,7 +89,8 @@ void *rl_hostlib_loaded(const char *const *names)
 void *rl_hostlib_sym(void *lib, const char *name) { return lib ? sym_one(lib, name) : NULL; }
 
 #if defined(RL_VULKAN_LINKED)
-void *vkGetInstanceProcAddr(void *instance, const char *name);
+struct VkInstance_T;
+rlvk_proc RLVK_CALL vkGetInstanceProcAddr(struct VkInstance_T *instance, const char *name);
 #endif
 
 static char g_loaded[RL_GPU_DRIVER_NAME_MAX];

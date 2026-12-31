@@ -327,14 +327,14 @@ static VkResult RLVK_CALL name_object(VkDevice device, const VkDebugUtilsObjectN
     return VK_SUCCESS;
 }
 
-static void *RLVK_CALL label_proc(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL label_proc(rlvk_handle instance, const char *name)
 {
     (void)instance;
     if (!strcmp(name, "vkCmdEndDebugUtilsLabelEXT"))
-        return (void *)end_label;
+        return (rlvk_proc)end_label;
     if (!strcmp(name, "vkSetDebugUtilsObjectNameEXT"))
-        return (void *)name_object;
-    return (void *)begin_label;
+        return (rlvk_proc)name_object;
+    return (rlvk_proc)begin_label;
 }
 
 static _Thread_local unsigned *sched_alloc_probe;
@@ -504,10 +504,10 @@ static VkResult RLVK_CALL name_object_locked(VkDevice device, const VkDebugUtils
     return VK_SUCCESS;
 }
 
-static void *RLVK_CALL locked_label_proc(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL locked_label_proc(rlvk_handle instance, const char *name)
 {
     (void)instance;
-    return !strcmp(name, "vkSetDebugUtilsObjectNameEXT") ? (void *)name_object_locked : label_proc(instance, name);
+    return !strcmp(name, "vkSetDebugUtilsObjectNameEXT") ? (rlvk_proc)name_object_locked : label_proc(instance, name);
 }
 
 TEST(nvn_debug_names_of_the_device_and_queue_go_out_under_the_nvn_lock)

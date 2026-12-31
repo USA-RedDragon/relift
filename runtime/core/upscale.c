@@ -257,9 +257,9 @@ static void device_kind(const rl_post_device *device, int32_t *type, uint32_t *v
     *type = 0;
     *vendor = 0;
     void *raw = rl_hostlib_vulkan_gipa();
-    void *(RLVK_CALL *gipa)(rlvk_handle, const char *);
+    rlvk_gipa_fn gipa;
     memcpy(&gipa, &raw, sizeof gipa);
-    void *fp = raw ? gipa(device->instance, "vkGetPhysicalDeviceProperties") : NULL;
+    rlvk_proc fp = raw ? gipa(device->instance, "vkGetPhysicalDeviceProperties") : NULL;
     if (!fp)
         return;
     struct {
@@ -523,7 +523,7 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
     u->dev = *device;
     u->choice = choice;
     u->kind = kind;
-    void *(RLVK_CALL *gdpa)(rlvk_handle, const char *);
+    rlvk_gipa_fn gdpa;
     memcpy(&gdpa, &device->get_device_proc_addr, sizeof gdpa);
 #define UPSCALE_LOAD(name, ret, args)                                                                                  \
     u->name = (ret(RLVK_CALL *) args)gdpa(u->device, #name);                                                         \
@@ -595,11 +595,11 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
             u->choice = fallback;
     }
     if (is_fsr1(u)) {
-        void *(RLVK_CALL *gipa)(rlvk_handle, const char *);
+        rlvk_gipa_fn gipa;
         void *raw = rl_hostlib_vulkan_gipa();
         memcpy(&gipa, &raw, sizeof gipa);
         void (RLVK_CALL *props)(rlvk_handle, rlvk_memory_properties *);
-        void *fp = raw ? gipa(device->instance, "vkGetPhysicalDeviceMemoryProperties") : NULL;
+        rlvk_proc fp = raw ? gipa(device->instance, "vkGetPhysicalDeviceMemoryProperties") : NULL;
         memcpy(&props, &fp, sizeof props);
         if (!fp) {
             failed(u, "vkGetPhysicalDeviceMemoryProperties lookup", 0);

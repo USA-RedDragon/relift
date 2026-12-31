@@ -46,7 +46,7 @@ static struct {
     VkCommandPool pool;
     VkCommandBuffer cb;
     VkPhysicalDeviceMemoryProperties mem;
-    PFN_vkGetDeviceProcAddr gdpa;
+    rlvk_gipa_fn gdpa;
 #define T_FNS(X)                                                                                                       \
     X(vkCreateImage) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkBindImageMemory) X(vkCreateImageView)     \
     X(vkCreateBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) X(vkMapMemory) X(vkBeginCommandBuffer)   \
@@ -64,10 +64,10 @@ static bool start(void)
     if (T.tried)
         return T.ok;
     T.tried = true;
-    PFN_vkGetInstanceProcAddr gipa = (PFN_vkGetInstanceProcAddr)rl_hostlib_vulkan_gipa();
+    rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_hostlib_vulkan_gipa();
     if (!gipa)
         return false;
-    PFN_vkCreateInstance create = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
+    PFN_vkCreateInstance create = (PFN_vkCreateInstance)gipa(0, "vkCreateInstance");
     VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_2 };
     VkInstanceCreateInfo ii = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app };
 #ifdef RL_HAS_METALFX
@@ -79,11 +79,12 @@ static bool start(void)
 #endif
     if (!create || create(&ii, NULL, &T.inst) != VK_SUCCESS)
         return false;
-    PFN_vkEnumeratePhysicalDevices en = (PFN_vkEnumeratePhysicalDevices)gipa(T.inst, "vkEnumeratePhysicalDevices");
+    rlvk_handle instance = (uintptr_t)T.inst;
+    PFN_vkEnumeratePhysicalDevices en = (PFN_vkEnumeratePhysicalDevices)gipa(instance, "vkEnumeratePhysicalDevices");
     uint32_t n = 1;
     if (en(T.inst, &n, &T.phys) < 0 || !n)
         return false;
-    ((PFN_vkGetPhysicalDeviceMemoryProperties)gipa(T.inst, "vkGetPhysicalDeviceMemoryProperties"))(T.phys, &T.mem);
+    ((PFN_vkGetPhysicalDeviceMemoryProperties)gipa(instance, "vkGetPhysicalDeviceMemoryProperties"))(T.phys, &T.mem);
     float prio = 1.0f;
     VkDeviceQueueCreateInfo q = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
                                   .queueCount = 1,
@@ -92,9 +93,9 @@ static bool start(void)
                                       .shaderStorageImageReadWithoutFormat = VK_TRUE,
                                       .shaderStorageImageExtendedFormats = VK_TRUE };
     VkPhysicalDeviceProperties props;
-    ((PFN_vkGetPhysicalDeviceProperties)gipa(T.inst, "vkGetPhysicalDeviceProperties"))(T.phys, &props);
+    ((PFN_vkGetPhysicalDeviceProperties)gipa(instance, "vkGetPhysicalDeviceProperties"))(T.phys, &props);
     PFN_vkEnumerateDeviceExtensionProperties ext_fn =
-        (PFN_vkEnumerateDeviceExtensionProperties)gipa(T.inst, "vkEnumerateDeviceExtensionProperties");
+        (PFN_vkEnumerateDeviceExtensionProperties)gipa(instance, "vkEnumerateDeviceExtensionProperties");
     const char *const *want = NULL;
     if (getenv("RELIFT_UPSCALE_BENCH"))
         printf("    Vulkan image tests: %s\n", props.deviceName);
@@ -125,7 +126,7 @@ static bool start(void)
     };
     VkPhysicalDeviceFeatures2 available = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &half };
     if (props.apiVersion >= VK_API_VERSION_1_2) {
-        ((PFN_vkGetPhysicalDeviceFeatures2)gipa(T.inst, "vkGetPhysicalDeviceFeatures2"))(T.phys, &available);
+        ((PFN_vkGetPhysicalDeviceFeatures2)gipa(instance, "vkGetPhysicalDeviceFeatures2"))(T.phys, &available);
         T.asr_supported = half.shaderFloat16 && available.features.shaderInt16 &&
                          available.features.shaderStorageImageExtendedFormats &&
                          available.features.shaderStorageImageWriteWithoutFormat;
@@ -139,22 +140,23 @@ static bool start(void)
                               .queueCreateInfoCount = 1,
                               .pQueueCreateInfos = &q,
                               .pEnabledFeatures = &feat };
-    PFN_vkCreateDevice cd = (PFN_vkCreateDevice)gipa(T.inst, "vkCreateDevice");
+    PFN_vkCreateDevice cd = (PFN_vkCreateDevice)gipa(instance, "vkCreateDevice");
     if (cd(T.phys, &di, NULL, &T.dev) != VK_SUCCESS)
         return false;
-    T.gdpa = (PFN_vkGetDeviceProcAddr)gipa(T.inst, "vkGetDeviceProcAddr");
-#define T_LOAD(name) T.name = (PFN_##name)T.gdpa(T.dev, #name);
+    rlvk_handle dev = (uintptr_t)T.dev;
+    T.gdpa = (rlvk_gipa_fn)gipa(instance, "vkGetDeviceProcAddr");
+#define T_LOAD(name) T.name = (PFN_##name)T.gdpa(dev, #name);
     T_FNS(T_LOAD)
 #undef T_LOAD
-    ((PFN_vkGetDeviceQueue)T.gdpa(T.dev, "vkGetDeviceQueue"))(T.dev, 0, 0, &T.queue);
+    ((PFN_vkGetDeviceQueue)T.gdpa(dev, "vkGetDeviceQueue"))(T.dev, 0, 0, &T.queue);
     VkCommandPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                     .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT };
-    if (((PFN_vkCreateCommandPool)T.gdpa(T.dev, "vkCreateCommandPool"))(T.dev, &pci, NULL, &T.pool) != VK_SUCCESS)
+    if (((PFN_vkCreateCommandPool)T.gdpa(dev, "vkCreateCommandPool"))(T.dev, &pci, NULL, &T.pool) != VK_SUCCESS)
         return false;
     VkCommandBufferAllocateInfo cai = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
                                         .commandPool = T.pool,
                                         .commandBufferCount = 1 };
-    T.ok = ((PFN_vkAllocateCommandBuffers)T.gdpa(T.dev, "vkAllocateCommandBuffers"))(T.dev, &cai, &T.cb) == VK_SUCCESS;
+    T.ok = ((PFN_vkAllocateCommandBuffers)T.gdpa(dev, "vkAllocateCommandBuffers"))(T.dev, &cai, &T.cb) == VK_SUCCESS;
     if (!T.ok)
         printf("    (no Vulkan device: the image stage is not run)\n");
     return T.ok;
@@ -1670,9 +1672,9 @@ TEST(upscale_auto_runs_the_choice_for_its_device_class)
 {
     if (!start())
         return;
-    PFN_vkGetInstanceProcAddr gipa = (PFN_vkGetInstanceProcAddr)rl_hostlib_vulkan_gipa();
+    rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_hostlib_vulkan_gipa();
     PFN_vkGetPhysicalDeviceProperties props =
-        (PFN_vkGetPhysicalDeviceProperties)gipa(T.inst, "vkGetPhysicalDeviceProperties");
+        (PFN_vkGetPhysicalDeviceProperties)gipa((uintptr_t)T.inst, "vkGetPhysicalDeviceProperties");
     VkPhysicalDeviceProperties p;
     props(T.phys, &p);
     rl_post_device d = device();
@@ -3387,7 +3389,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL fg_allocate(VkDevice dev, const VkMemoryAl
     return result;
 }
 
-static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fg_proc(VkDevice dev, const char *name)
+static rlvk_proc RLVK_CALL fg_proc(rlvk_handle dev, const char *name)
 {
     if (!strcmp(name, "vkAllocateMemory"))
         return (PFN_vkVoidFunction)fg_allocate;
@@ -3410,7 +3412,7 @@ static void check_fg_memory(uint32_t w, uint32_t h)
     rl_fg_frame prev = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h, 0 };
     rl_fg_frame cur = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h, 0 };
     rl_post_device dev = device();
-    PFN_vkGetDeviceProcAddr proc = fg_proc;
+    rlvk_gipa_fn proc = fg_proc;
     memcpy(&dev.get_device_proc_addr, &proc, sizeof proc);
     uint64_t out[RL_FG_MADE_MAX] = { 0 };
     fg_bytes = fg_allocations = 0;
@@ -3608,7 +3610,7 @@ static struct {
 
 static VkResult VKAPI_PTR watch_allocate(VkDevice dev, const VkDescriptorSetAllocateInfo *ai, VkDescriptorSet *sets)
 {
-    PFN_vkAllocateDescriptorSets real = (PFN_vkAllocateDescriptorSets)T.gdpa(dev, "vkAllocateDescriptorSets");
+    PFN_vkAllocateDescriptorSets real = (PFN_vkAllocateDescriptorSets)T.gdpa((uintptr_t)dev, "vkAllocateDescriptorSets");
     if (seen.nallocated < 64)
         seen.allocated[seen.nallocated++] = ai->descriptorPool;
     VkResult result = real(dev, ai, sets);
@@ -3617,13 +3619,13 @@ static VkResult VKAPI_PTR watch_allocate(VkDevice dev, const VkDescriptorSetAllo
 
 static VkResult VKAPI_PTR watch_reset(VkDevice dev, VkDescriptorPool pool, VkDescriptorPoolResetFlags flags)
 {
-    PFN_vkResetDescriptorPool real = (PFN_vkResetDescriptorPool)T.gdpa(dev, "vkResetDescriptorPool");
+    PFN_vkResetDescriptorPool real = (PFN_vkResetDescriptorPool)T.gdpa((uintptr_t)dev, "vkResetDescriptorPool");
     if (seen.nreset < 64)
         seen.reset[seen.nreset++] = pool;
     return real(dev, pool, flags);
 }
 
-static PFN_vkVoidFunction VKAPI_PTR watch_gdpa(VkDevice dev, const char *name)
+static rlvk_proc RLVK_CALL watch_gdpa(rlvk_handle dev, const char *name)
 {
     if (!strcmp(name, "vkAllocateDescriptorSets"))
         return (PFN_vkVoidFunction)watch_allocate;
@@ -3635,7 +3637,7 @@ static PFN_vkVoidFunction VKAPI_PTR watch_gdpa(VkDevice dev, const char *name)
 static rl_post_device watched_device(void)
 {
     rl_post_device d = device();
-    PFN_vkGetDeviceProcAddr f = watch_gdpa;
+    rlvk_gipa_fn f = watch_gdpa;
     memcpy(&d.get_device_proc_addr, &f, sizeof f);
     return d;
 }

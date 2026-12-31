@@ -537,30 +537,59 @@ uint64_t vkf_no_fn(vkf_call *k, int cmd)
 
 typedef void (*vkf_void_fn)(void);
 
-static vkf_void_fn load_one(void *(*get)(void *, const char *), void *h, int i)
+typedef struct {
+    rlvk_gipa_fn core;
+    void *(*external)(void *, const char *);
+} vkf_lookup;
+
+static vkf_lookup instance_lookup(void)
 {
-    void *p = get(h, vkg_cmds[i].name);
-    for (const char *const *a = vkg_cmds[i].aliases; !p && a && *a; a++)
-        p = get(h, *a);
+    void *raw;
+    memcpy(&raw, &vkf.gipa, sizeof raw);
+    vkf_lookup lookup = { 0 };
+    if (rl_vkdev_same_loader(raw))
+        memcpy(&lookup.core, &raw, sizeof lookup.core);
+    else
+        lookup.external = vkf.gipa;
+    return lookup;
+}
+
+static vkf_void_fn resolve_proc(vkf_lookup get, void *h, const char *name)
+{
+    if (get.core)
+        return get.core((rlvk_handle)(uintptr_t)h, name);
+    void *p = get.external(h, name);
     vkf_void_fn f;
     memcpy(&f, &p, sizeof f);
     return f;
 }
 
+static vkf_void_fn load_one(vkf_lookup get, void *h, int i)
+{
+    vkf_void_fn f = resolve_proc(get, h, vkg_cmds[i].name);
+    for (const char *const *a = vkg_cmds[i].aliases; !f && a && *a; a++)
+        f = resolve_proc(get, h, *a);
+    return f;
+}
+
 void vkf_load_instance(vkf_fns *fns, void *host_instance)
 {
+    vkf_lookup get = instance_lookup();
     for (int i = 0; i < VKG_COUNT; i++)
-        fns->f[i] = vkg_cmds[i].level == 0 ? vkf.global.f[i] : load_one(vkf.gipa, host_instance, i);
+        fns->f[i] = vkg_cmds[i].level == 0 ? vkf.global.f[i] : load_one(get, host_instance, i);
 }
 
 void vkf_load_device(vkf_fns *fns, const vkf_fns *inst, void *host_device)
 {
-    void *(*gdpa)(void *, const char *);
-    void (*raw)(void) = inst->f[VKG_vkGetDeviceProcAddr];
-    memcpy(&gdpa, &raw, sizeof gdpa);
+    vkf_lookup gdpa = { 0 };
+    vkf_void_fn raw = inst->f[VKG_vkGetDeviceProcAddr];
+    if (instance_lookup().core)
+        gdpa.core = (rlvk_gipa_fn)raw;
+    else
+        memcpy(&gdpa.external, &raw, sizeof gdpa.external);
     for (int i = 0; i < VKG_COUNT; i++) {
         fns->f[i] = inst->f[i];
-        if (vkg_cmds[i].level == 2 && gdpa) {
+        if (vkg_cmds[i].level == 2 && raw) {
             vkf_void_fn f = load_one(gdpa, host_device, i);
             if (f)
                 fns->f[i] = f;
@@ -593,9 +622,10 @@ int rl_vk_init(const rl_vk_config *cfg)
     if (!gipa)
         return -1;
     memcpy(&vkf.gipa, &gipa, sizeof gipa);
+    vkf_lookup get = instance_lookup();
     vkf.forced_mode = map_mode_from_env(cfg->map_mode);
     for (int i = 0; i < VKG_COUNT; i++)
-        vkf.global.f[i] = vkg_cmds[i].level == 0 ? load_one(vkf.gipa, NULL, i) : NULL;
+        vkf.global.f[i] = vkg_cmds[i].level == 0 ? load_one(get, NULL, i) : NULL;
     if (!vkf.global.f[VKG_vkCreateInstance]) {
         rl_log(RL_LOG_ERROR, "vk", "the host Vulkan loader has no vkCreateInstance");
         return -1;
@@ -1017,8 +1047,7 @@ uint64_t vkh_vkCreateInstance(rl_ctx *restrict c, uint8_t *mem)
     st->nn_layer = nn;
     if (shared) {
         const rlvk_dev *core = rl_vkdev();
-        void *(*get)(void *, const char *);
-        memcpy(&get, &core->gipa, sizeof get);
+        vkf_lookup get = { .core = core->gipa };
         for (int i = 0; i < VKG_COUNT; i++)
             st->fns.f[i] = load_one(get, inst, i);
     } else {

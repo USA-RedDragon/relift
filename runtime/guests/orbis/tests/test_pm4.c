@@ -816,10 +816,10 @@ static VkResult RLVK_CALL aniso_sampler(VkDevice device, const VkSamplerCreateIn
     return aniso_create_result == VK_SUCCESS ? VK_ERROR_INITIALIZATION_FAILED : aniso_create_result;
 }
 
-static void *RLVK_CALL aniso_sampler_proc(rlvk_handle device, const char *name)
+static rlvk_proc RLVK_CALL aniso_sampler_proc(rlvk_handle device, const char *name)
 {
     if (!strcmp(name, "vkCreateSampler"))
-        return (void *)(uintptr_t)aniso_sampler;
+        return (rlvk_proc)aniso_sampler;
     return aniso_device->vkGetDeviceProcAddr(device, name);
 }
 
@@ -831,10 +831,10 @@ static void RLVK_CALL aniso_limit(VkPhysicalDevice device, VkPhysicalDevicePrope
     properties->limits.maxSamplerAnisotropy = 2;
 }
 
-static void *RLVK_CALL aniso_instance_proc(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL aniso_instance_proc(rlvk_handle instance, const char *name)
 {
     if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
-        return (void *)(uintptr_t)aniso_limit;
+        return (rlvk_proc)aniso_limit;
     return aniso_device->gipa(instance, name);
 }
 
@@ -1266,10 +1266,10 @@ static void RLVK_CALL ngg_limit(VkPhysicalDevice device, VkPhysicalDevicePropert
     properties->limits.maxComputeSharedMemorySize = 511;
 }
 
-static void *RLVK_CALL ngg_instance_proc(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL ngg_instance_proc(rlvk_handle instance, const char *name)
 {
     if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
-        return (void *)(uintptr_t)ngg_limit;
+        return (rlvk_proc)ngg_limit;
     return rl_vkdev()->gipa(instance, name);
 }
 
@@ -1695,14 +1695,14 @@ static VkResult RLVK_CALL count_draw_module(VkDevice device, const VkShaderModul
     return create(device, info, alloc, out);
 }
 
-static void *RLVK_CALL pipeline_proc(rlvk_handle device, const char *name)
+static rlvk_proc RLVK_CALL pipeline_proc(rlvk_handle device, const char *name)
 {
     if (!strcmp(name, "vkCreateComputePipelines"))
-        return (void *)(uintptr_t)count_prepass;
+        return (rlvk_proc)count_prepass;
     if (!strcmp(name, "vkCreateShaderModule"))
-        return (void *)(uintptr_t)count_draw_module;
+        return (rlvk_proc)count_draw_module;
     if (!strcmp(name, "vkCreateGraphicsPipelines"))
-        return (void *)(uintptr_t)count_pipeline;
+        return (rlvk_proc)count_pipeline;
     return pipeline_device->vkGetDeviceProcAddr(device, name);
 }
 
@@ -1931,10 +1931,10 @@ static void RLVK_CALL count_target_upload(VkCommandBuffer cmd, VkBuffer buffer, 
     copy(cmd, buffer, image, layout, count, regions);
 }
 
-static void *RLVK_CALL target_proc(rlvk_handle device, const char *name)
+static rlvk_proc RLVK_CALL target_proc(rlvk_handle device, const char *name)
 {
     if (!strcmp(name, "vkCmdCopyBufferToImage"))
-        return (void *)(uintptr_t)count_target_upload;
+        return (rlvk_proc)count_target_upload;
     return pipeline_device->vkGetDeviceProcAddr(device, name);
 }
 

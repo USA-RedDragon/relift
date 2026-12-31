@@ -224,10 +224,10 @@ static void RLVK_CALL snapshot_properties(VkPhysicalDevice device, VkPhysicalDev
     }
 }
 
-static void *RLVK_CALL snapshot_proc(rlvk_handle instance, const char *name)
+static rlvk_proc RLVK_CALL snapshot_proc(rlvk_handle instance, const char *name)
 {
     if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
-        return (void *)(uintptr_t)snapshot_properties;
+        return (rlvk_proc)snapshot_properties;
     return rl_vkdev()->gipa(instance, name);
 }
 

@@ -1516,13 +1516,13 @@ static bool gpu_timed(const rlvk_dev *d)
         if (!rl_setting_bool("gpu.profile"))
             return false;
         int32_t(RLVK_CALL * create)(rlvk_handle, const void *, const void *, rlvk_handle *);
-        void *f = (void *)d->vkGetDeviceProcAddr(d->device, "vkCreateQueryPool");
+        rlvk_proc f = d->vkGetDeviceProcAddr(d->device, "vkCreateQueryPool");
         memcpy(&create, &f, sizeof f);
-        f = (void *)d->vkGetDeviceProcAddr(d->device, "vkCmdWriteTimestamp");
+        f = d->vkGetDeviceProcAddr(d->device, "vkCmdWriteTimestamp");
         memcpy(&g_pt.write, &f, sizeof f);
-        f = (void *)d->vkGetDeviceProcAddr(d->device, "vkCmdResetQueryPool");
+        f = d->vkGetDeviceProcAddr(d->device, "vkCmdResetQueryPool");
         memcpy(&g_pt.reset, &f, sizeof f);
-        f = (void *)d->vkGetDeviceProcAddr(d->device, "vkGetQueryPoolResults");
+        f = d->vkGetDeviceProcAddr(d->device, "vkGetQueryPoolResults");
         memcpy(&g_pt.get, &f, sizeof f);
         /* VkQueryPoolCreateInfo: sType 11, query type 2 (timestamp), 2 queries. */
         struct {
@@ -1597,7 +1597,7 @@ static void made_source(rl_present *p, rlvk_handle *img)
                                .device = (uint64_t)d->device,
                                .queue = (uint64_t)d->queue,
                                .queue_family = d->family };
-        void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
+        rlvk_gipa_fn gdpa = (rlvk_gipa_fn)d->gipa(d->instance, "vkGetDeviceProcAddr");
         memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
         bool timed = g_pt.pool && g_pt.timing;
         if (timed)
@@ -3619,7 +3619,7 @@ rl_present *rl_present_open(rl_window *w)
                                .device = (uint64_t)d->device,
                                .queue = (uint64_t)d->queue,
                                .queue_family = d->family };
-        void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
+        rlvk_gipa_fn gdpa = (rlvk_gipa_fn)d->gipa(d->instance, "vkGetDeviceProcAddr");
         memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
         if (rl_fg_wanted())
             rl_fg_prepare(&dev);

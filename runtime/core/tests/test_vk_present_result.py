@@ -22,19 +22,20 @@ run(preamble + '''
 typedef int rlvk_result;
 typedef uint64_t rlvk_handle;
 typedef void rlvk_submit_info;
-typedef void *(*rlvk_gipa_fn)(rlvk_handle, const char *);
+typedef void (*rlvk_proc)(void);
+typedef rlvk_proc (*rlvk_gipa_fn)(rlvk_handle, const char *);
 static struct { rlvk_handle device, queue, guest_queue; } g_dev = { 1, 11, 12 };
 static int rl_vkdev_result(int r) { if (r == -4) lost=1; return r; }
 static int wait_present(uint64_t d,uint64_t s,uint64_t id,uint64_t t) { return -4; }
 static int other_present(uint64_t d,uint64_t s,uint64_t id,uint64_t t) { return d==2 ? -4 : -1; }
 static int queue_idle(uint64_t q) { return q==11 || q==12 ? 0 : -1; }
 static int other_idle(uint64_t q) { return q==22 ? -4 : -1; }
-static void *resolve(uint64_t d,const char *name) {
-    if (!strcmp(name,"vkQueueWaitIdle")) return d==1 ? queue_idle : other_idle;
-    return d==1 ? wait_present : other_present;
+static rlvk_proc resolve(uint64_t d,const char *name) {
+    if (!strcmp(name,"vkQueueWaitIdle")) return (rlvk_proc)(d==1 ? queue_idle : other_idle);
+    return (rlvk_proc)(d==1 ? wait_present : other_present);
 }
 /* Like a loader trampoline, route the instance entry by its first argument. */
-static void *instance_proc(uint64_t instance,const char *name) {
+static rlvk_proc instance_proc(uint64_t instance,const char *name) {
     return resolve(2,name);
 }
 ''' + wrappers + '''
@@ -54,23 +55,23 @@ int main(void) {
     shared_instance=1;
     driver_instance=instance_proc;
     driver_device=resolve;
-    __typeof__(&wait_present) present=checked_gipa(1,"vkWaitForPresentKHR");
-    __typeof__(&queue_idle) idle=checked_gipa(1,"vkQueueWaitIdle");
+    __typeof__(&wait_present) present=(__typeof__(present))checked_gipa(1,"vkWaitForPresentKHR");
+    __typeof__(&queue_idle) idle=(__typeof__(idle))checked_gipa(1,"vkQueueWaitIdle");
     load_checked(1);
     queues_ready=true;
     const char *names[]={"vkQueueSubmit","vkQueueSubmit2","vkQueueSubmit2KHR","vkWaitForFences",
                          "vkQueueWaitIdle","vkDeviceWaitIdle","vkGetFenceStatus","vkWaitSemaphores",
                          "vkWaitSemaphoresKHR","vkWaitForPresentKHR"};
-    rlvk_gipa_fn get=checked_gipa(1,"vkGetDeviceProcAddr");
-    check("recursive device resolver", get(2,"vkGetDeviceProcAddr")== (void *)get,1);
-    check("recursive instance resolver", get(2,"vkGetInstanceProcAddr")== (void *)checked_gipa,1);
+    rlvk_gipa_fn get=(__typeof__(get))checked_gipa(1,"vkGetDeviceProcAddr");
+    check("recursive device resolver", get(2,"vkGetDeviceProcAddr")== (rlvk_proc)get,1);
+    check("recursive instance resolver", get(2,"vkGetInstanceProcAddr")== (rlvk_proc)checked_gipa,1);
     for (unsigned i=0;i<sizeof names/sizeof *names;i++) {
-        void *checked=get(1,names[i]);
+        rlvk_proc checked=get(1,names[i]);
         check(names[i],checked!=NULL && checked!=resolve(1,names[i]),1);
         check("instance alias",checked_gipa(1,names[i])==checked,1);
         check("separate device",get(2,names[i])==resolve(2,names[i]),1);
     }
-    __typeof__(&wait_present) other=get(2,"vkWaitForPresentKHR");
+    __typeof__(&wait_present) other=(__typeof__(other))get(2,"vkWaitForPresentKHR");
     check("second device via GDPA",other(2,1,0,0),-4);
     check("second device via cached GIPA",present(2,1,0,0),-4);
     check("foreign device loss isolated",lost,0);
@@ -79,7 +80,7 @@ int main(void) {
     check("shared queue",idle(11),0);
     check("shared guest queue",idle(12),0);
     lost=0;
-    singleton.checked_WaitForPresentKHR=get(1,"vkWaitForPresentKHR");
+    singleton.checked_WaitForPresentKHR=(__typeof__(singleton.checked_WaitForPresentKHR))get(1,"vkWaitForPresentKHR");
     vkf_dev shared={.shared=true};
     vkf_flip_device_ready(&shared,1,true);
     struct { __typeof__(&wait_present) wait; int dev,sw,id; } j={(__typeof__(&wait_present))shared.wait_present,1,2,3};
