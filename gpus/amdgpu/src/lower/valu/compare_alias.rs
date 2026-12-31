@@ -1,0 +1,168 @@
+//! FAST Wave64 scalar mask overlap. RDNA 2 §6.2.4 gives no guarantee.
+//! On a PC gfx1036 these classes matched disjoint sources with full and
+//! split EXEC (capture 6e2d6185133065f4). PS5 behavior is inferred. Never
+//! combine independently measured predicates, selectors and register roles.
+
+use super::{Inst, Tx, VCC_LO};
+use Encoding::{Compact, Explicit, Implicit, Wide};
+use Source::{Abs, Both, Byte, Float, High, Low, Neg, Scalar, Vcc, Vector, Zero};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Encoding {
+    Compact,
+    Implicit,
+    Explicit,
+    Wide,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Low,
+    High,
+    Both,
+    Scalar,
+    Vcc,
+    Vector,
+    Abs,
+    Neg,
+    Byte,
+    Zero,
+    Float,
+}
+
+/// Encoding, ordered source roles and exact V_CMP predicates. Low and
+/// High are relative to the output; Scalar and Vcc are disjoint from it.
+const FORMS: &[(Encoding, Source, Source, &[&str])] = &[
+    (Implicit, Abs, High, &["LT_F32"]),
+    (
+        Implicit,
+        Abs,
+        Low,
+        &["GT_F32", "LE_F32", "LT_F32", "NLT_F32"],
+    ),
+    (Implicit, Float, High, &["EQ_F32", "NEQ_F32"]),
+    (Implicit, Float, Low, &["EQ_F32", "LT_F32"]),
+    (Implicit, High, Float, &["GT_F32", "LT_F32"]),
+    (Implicit, High, Low, &["EQ_F32", "GE_F32"]),
+    (Implicit, High, Scalar, &["EQ_F32"]),
+    (
+        Implicit,
+        High,
+        Zero,
+        &["GE_F16", "GE_F32", "GT_F32", "NGT_F32"],
+    ),
+    (Implicit, Low, Byte, &["EQ_U32"]),
+    (Implicit, Low, Float, &["GT_F32", "LT_F32"]),
+    (Implicit, Low, High, &["GE_F32", "LT_F32", "NEQ_F32"]),
+    (Implicit, Low, Scalar, &["EQ_F32", "LT_F32", "NEQ_F32"]),
+    (
+        Implicit,
+        Low,
+        Zero,
+        &["GE_F16", "GE_F32", "GT_F32", "LE_F32", "LT_F32", "NGT_F32"],
+    ),
+    (Implicit, Neg, Low, &["LE_F32"]),
+    (Implicit, Scalar, High, &["GT_U32"]),
+    (Implicit, Scalar, Low, &["GE_F32", "GT_F32", "LE_F32"]),
+    (Implicit, Vector, High, &["NGT_F32"]),
+    (Implicit, Vector, Low, &["NGE_F32", "NGT_F32", "NLT_F32"]),
+    (Implicit, Zero, High, &["EQ_F32", "NEQ_F32", "NE_U32"]),
+    (Implicit, Zero, Low, &["EQ_F32", "NE_U32"]),
+    (Explicit, Abs, Low, &["GE_F32", "GT_F32", "LE_F32"]),
+    (Explicit, Float, High, &["EQ_F32", "EQ_U32", "NEQ_F32"]),
+    (Explicit, Float, Low, &["EQ_F32", "NEQ_F32"]),
+    (Explicit, High, Float, &["GT_F32"]),
+    (Explicit, High, Low, &["EQ_F32"]),
+    (Explicit, High, Vector, &["GT_F32", "LT_F32"]),
+    (Explicit, High, Zero, &["GT_F32"]),
+    (Explicit, Low, Float, &["GT_F32"]),
+    (Explicit, Low, Scalar, &["EQ_F32"]),
+    (
+        Explicit,
+        Low,
+        Vector,
+        &["EQ_F32", "GE_F16", "GE_F32", "GT_F32", "LT_F32"],
+    ),
+    (
+        Explicit,
+        Low,
+        Zero,
+        &["GE_F32", "GT_F32", "LE_F32", "LT_F32", "NGT_F32"],
+    ),
+    (Explicit, Scalar, High, &["GT_F32"]),
+    (Explicit, Scalar, Low, &["GE_F32", "GT_F32"]),
+    (Explicit, Vcc, Low, &["GE_F32", "NEQ_F32"]),
+    (Explicit, Vector, Low, &["NGT_F32", "NLT_F32"]),
+    (Explicit, Zero, High, &["EQ_F32", "NEQ_F32"]),
+    (Explicit, Zero, Low, &["EQ_F32", "EQ_U32", "NEQ_F32"]),
+    (Wide, Both, Scalar, &["NE_U64"]),
+    (Compact, High, Vector, &["GE_F32", "GT_F32", "LT_F32"]),
+    (
+        Compact,
+        Low,
+        Vector,
+        &["EQ_F32", "GE_F32", "GT_F32", "LT_F32"],
+    ),
+];
+
+fn sdwa(d: u32, code: u32, controls: u32) -> Option<Source> {
+    Some(match (controls, code) {
+        (6, _) => Vector,
+        (38, _) => Abs,
+        (22, _) => Neg,
+        (2, _) => Byte,
+        (0x86, r) if r == d => Low,
+        (0x86, r) if r == d + 1 => High,
+        (0x86, 0..=105) => Scalar,
+        (0x86, 106 | 107) => Vcc,
+        (0x86, 128) => Zero,
+        (0x86, 240..=248) => Float,
+        _ => return None,
+    })
+}
+
+fn roles(i: &Inst, d: u32) -> Option<(Encoding, Source, Source)> {
+    let [w, z, ..] = i.raw;
+    match i.encoding().name {
+        "ENC_VOPC" if d == VCC_LO => match w & 511 {
+            106 => Some((Compact, Low, Vector)),
+            107 => Some((Compact, High, Vector)),
+            _ => None,
+        },
+        "VOPC_VOP_SDWA_SDST_ENC" => {
+            let form = match z >> 8 & 255 {
+                0 if d == VCC_LO => Implicit,
+                field if d < VCC_LO && field == 128 + d => Explicit,
+                _ => return None,
+            };
+            let a = sdwa(d, z & 255, z >> 16 & 255)?;
+            let b = sdwa(d, w >> 9 & 255, z >> 24)?;
+            Some((form, a, b))
+        }
+        "ENC_VOP3" if d == VCC_LO && w & 0xff00 == 0 && z & 511 == d && z >> 18 == 0 => {
+            let rhs = z >> 9 & 511;
+            (rhs < VCC_LO && rhs.is_multiple_of(2)).then_some((Wide, Both, Scalar))
+        }
+        _ => None,
+    }
+}
+
+/// Called only after the existing Wave64 destination and overlap checks.
+/// Uniform sources are captured before the lane loop publishes either word.
+pub(super) fn accepts(t: &Tx, i: &Inst, d: u32) -> bool {
+    if !t.fast_compare_alias
+        || !t.flush
+        || t.ieee
+        || t.half_mode != 0xc0
+        || t.compute_sdwa_dx10_clamp != Some(true)
+        || i.isa != crate::Isa::Ps5
+    {
+        return false;
+    }
+    let (Some(predicate), Some(shape)) = (i.name().strip_prefix("V_CMP_"), roles(i, d)) else {
+        return false;
+    };
+    FORMS
+        .iter()
+        .any(|&(enc, a, b, ops)| (enc, a, b) == shape && ops.contains(&predicate))
+}

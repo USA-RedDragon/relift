@@ -3,6 +3,7 @@
 //! under EXEC.
 
 pub(super) mod compare;
+mod compare_alias;
 mod cos;
 mod cube;
 pub(super) use cube::Cube;
@@ -2216,6 +2217,7 @@ impl Tx {
                 && !pixel_eq
                 && !wave_neq
                 && !measured_alias(i, d, &scalar_inputs, &args)
+                && !compare_alias::accepts(self, i, d)
             {
                 return unsupported(i, "wave64 overlap between scalar source and mask output");
             }

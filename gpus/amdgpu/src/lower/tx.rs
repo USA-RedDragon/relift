@@ -169,6 +169,7 @@ pub(super) struct Tx {
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
     pub(super) wave_forms: bool,
+    pub(super) fast_compare_alias: bool,
     pub(super) ngg_arithmetic: bool,
     pub(super) wide_snapshot: Option<u32>,
     pub(super) depth_center: bool,
@@ -331,6 +332,7 @@ impl Tx {
             distance: None,
             sample_rate: false,
             wave_forms: false,
+            fast_compare_alias: false,
             ngg_arithmetic: false,
             wide_snapshot: None,
             depth_center: false,
@@ -3225,6 +3227,8 @@ fn translate_observed(
     t.position_discard = position_discard;
     t.wave_forms = matches!(variant, Variant::WaveForms)
         || rows.is_some() && matches!(variant, Variant::WaveMath(_));
+    t.fast_compare_alias =
+        fast.is_some() || rows.is_some() && matches!(variant, Variant::WaveMath(_));
     t.distance = distance;
     t.param1_xy = matches!(
         variant,

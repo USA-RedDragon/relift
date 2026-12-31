@@ -2,6 +2,9 @@ use relift_gpu_amdgpu::lower::Options;
 use relift_gpu_spvi::{Denorm, Env, Memory, group::run_workgroup};
 use std::{collections::HashMap, path::PathBuf};
 
+#[path = "fast_aot_alu/compare_alias.rs"]
+mod compare_alias;
+
 const INT: &[u32] = &[
     0x80000100, 0xbfa00000, 0xbf800000, 0x4a0804f9, 0x05040602, 0x50000280, 0xbe88046a, 0x7e0c026b,
     0x020e0480, 0x7d8804f9, 0x06068a01, 0x7d840080, 0x7e180502, 0xbefe0380, 0x7e1a0502, 0xbeff0380,

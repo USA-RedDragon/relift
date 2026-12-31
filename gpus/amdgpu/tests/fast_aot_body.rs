@@ -917,6 +917,23 @@ fn joined_overlapping_mask() {
 }
 
 #[test]
+fn joined_measured_ge_alias() {
+    let mut words = extended(false, Extra::Compare);
+    let k = words.iter().position(|&w| w == 0x8686_eaf2).unwrap();
+    words[k - 1] = 0x7c00_0000 | 6 << 17 | 128 << 9 | 249;
+    words[k] = 0x8686_006a;
+    let c = contract(&words);
+    for waves in [1, 2] {
+        let module = emit(&c, waves, &USERS, false).unwrap();
+        Case {
+            extra: Extra::Compare,
+            ..Case::default()
+        }
+        .check(&format!("cmpalias{waves}"), &module);
+    }
+}
+
+#[test]
 fn joined_image_and_rejection() {
     joined(Extra::Image, "resinfo");
     joined(Extra::Invalid, "image_fault");
