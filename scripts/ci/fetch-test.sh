@@ -8,7 +8,7 @@ trap 'rm -rf "$CI_WORK"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 w=$CI_WORK/src; mkdir -p "$w"
 printf good > "$w/good"; printf evil > "$w/evil"
-sum=$(sha256sum "$w/good" | cut -d' ' -f1)
+sum=$(ci_sha256 "$w/good" | cut -d' ' -f1)
 f=file://$w
 
 fetch_any "$sum" "$CI_WORK/o1" "$f/missing" "$f/evil" "$f/good" 2>/dev/null || fail "third source should serve"

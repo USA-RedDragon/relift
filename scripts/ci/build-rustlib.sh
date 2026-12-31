@@ -9,6 +9,7 @@ fi
 component=$1
 out=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$2")
 root=$(realpath -- "$(dirname -- "$0")/../..")
+source "$root/scripts/ci/sha256.sh"
 target=x86_64-unknown-linux-gnu
 features=()
 case "$component" in
@@ -74,5 +75,5 @@ if [[ $component == screenfx ]]; then
     install -m 644 "$root/gpus/screenfx/NOTICE" screenfx-NOTICES.txt
     members+=(screenfx-NOTICES.txt)
 fi
-shasum -a 256 "${members[@]}" > SHA256SUMS
-shasum -a 256 --check --strict SHA256SUMS
+ci_sha256 "${members[@]}" > SHA256SUMS
+ci_sha256 --check --strict SHA256SUMS

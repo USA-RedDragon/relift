@@ -597,7 +597,7 @@ EOF
       else
         mac_cleanup_seconds=${CI_MAC_CLEANUP_TIMEOUT:-30}
         [[ $mac_cleanup_seconds =~ ^[1-9][0-9]?$ ]] || mac_cleanup_seconds=30
-        mac_host_key=$(printf '%s' "$CI_MAC" | sha256sum)
+        mac_host_key=$(printf '%s' "$CI_MAC" | ci_sha256)
         mac_stale="$mac_lock.stale.${mac_host_key%% *}"
         trap mac_cleanup EXIT
         trap mac_abort_cleanup USR2

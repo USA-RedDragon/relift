@@ -7,7 +7,7 @@ work=$(mktemp -d "$CI_WORK/lavapipe-test.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 export CI_WORK=$work
 payload='stand-in archive'
-sum=$(printf '%s' "$payload" | sha256sum | cut -d' ' -f1)
+sum=$(printf '%s' "$payload" | ci_sha256 | cut -d' ' -f1)
 MESA_SHA256=$sum
 MESA_MIRROR_SHA256=$sum
 MESON_SHA256=$sum

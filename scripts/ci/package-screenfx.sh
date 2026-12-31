@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(realpath -- "$(dirname -- "$0")/../..")
+source "$root/scripts/ci/sha256.sh"
 tag=${1:?release tag required}
 input=$(realpath -- "${2:?build output required}")
 dist=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${3:?distribution directory required}")
@@ -11,7 +12,7 @@ case "$host" in
 esac
 version=$(<"$root/gpus/screenfx/RELEASE")
 [[ $tag == "toolchain-rustlib-screenfx-v$version" ]]
-(cd "$input" && shasum -a 256 --check --strict SHA256SUMS)
+(cd "$input" && ci_sha256 --check --strict SHA256SUMS)
 cmp "$input/screenfx-NOTICES.txt" "$root/gpus/screenfx/NOTICE"
 mkdir -- "$dist"
 python3 -IB - "$input/librelift_screenfx.a" <<'PY' | zstd -q -o "$dist/toolchain-rustlib-screenfx-$host.tar.zst"

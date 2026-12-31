@@ -6,6 +6,7 @@
 scripts/ci/conflict-markers.sh
 scripts/ci/ignored-tracked.sh
 bash scripts/ci/install-zig-test.sh
+bash scripts/ci/sha256-test.sh
 bash scripts/ci/lavapipe-fetch-test.sh
 bash scripts/ci/apt-sources-test.sh
 bash scripts/ci/glx-check-test.sh

@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$ROOT"
+. "$ROOT/scripts/ci/sha256.sh"
 
 CI_WORK=${CI_WORK:-${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}/relift-ci}}
 mkdir -p "$CI_WORK"
@@ -89,11 +90,7 @@ ci_apt_sources() {
 ci_sha256_matches() {
   local sum=$1 file=$2 digest
   [ -f "$file" ] || return 1
-  if command -v sha256sum >/dev/null; then
-    digest=$(sha256sum <"$file") || return 1
-  else
-    digest=$(shasum -a 256 <"$file") || return 1
-  fi
+  digest=$(ci_sha256 <"$file") || return 1
   [ "${digest%% *}" = "$sum" ]
 }
 
@@ -206,7 +203,7 @@ MESON_URL=https://files.pythonhosted.org/packages/9c/07/b48592d325cb86682829f052
 
 # lavapipe_dir: the work dir folder of the pinned, patched lavapipe build.
 lavapipe_dir() {
-  echo "$CI_WORK/lavapipe-$MESA_SHA256-$(cat "$ROOT"/scripts/ci/patches/mesa-*.patch | sha256sum | cut -c1-16)"
+  echo "$CI_WORK/lavapipe-$MESA_SHA256-$(cat "$ROOT"/scripts/ci/patches/mesa-*.patch | ci_sha256 | cut -c1-16)"
 }
 
 # lavapipe_icd: build lavapipe once into the work dir and print its ICD

@@ -10,7 +10,7 @@ tree="$CI_WORK/all-stops"
 rm -rf "$tree"
 mkdir -p "$tree/scripts/ci" "$tree/work" "$tree/.github"
 cp -r .github/workflows "$tree/.github/"
-cp scripts/ci/all.sh scripts/ci/lib.sh scripts/ci/cross-image.sh "$tree/scripts/ci/"
+cp scripts/ci/all.sh scripts/ci/lib.sh scripts/ci/sha256.sh scripts/ci/cross-image.sh "$tree/scripts/ci/"
 # One admission slot must not force one corpus worker or merge the workflow's timeouts.
 cat >"$tree/scripts/ci/gb-corpus.sh" <<'EOF'
 #!/usr/bin/env bash

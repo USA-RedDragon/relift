@@ -25,7 +25,8 @@ class VideoSources(unittest.TestCase):
         scripts.mkdir(parents=True)
         self.script = scripts / 'video-sources.sh'
         self.script.symlink_to(HERE / self.script.name)
-        (scripts / 'lib.sh').symlink_to(HERE / 'lib.sh')
+        for name in ('lib.sh', 'sha256.sh'):
+            (scripts / name).symlink_to(HERE / name)
         pins = self.root / 'relift/src/video-pins'
         pins.mkdir(parents=True)
         self.archives = self.root / 'cache'

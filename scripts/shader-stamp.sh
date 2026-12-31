@@ -9,6 +9,7 @@
 # Usage: shader-stamp.sh [--header] [TREE]   (default: the tree this script is in)
 # For a Ninja-only runtime relink, stage --header as runtime/nvn_stamp.h.
 set -euo pipefail
+. "$(dirname "$0")/ci/sha256.sh"
 if [[ ${1:-} == --header ]]; then
   shift
   stamp=$(bash "$0" "$@")
@@ -22,4 +23,4 @@ find gpus -path gpus/xlate -prune -o -type f \( -path 'gpus/*/src/*' -o -path 'g
     printf '%s\n' "$f"
     cat "$f"
   done
-} | sha256sum | cut -c1-16
+} | ci_sha256 | cut -c1-16

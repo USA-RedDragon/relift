@@ -165,7 +165,7 @@ class ScriptPrerequisites(unittest.TestCase):
             root = Path(work)
             scripts = root / "scripts/ci"
             scripts.mkdir(parents=True)
-            for name in ("runtime-tests.sh", "lib.sh"):
+            for name in ("runtime-tests.sh", "lib.sh", "sha256.sh"):
                 shutil.copy(ROOT / "scripts/ci" / name, scripts / name)
             suite = root / "runtime/build/host/switch_tests"
             suite.parent.mkdir(parents=True)

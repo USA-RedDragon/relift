@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "$0")/sha256.sh"
 
 [[ $# -gt 0 ]]
 for dir in "$@"; do
@@ -12,8 +13,8 @@ for dir in "$@"; do
         cd "$dir"
         name=librelift_rtcode_ffi.a
         test -s "$name"
-        sha256sum --check --strict SHA256SUMS >&2
-        digest=$(sha256sum "$name")
+        ci_sha256 --check --strict SHA256SUMS >&2
+        digest=$(ci_sha256 "$name")
         [[ $(<SHA256SUMS) == "$digest" ]]
         component=$(jq -nc --arg archive "$PWD/$name" --arg sha256 "${digest%% *}" --arg cpu "$cpu" \
             '{relift_tag:"dev", target:"x86_64-unknown-linux-gnu", features:[$cpu], archive:$archive, sha256:$sha256}')

@@ -4,12 +4,13 @@ set -euo pipefail
 out=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${1:?private output directory required}")
 host=${2:-linux-x64}
 root=$(realpath -- "$(dirname -- "$0")/../..")
+source "$root/scripts/ci/sha256.sh"
 cd "$root"
 source scripts/ci/screenfx-target.sh "$host"
 bash scripts/ci/build-rustlib.sh screenfx "$out" "$host"
 test -s "$out/librelift_screenfx.a"
 cd "$out"
-shasum -a 256 --check --strict SHA256SUMS
+ci_sha256 --check --strict SHA256SUMS
 "$zig_bin" ar t librelift_screenfx.a >/dev/null
 cmp "$root/gpus/screenfx/NOTICE" screenfx-NOTICES.txt
 "$zig_bin" cc -target "$zig_target" ${cc_args[@]+"${cc_args[@]}"} -fPIC -g0 -fno-sanitize=all -I "$root/gpus/screenfx/include" \

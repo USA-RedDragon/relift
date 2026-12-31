@@ -144,7 +144,7 @@ class ReleaseNotices(unittest.TestCase):
             root = Path(scratch)
             ci = root / 'scripts/ci'
             ci.mkdir(parents=True)
-            for script in ('cross-image.sh', 'lib.sh'):
+            for script in ('cross-image.sh', 'lib.sh', 'sha256.sh'):
                 shutil.copy(ROOT / 'scripts/ci' / script, ci)
             notice = root / 'target/cli-notices/relift-cli-LICENSE.txt'
             notice.parent.mkdir(parents=True)

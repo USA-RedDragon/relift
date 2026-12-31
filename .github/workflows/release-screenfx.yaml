@@ -10,6 +10,7 @@ on:
       - gpus/screenfx/**
       - scripts/ci/*screenfx*
       - scripts/ci/build-rustlib.sh
+      - scripts/ci/sha256.sh
       - scripts/ci/release-extras.sh
       - scripts/ci/release_manifest.py
   workflow_dispatch:
