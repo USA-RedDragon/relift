@@ -159,7 +159,7 @@ fn preserve_does_not_define_the_sibling() {
     code[2] = 0x00060401;
     assert_eq!(at(&code, 3, Vector(10)), Proven);
     code[2] = 0x00061c01;
-    assert_eq!(inspect(&code), Err("subword"));
+    assert_eq!(inspect(&code), Err("sdwaUnused"));
 }
 
 #[test]
@@ -198,5 +198,71 @@ fn fail_closed() {
                 .iter()
                 .all(|a| !matches!(a.verdict, Unknown(_)))
         );
+    }
+}
+
+const CARRY: u32 = 0x50040ef9;
+const LOW: u32 = 0x06061401;
+const HIGH: u32 = 0x06061501;
+
+#[test]
+fn carry_preserves_only_the_unselected_bytes() {
+    let code = [ONE, CARRY, LOW, READ, CARRY, HIGH, READ, END];
+    assert_eq!(at(&code, 1, Vector(2)), Entry(1));
+    assert_eq!(at(&code, 3, Vector(2)), Entry(1), "high half still missing");
+    assert_eq!(at(&code, 6, Vector(2)), Proven);
+    for n in [106, 107] {
+        assert_eq!(at(&code, 1, Scalar(n)), Entry(1));
+        assert_eq!(at(&code, 4, Scalar(n)), Proven);
+    }
+    let mut bytes = vec![ONE];
+    for index in [2, 0, 3, 1] {
+        bytes.extend([CARRY, 0x06061001 | index << 8, READ]);
+    }
+    bytes.push(END);
+    for word in [3, 6, 9] {
+        assert_eq!(at(&bytes, word, Vector(2)), Entry(1));
+    }
+    assert_eq!(at(&bytes, 12, Vector(2)), Proven);
+}
+
+#[test]
+fn carry_requires_each_lane_on_both_paths() {
+    let code = [ONE, CARRY, HIGH, CARRY, LOW, FULL, READ, END];
+    assert_eq!(at(&code, 6, Vector(2)), Entry(!1));
+    let split = [
+        FULL, 0xbf840003, CARRY, LOW, 0xbf820002, CARRY, HIGH, READ, END,
+    ];
+    assert_eq!(at(&split, 7, Vector(2)), Entry(ALL));
+}
+
+#[test]
+fn carry_padding_and_legacy_dwords_define_all_bytes() {
+    let legacy = report(&[FULL, CARRY, 0x06060601, READ, END]);
+    assert_eq!(
+        at(&[FULL, CARRY, 0x06060601, READ, END], 3, Vector(2)),
+        Proven
+    );
+    assert!(
+        !legacy
+            .iter()
+            .any(|a| a.word == 1 && a.register == Vector(2))
+    );
+    for control in [0, 3, 4, 5, 8, 11, 12, 13, 14, 22] {
+        let code = [FULL, CARRY, 0x06060001 | control << 8, READ, END];
+        assert_eq!(report(&code), legacy);
+    }
+}
+
+#[test]
+fn carry_rejects_reserved_and_unproved_controls() {
+    for (control, why) in [
+        (7, "sdwaSelector"),
+        (28, "sdwaUnused"),
+        (38, "sdwaCarryModifier"),
+        (70, "sdwaCarryModifier"),
+        (134, "sdwaCarryModifier"),
+    ] {
+        assert_eq!(inspect(&[CARRY, 0x06060001 | control << 8, END]), Err(why));
     }
 }

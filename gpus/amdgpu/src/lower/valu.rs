@@ -56,6 +56,40 @@ pub(super) struct Subword {
 }
 
 impl Subword {
+    /// RDNA 2 §§6.8, 12.7, 13.3.7–8: even VOP2 carry uses Table 88
+    /// for VDST, not the decoder's overlapping SDST and SD labels.
+    /// Table 89 applies only to VOPC. Carry-out goes to VCC.
+    pub(super) fn sdwa_destination(i: &Inst, checked: bool) -> Result<(Self, u32), &'static str> {
+        let bits = i.raw[1];
+        let dst = Self::new(i, bits >> 8 & 7).map_err(|_| {
+            if checked {
+                "sdwaSelector"
+            } else {
+                "reserved SDWA selector"
+            }
+        })?;
+        let unused = bits >> 11 & 3;
+        if unused == 3 {
+            return Err(if checked {
+                "sdwaUnused"
+            } else {
+                "reserved SDWA destination or CLAMP/OMOD"
+            });
+        }
+        if checked && i.encoding().name == "VOP2_VOP_SDWA_SDST_ENC" && bits & 0xe000 != 0 {
+            return Err("sdwaCarryModifier");
+        }
+        Ok((dst, unused))
+    }
+
+    pub(super) fn written_bytes(self, unused: u32) -> u8 {
+        if unused == 2 {
+            ((1 << (self.width / 8)) - 1) << (self.shift / 8)
+        } else {
+            15
+        }
+    }
+
     pub(super) fn new(i: &Inst, sel: u32) -> Res<Self> {
         let (shift, width) = match sel {
             0..=3 => (sel * 8, 8),
@@ -1874,8 +1908,14 @@ impl Tx {
         let is_cmp = name.starts_with("V_CMP");
         let destination = sdwa && !is_cmp;
         let bits = i.raw[1];
-        let unused = if destination { (bits >> 11) & 3 } else { 0 };
-        let dst = Subword::new(i, if destination { (bits >> 8) & 7 } else { 6 })?;
+        let (dst, unused) = if destination {
+            match Subword::sdwa_destination(i, self.wave_math.is_some()) {
+                Ok(parts) => parts,
+                Err(why) => return unsupported(i, why),
+            }
+        } else {
+            (Subword::new(i, 6)?, 0)
+        };
         if self.flush && !self.ieee && vop3 && get("OMOD") != 0 && !mad_double && !sampled_ternary {
             return unsupported(i, "VOP3 OMOD");
         }
@@ -1927,8 +1967,7 @@ impl Tx {
             && get("OMOD") == 3;
         if destination
             && !modified_sdwa
-            && (unused == 3
-                || (get("OMOD") != 0 && !half_scale && !sdwa_double)
+            && ((get("OMOD") != 0 && !half_scale && !sdwa_double)
                 || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp && !pixel_sdwa))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");

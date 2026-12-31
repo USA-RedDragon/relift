@@ -457,7 +457,14 @@ impl Effect {
             if name == "V_READFIRSTLANE_B32" {
                 self.write.push(S(d));
             } else {
-                if name == "V_MAC_F32" || sdwa && i.field("DST_UNUSED") == Some(2) {
+                let preserve = if sdwa && carry {
+                    let (dst, unused) = crate::lower::valu::Subword::sdwa_destination(i, true)
+                        .map_err(|_| UNKNOWN)?;
+                    dst.written_bytes(unused) != 15
+                } else {
+                    sdwa && i.field("DST_UNUSED") == Some(2)
+                };
+                if name == "V_MAC_F32" || preserve {
                     self.read.push(V(d));
                 }
                 self.write.push(V(d));

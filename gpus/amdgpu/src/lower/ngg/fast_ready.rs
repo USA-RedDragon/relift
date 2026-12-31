@@ -317,15 +317,8 @@ fn destination(i: &Inst) -> Result<u8, &'static str> {
     if !enc.contains("SDWA") || name.starts_with("V_CMP") {
         return Ok(15);
     }
-    if enc == "VOP2_VOP_SDWA_SDST_ENC" && !matches!((i.raw[1] >> 8) & 255, 6 | 14 | 22) {
-        return Err("subword");
-    }
-    let dst = Subword::new(i, (i.raw[1] >> 8) & 7).map_err(|_| "subword")?;
-    match (i.raw[1] >> 11) & 3 {
-        3 => Err("subword"),
-        2 => Ok(((1 << (dst.width / 8)) - 1) << (dst.shift / 8)),
-        _ => Ok(15),
-    }
+    let (dst, unused) = Subword::sdwa_destination(i, true)?;
+    Ok(dst.written_bytes(unused))
 }
 
 fn check(i: &Inst, access: &RegisterAccess) -> Result<(), &'static str> {

@@ -197,3 +197,15 @@ fn refuse_unproved_effects() {
         Ok(())
     );
 }
+
+#[test]
+fn carry_waits_for_the_preserved_bytes() {
+    let carry = 0x50040ef9;
+    let low = 0x06061401;
+    assert_eq!(check(&[LOAD, V2, carry, low, VM0]), Err("vmRead"));
+    assert_eq!(check(&[LOAD, V2, VM0, carry, low]), Ok(()));
+    assert_eq!(
+        check(&[LOAD, V2, carry, 0x06060401, VM0]),
+        Err("vmOverwrite")
+    );
+}

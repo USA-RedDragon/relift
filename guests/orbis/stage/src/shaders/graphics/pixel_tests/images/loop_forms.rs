@@ -32,6 +32,9 @@ fn sampled_loop_forms_amd() {
     c.emit(&mut text).unwrap();
     c.emit_indirect(&mut text).unwrap();
     capture(227, spv, &text);
+    let mut reserved = code.clone();
+    reserved[16] |= 3 << 11;
+    assert!(launch(&reserved).is_err());
     code[16] ^= 8;
     assert!(launch(&code).is_err());
 }
