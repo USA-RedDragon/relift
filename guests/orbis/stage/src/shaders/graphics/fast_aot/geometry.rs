@@ -1,7 +1,7 @@
 //! Owned FAST point identities. No catalog insertion, import, dispatch or live evidence.
 
 use super::super::graphics_reachable;
-use super::{Pixel, PointPair, with_point_pair, word};
+use super::{Key, Pixel, PointPair, emit_point_pair, word};
 use relift_gpu_amdgpu::lower::fast_aot::Obligation;
 use relift_gpu_amdgpu::lower::fast_body::EntryLayout;
 use std::collections::BTreeMap;
@@ -58,9 +58,14 @@ pub struct GeometryRecord {
 /// Independent original and both joined variants. Do not persist private data.
 pub struct GeometryPin(GeometryRecord);
 
+struct Registers {
+    sh: BTreeMap<u32, u32>,
+    context: BTreeMap<u32, u32>,
+}
+
 /// Mirror the relative spans accepted by the detached AGC relocation check.
 /// A non-null pointer with no entries still needs an aligned in-header target.
-fn check_header(h: &[u8], code: &[u8]) -> Result<(), &'static str> {
+fn check_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static str> {
     if !(96..=65536).contains(&h.len())
         || !h.len().is_multiple_of(4)
         || &h[..8] != b"1234\x18\0\0\0"
@@ -78,10 +83,9 @@ fn check_header(h: &[u8], code: &[u8]) -> Result<(), &'static str> {
     {
         return Err("extent");
     }
-    if h[91] != 6 {
-        return Err("context_count");
-    }
-    if h[92] != 4 {
+    let cx_bytes = 8 * usize::from(h[91]);
+    let sh_bytes = 8 * usize::from(h[92]);
+    if h[92] < 2 {
         return Err("sh_count");
     }
     let short = |i: usize| usize::from(u16::from_le_bytes([h[i], h[i + 1]]));
@@ -108,8 +112,8 @@ fn check_header(h: &[u8], code: &[u8]) -> Result<(), &'static str> {
         Some(at)
     };
     let user = span(8, 56, 8).ok_or("user_table")?;
-    span(24, 48, 4).ok_or("context_table")?;
-    let sh = span(32, 32, 4).ok_or("sh_table")?;
+    let cx = span(24, cx_bytes, 4).ok_or("context_table")?;
+    let sh = span(32, sh_bytes, 4).ok_or("sh_table")?;
     span(40, short(88), 4).ok_or("special_table")?;
     let inputs = (word(&h[80..]) as usize).checked_mul(4).ok_or("inputs")?;
     span(48, inputs, 4).ok_or("inputs")?;
@@ -120,7 +124,39 @@ fn check_header(h: &[u8], code: &[u8]) -> Result<(), &'static str> {
     if word(&h[sh..]) != 0xc8 || word(&h[sh + 8..]) != 0xc9 {
         return Err("program_order");
     }
-    Ok(())
+    if word(&h[sh + 4..]) != 0 || word(&h[sh + 12..]) != 0 {
+        return Err("program_value");
+    }
+    let mut result = Registers {
+        sh: BTreeMap::new(),
+        context: BTreeMap::new(),
+    };
+    let required = [0x1b1, 0x1c2, 0x1c3, 0x207, 0x2d3, 0x2e4];
+    for pair in h[cx..cx + cx_bytes].as_chunks::<8>().0 {
+        let reg = word(pair);
+        if !required.contains(&reg) && reg != 0x1ff {
+            return Err("context_unknown");
+        }
+        if result.context.insert(reg, word(&pair[4..])).is_some() {
+            return Err("context_duplicate");
+        }
+    }
+    if !required.iter().all(|r| result.context.contains_key(r)) {
+        return Err("context_missing");
+    }
+    for pair in h[sh..sh + sh_bytes].as_chunks::<8>().0 {
+        let reg = word(pair);
+        if !matches!(reg, 0xc8 | 0xc9 | 0x8a | 0x8b | 0x80) {
+            return Err("sh_unknown");
+        }
+        if result.sh.insert(reg, word(&pair[4..])).is_some() {
+            return Err("sh_duplicate");
+        }
+    }
+    if !result.sh.contains_key(&0x8a) || !result.sh.contains_key(&0x8b) {
+        return Err("sh_missing");
+    }
+    Ok(result)
 }
 
 impl GeometryPin {
@@ -134,9 +170,10 @@ impl GeometryPin {
         pixel: Option<Pixel<'_>>,
         ranges: Option<u32>,
     ) -> Result<Self, String> {
-        check_header(header, code)?;
+        let regs = check_header(header, code)?;
+        let key = Key::from_tables(header, code, users, math_bank, regs.sh, regs.context)?;
         let (reachable, _) = graphics_reachable(code)?;
-        with_point_pair(header, code, users, math_bank, pixel, ranges, |pair| {
+        emit_point_pair(&key, pixel, ranges, |pair| {
             let [a, _] = &pair.variants;
             if reachable.is_empty() || !a.original.starts_with(&reachable) {
                 return Err("FAST reachable identity".into());

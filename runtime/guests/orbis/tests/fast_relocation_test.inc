@@ -155,3 +155,52 @@ TEST(orbis_fast_geometry_nested_tables)
     why = rl_fast_relocation(&candidate, pin, &record, &e);
     CHECK(why && !strcmp(why, "FAST geometry tables"));
 }
+
+TEST(orbis_fast_geometry_counted_tables)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint32_t code[] = { 0xbf810000 };
+    uint32_t header[67] = {
+        [0] = 0x34333231, [1] = 24, [2] = 88, [6] = 148, [8] = 196,
+        [10] = 112, [16] = sizeof header, [17] = sizeof code,
+        [22] = 20 | (2u << 16) | (7u << 24), [23] = 5,
+        [43] = 0x1b1, 0, 0x1c2, 1, 0x1c3, 4, 0x207, 0, 0x2d3, 128, 0x2e4, 0, 0x1ff, 128,
+        [57] = 0xc8, 0, 0xc9, 0, 0x8b, 0x80012, 0x8a, 0x002c0007, 0x80, 7,
+    };
+    rl_fast_candidate candidate = {
+        .version = 1, .stage = 2, .wave_size = 64, .original = { code, 1 },
+        .rsrc1 = 0x002c0007, .rsrc2 = 0x80012, .pos_format = 4, .idx_format = 1, .subgroup = 128,
+    };
+    uint32_t relocated[67];
+    CHECK(rl_orbis_write(WORDS, header, sizeof header));
+    CHECK(rl_orbis_write(SHADER, code, sizeof code));
+    CHECK_EQ(H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER), 0);
+    CHECK(rl_orbis_read(WORDS, relocated, sizeof relocated));
+    rl_fast_words pin = { header, 67 };
+    rl_fast_creation record = {
+        .owners = 1, .generation = 1, .base = WORDS, .code = SHADER,
+        .writer = { { 1, WORDS + 232 }, { 1, WORDS + 240 } },
+        .original = pin, .relocated = { relocated, 67 }, .created = { code, 1 }, .bound = { code, 1 },
+    };
+    rl_fast_evidence e = { 0 };
+    CHECK(!rl_fast_relocation(&candidate, pin, &record, &e));
+    const struct { unsigned field; uint32_t value; const char *stop; } cases[] = {
+        { 22, header[22] + (1u << 24), "FAST geometry tables" },
+        { 23, 6, "FAST geometry tables" }, { 23, 1, "FAST geometry header" },
+        { 22, header[22] - (2u << 24), "FAST geometry missing register" },
+        { 23, 3, "FAST geometry missing register" },
+        { 55, 0x1b1, "FAST geometry duplicate register" }, { 65, 0x8b, "FAST geometry duplicate register" },
+        { 55, 0x1fe, "FAST geometry unknown CX register" }, { 65, 0x81, "FAST geometry unknown SH register" },
+        { 57, 0xc9, "FAST geometry register pin" }, { 58, 1, "FAST geometry register pin" },
+        { 60, 1, "FAST geometry register pin" }, { 66, 8, "FAST geometry relocation" },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        unsigned field = cases[i].field;
+        uint32_t saved = header[field];
+        header[field] = cases[i].value;
+        const char *why = rl_fast_relocation(&candidate, pin, &record, &e);
+        CHECK(why && !strcmp(why, cases[i].stop));
+        header[field] = saved;
+    }
+}

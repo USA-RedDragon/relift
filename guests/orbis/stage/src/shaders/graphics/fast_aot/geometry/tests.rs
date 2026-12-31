@@ -139,7 +139,7 @@ fn field_round_trip() {
         assert_eq!(&*r.users, &USERS);
         assert_eq!(&*r.entry_users, &[0, 1, 2, 4, 5, 6, 7, 8, 9]);
         assert_eq!(&*r.omitted_users, &[10, 11, 12]);
-        with_point_pair(&h, &code, &USERS, bank, link, ranges, |pair| {
+        super::super::with_point_pair(&h, &code, &USERS, bank, link, ranges, |pair| {
             assert_eq!(&r.sh, pair.sh);
             assert_eq!(&r.context, pair.context);
             for (v, m) in r.variants.iter().zip(&pair.variants) {
@@ -261,8 +261,8 @@ fn malformed_original_never_becomes_a_pin() {
         (86, 1, "outputs"),
         (88, 19, "special_size"),
         (90, 1, "header"),
-        (91, 7, "context_count"),
-        (92, 5, "sh_count"),
+        (91, 7, "sh_table"),
+        (92, 5, "sh_table"),
         (144, 0xc9, "program_order"),
         (176, 56, "user_subtable"),
         (220, 3, "user_subtable"),
@@ -286,4 +286,57 @@ fn malformed_original_never_becomes_a_pin() {
     let bad = Pixel { flat: 0, ..LINK };
     assert!(GeometryPin::compile(&h, &code, &USERS, true, Some(bad), None).is_err());
     assert!(GeometryPin::compile(&h, &code, &USERS, true, Some(LINK), Some(0)).is_err());
+}
+
+/// Move the tables to the end so even a one-entry overread is observable.
+fn expanded(context: &[(u32, u32)], resources: &[(u32, u32)]) -> (Vec<u8>, Vec<u8>) {
+    let (mut h, code) = input(1);
+    let original = h[96..176].to_vec();
+    h[96..176].fill(0);
+    for (field, count, pairs, extra) in [
+        (24, 91, &original[..48], context),
+        (32, 92, &original[48..], resources),
+    ] {
+        let delta = (h.len() - field) as u64;
+        h[field..field + 8].copy_from_slice(&delta.to_le_bytes());
+        h[count] += extra.len() as u8;
+        h.extend_from_slice(pairs);
+        for &(reg, value) in extra {
+            h.extend(reg.to_le_bytes());
+            h.extend(value.to_le_bytes());
+        }
+    }
+    let len = h.len() as u32;
+    h[64..68].copy_from_slice(&len.to_le_bytes());
+    (h, code)
+}
+
+#[test]
+fn declared_register_extents() {
+    let (h, code) = expanded(&[(0x1ff, 128)], &[(0x80, 7)]);
+    let pin = compile(&h, &code).expect("counted register tables must pin");
+    assert_eq!(pin.record().context.get(&0x1ff), Some(&128));
+    assert_eq!(pin.record().sh.get(&0x80), Some(&7));
+    let mut changed = h.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    let other = compile(&changed, &code).unwrap();
+    assert!(pin.verify(std::slice::from_ref(other.record())).is_err());
+    for (at, value, stop) in [
+        (91, 8, "sh_table"),
+        (92, 6, "sh_table"),
+        (91, 5, "context_missing"),
+        (92, 3, "sh_missing"),
+        (92, 1, "sh_count"),
+        (304, 0xb1, "context_duplicate"),
+        (304, 0xfe, "context_unknown"),
+        (344, 0x8b, "sh_duplicate"),
+        (344, 0x81, "sh_unknown"),
+        (312, 0xc9, "program_order"),
+        (316, 1, "program_value"),
+        (324, 1, "program_value"),
+    ] {
+        let mut bad = h.clone();
+        bad[at] = value;
+        assert_eq!(compile(&bad, &code).err().as_deref(), Some(stop), "{at}");
+    }
 }

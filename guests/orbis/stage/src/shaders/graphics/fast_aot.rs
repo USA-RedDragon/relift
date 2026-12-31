@@ -139,6 +139,17 @@ pub fn with_point_pair<T>(
     if header[92] != 4 || key.sh.len() != 4 || key.context.len() != 6 {
         return Err("FAST point register set".into());
     }
+    emit_point_pair(&key, pixel, ranges, consume)
+}
+
+fn emit_point_pair<T>(
+    key: &Key,
+    pixel: Option<Pixel<'_>>,
+    ranges: Option<u32>,
+    consume: impl FnOnce(&PointPair<'_>) -> T,
+) -> Result<T, String> {
+    let users = key.users.as_slice();
+    let math_bank = key.math_bank;
     let contract = key.contract()?;
     if contract.graph().cyclic() {
         return Err("FAST point loop guard".into());
@@ -196,6 +207,18 @@ impl Key {
         let loads = &[(0, header)];
         let sh = table(loads, 0, header, 32, usize::from(header[92])).ok_or("FAST SH table")?;
         let context = table(loads, 0, header, 24, 6).ok_or("FAST context table")?;
+        Self::from_tables(header, code, users, math_bank, sh, context)
+    }
+
+    fn from_tables(
+        header: &[u8],
+        code: &[u8],
+        users: &[u8],
+        math_bank: bool,
+        sh: BTreeMap<u32, u32>,
+        context: BTreeMap<u32, u32>,
+    ) -> Result<Self, String> {
+        let loads = &[(0, header)];
         if sh.contains_key(&0x48) {
             return Err("FAST vertex program".into());
         }

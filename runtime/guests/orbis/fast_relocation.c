@@ -30,16 +30,30 @@ static bool relocate(fast_tables *t, uint64_t field, uint64_t *value, uint64_t b
     return true;
 }
 
-static bool registers(const uint32_t *pairs, const uint32_t expected[][2], unsigned count)
+static const char *registers(const uint32_t *pairs, unsigned count, const uint32_t expected[][2],
+                             unsigned required, bool sh)
 {
+    unsigned matched = 0;
     for (unsigned i = 0; i < count; ++i) {
+        uint32_t reg = pairs[2 * i];
+        for (unsigned j = 0; j < i; ++j)
+            if (pairs[2 * j] == reg)
+                return "FAST geometry duplicate register";
         unsigned j = 0;
-        while (j < count && pairs[2 * j] != expected[i][0])
+        while (j < required && expected[j][0] != reg)
             ++j;
-        if (j == count || pairs[2 * j + 1] != expected[i][1])
-            return false;
+        if (j == required) {
+            if (sh && reg != 0x80)
+                return "FAST geometry unknown SH register";
+            if (!sh && reg != 0x1ff)
+                return "FAST geometry unknown CX register";
+            continue;
+        }
+        if (pairs[2 * i + 1] != expected[j][1])
+            return "FAST geometry register pin";
+        ++matched;
     }
-    return true;
+    return matched == required ? NULL : "FAST geometry missing register";
 }
 
 static bool payload(rl_fast_words words, const rl_fast_candidate *pin)
@@ -74,8 +88,8 @@ const char *rl_fast_relocation(const rl_fast_candidate *pin, rl_fast_words heade
         return "FAST geometry owner";
     agc_shader_header h;
     memcpy(&h, header.data, sizeof h);
-    if (h.magic != 0x34333231 || h.version != 24 || h.stage != 2 || h.code || h.sh_count != 4 ||
-        h.cx_count != 6 || h.special_size < 20 || h.size != header.count * 4 ||
+    if (h.magic != 0x34333231 || h.version != 24 || h.stage != 2 || h.code || h.sh_count < 2 ||
+        h.special_size < 20 || h.size != header.count * 4 ||
         !h.length || (h.length & 3) || h.length / 4 != pin->original.count)
         return "FAST geometry header";
     const uint64_t limit = UINT64_C(1) << 48;
@@ -93,8 +107,8 @@ const char *rl_fast_relocation(const rl_fast_candidate *pin, rl_fast_words heade
         return "FAST bound geometry bytes";
     fast_tables t = { .base = base, .size = h.size };
     agc_shader_user user;
-    if (!relocate(&t, 8, &h.user, sizeof user, 8) || !relocate(&t, 24, &h.cx, 48, 4) ||
-        !relocate(&t, 32, &h.sh, 32, 4) || !relocate(&t, 40, &h.specials, h.special_size, 4) ||
+    if (!relocate(&t, 8, &h.user, sizeof user, 8) || !relocate(&t, 24, &h.cx, 8 * h.cx_count, 4) ||
+        !relocate(&t, 32, &h.sh, 8 * h.sh_count, 4) || !relocate(&t, 40, &h.specials, h.special_size, 4) ||
         !relocate(&t, 48, &h.inputs, 4ull * h.input_count, 4) ||
         !relocate(&t, 56, &h.outputs, 4 * h.output_count, 4))
         return "FAST geometry tables";
@@ -105,14 +119,22 @@ const char *rl_fast_relocation(const rl_fast_candidate *pin, rl_fast_words heade
         if (!relocate(&t, u + 8 * i, &user.tables[i], 2 * user.counts[i], 2))
             return "FAST geometry user tables";
     const uint32_t *pairs = header.data + sh / 4;
-    const uint32_t resources[][2] = { { 0x8a, pin->rsrc1 }, { 0x8b, pin->rsrc2 } };
+    const uint32_t resources[][2] = {
+        { 0xc8, 0 }, { 0xc9, 0 }, { 0x8a, pin->rsrc1 }, { 0x8b, pin->rsrc2 },
+    };
     const uint32_t context[][2] = {
         { 0x1b1, pin->out_config }, { 0x1c2, pin->idx_format }, { 0x1c3, pin->pos_format },
         { 0x207, pin->vs_out_cntl }, { 0x2d3, pin->subgroup }, { 0x2e4, pin->gs_instance },
     };
-    if (pairs[0] != 0xc8 || pairs[1] || pairs[2] != 0xc9 || pairs[3] ||
-        !registers(pairs + 4, resources, 2) || !registers(header.data + (h.cx - base) / 4, context, 6))
+    if (pairs[0] != 0xc8 || pairs[2] != 0xc9)
         return "FAST geometry register pin";
+    if (!h.cx_count)
+        return "FAST geometry missing register";
+    const char *stop = registers(header.data + (h.cx - base) / 4, h.cx_count, context, 6, false);
+    if (!stop)
+        stop = registers(pairs, h.sh_count, resources, 4, true);
+    if (stop)
+        return stop;
     for (unsigned i = 0; i < 2; ++i)
         if (record->writer[i].generation != record->generation || record->writer[i].source != h.sh + 8 * i + 4)
             return "FAST geometry program writer";
