@@ -345,6 +345,7 @@ struct Case {
     modes: bool,
     wide: bool,
     offset: Option<(u32, usize)>,
+    peer_denied: bool,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -691,6 +692,11 @@ impl Case {
         }
         if self.late || self.mul_nan {
             want[1] = if self.mul_nan { 1 << 11 } else { 1 << 12 };
+            want[3] = 0;
+            reason = 2 | 4;
+        }
+        if self.peer_denied {
+            want[1] = 1 << 23;
             want[3] = 0;
             reason = 2 | 4;
         }

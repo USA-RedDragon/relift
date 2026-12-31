@@ -31,6 +31,8 @@ impl Load {
     /// RDNA 2 ISA §8.1 Tables 29, 32–35, 37: VADDR holds index before
     /// offset. Tx::buffer supplies unsigned SOFFSET separately; only the
     /// raw byte limit (OOB_SELECT 3) subtracts it from NumRecords.
+    /// As in scode32, 106 and 107 read separate wave-local VCC words,
+    /// not VCCZ. NULL reads zero without an entry or wait obligation.
     fn parse(i: &Inst, k: usize) -> Res<Self> {
         let [x, y] = [i.raw[0], i.raw[1]];
         if i.isa != Isa::Ps5 || i.encoding().name != "ENC_MUBUF" {
@@ -47,7 +49,7 @@ impl Load {
         if x & 0xfc03_c000 != 0xe000_0000 || y & 0x00e0_0000 != 0 {
             return unsupported(i, "FAST MUBUF controls");
         }
-        if !matches!(y >> 24, 0..=105 | 124 | 128..=208) {
+        if !matches!(y >> 24, 0..=107 | 124..=125 | 128..=208) {
             return unsupported(i, "FAST MUBUF scalar offset");
         }
         let first = y & 255;
