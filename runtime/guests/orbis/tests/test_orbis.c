@@ -6208,7 +6208,13 @@ enum graphics_feature {
     GFX_INDEXED_RANGE,
     GFX_INDEXED_ONE,
     GFX_QUADS,
-    GFX_EXPORTS,
+    GFX_EXPORTS_OPAQUE,
+    GFX_EXPORTS_NARROW,
+    GFX_EXPORTS_PACKED_SMALL,
+    GFX_EXPORTS_PACKED_WORD,
+    GFX_EXPORTS_FLOAT32,
+    GFX_EXPORTS_FLOAT_NORM16,
+    GFX_EXPORTS_INTEGER16,
     GFX_GUARDED,
     GFX_GUARDED_CENTER_FORMAT,
     GFX_GUARDED_CENTER_POSITION,
@@ -8797,7 +8803,7 @@ static void submit_graphics(enum graphics_feature feature)
     p.graphics = stages;
     stages[0].requirements = 0;
     uint8_t *tail = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
-    if (feature == GFX_EXPORTS) {
+    if (feature == GFX_EXPORTS_OPAQUE) {
         memcpy(draw, commands + prefix, 44);
         uint32_t qualified = extended + 3;
         memcpy(g_data + (DCB - DATA) + 8, &qualified, 4);
@@ -8808,13 +8814,19 @@ static void submit_graphics(enum graphics_feature feature)
         state[1] = 0x2A5;
         memcpy(draw, state, sizeof state);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "VGT_MULTI_PRIM_IB_RESET_EN"));
-        static const uint32_t unused[] = { 0xC0026900, 0x1B3, 2, 2, 0xC0016900, 0x1C5, 4 };
-        const uint32_t final = extended + sizeof unused / 4;
+    }
+    static const uint32_t unused[] = { 0xC0026900, 0x1B3, 2, 2, 0xC0016900, 0x1C5, 4 };
+    const uint32_t final = extended + sizeof unused / 4;
+    if (feature >= GFX_EXPORTS_OPAQUE && feature <= GFX_EXPORTS_INTEGER16) {
         memcpy(g_data + (DCB - DATA) + 8, &final, 4);
         memcpy(tail, unused, sizeof unused);
         memcpy(tail + sizeof unused, commands + prefix, 44);
         stages[1].ps_input_addr = 2;
         stages[1].color_format = 4;
+        if (feature != GFX_EXPORTS_OPAQUE)
+            stages[1].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
+    }
+    if (feature == GFX_EXPORTS_OPAQUE) {
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
         stages[1].requirements = 5;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
@@ -8899,6 +8911,9 @@ static void submit_graphics(enum graphics_feature feature)
         tail[4 * 6] = 1;
         stages[1].color_format = 1;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        return;
+    }
+    if (feature == GFX_EXPORTS_NARROW) {
         const struct { unsigned format, export_type, write, shader, expected; } narrow[] = {
             { 1, 1, 1, 1, 0xFFFFFFFF }, { 1, 4, 1, 15, 0xFFFFFFFF },
             { 3, 4, 3, 3, 0x80FF80FF }, { 3, 4, 2, 15, 0x80558055 }, { 3, 4, 1, 1, 0x55FF55FF },
@@ -8953,12 +8968,16 @@ static void submit_graphics(enum graphics_feature feature)
             tail[sizeof unused + 8] = 4;
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_TARGET_MASK"));
         }
-        stages[1].spv = Pixel;
-        stages[1].spv_bytes = sizeof Pixel;
         fprintf(stderr, "GFX10 R8/RG8: masks, half-up ties, pixels and padding matched\n");
+        return;
+    }
+    if (feature == GFX_EXPORTS_PACKED_SMALL || feature == GFX_EXPORTS_PACKED_WORD) {
+        g_data[0x4C] = 31;
         unsigned mismatches = 0;
         for (unsigned i = 0; i < sizeof packed_cases / sizeof *packed_cases; i++) {
             const struct packed_case *test = &packed_cases[i];
+            if ((test->bytes == 4) != (feature == GFX_EXPORTS_PACKED_WORD))
+                continue;
             uint32_t target[] = {
                 0xC0026900, 0x8E, test->mask, 15, 0xC0016900, 0x31C, test->info,
                 0xC0027600, 0x0C, 0, 0,
@@ -9010,9 +9029,9 @@ static void submit_graphics(enum graphics_feature feature)
             fprintf(stderr, "packed color %#x exact linear and tiled bytes\n", test->info);
         }
         CHECK_EQ(mismatches, 0);
-        g_data[0x70] = 0;
-        stages[1].spv = Pixel;
-        stages[1].spv_bytes = sizeof Pixel;
+        return;
+    }
+    if (feature == GFX_EXPORTS_FLOAT32) {
         for (unsigned n = 1; n <= 2; n++) {
             uint32_t mask = (1u << n) - 1;
             uint32_t target[] = {
@@ -9073,8 +9092,13 @@ static void submit_graphics(enum graphics_feature feature)
             tail[4 * 6] = stages[1].color_format = 4;
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
         }
+        return;
+    }
+    if (feature == GFX_EXPORTS_FLOAT_NORM16 || feature == GFX_EXPORTS_INTEGER16) {
         static const unsigned types[] = { 7, 0, 1, 4, 5 };
         for (unsigned fmt = 4; fmt <= 8; fmt++) {
+            if ((fmt >= 7) != (feature == GFX_EXPORTS_INTEGER16))
+                continue;
             if (fmt >= 7) {
                 stages[1].spv = fmt == 7 ? PixelUint : PixelSint;
                 stages[1].spv_bytes = fmt == 7 ? sizeof PixelUint : sizeof PixelSint;
@@ -10935,9 +10959,39 @@ TEST(orbis_gfx10_submit_graphics_quads)
     submit_graphics(GFX_QUADS);
 }
 
-TEST(orbis_gfx10_submit_graphics_exports)
+TEST(orbis_gfx10_submit_graphics_exports_opaque)
 {
-    submit_graphics(GFX_EXPORTS);
+    submit_graphics(GFX_EXPORTS_OPAQUE);
+}
+
+TEST(orbis_gfx10_submit_graphics_exports_narrow)
+{
+    submit_graphics(GFX_EXPORTS_NARROW);
+}
+
+TEST(orbis_gfx10_submit_graphics_exports_packed_small)
+{
+    submit_graphics(GFX_EXPORTS_PACKED_SMALL);
+}
+
+TEST(orbis_gfx10_submit_graphics_exports_packed_word)
+{
+    submit_graphics(GFX_EXPORTS_PACKED_WORD);
+}
+
+TEST(orbis_gfx10_submit_graphics_exports_float32)
+{
+    submit_graphics(GFX_EXPORTS_FLOAT32);
+}
+
+TEST(orbis_gfx10_submit_graphics_exports_float_norm16)
+{
+    submit_graphics(GFX_EXPORTS_FLOAT_NORM16);
+}
+
+TEST(orbis_gfx10_submit_graphics_exports_integer16)
+{
+    submit_graphics(GFX_EXPORTS_INTEGER16);
 }
 
 TEST(orbis_gfx10_submit_graphics_walk_user_sgprs)
