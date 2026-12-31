@@ -11,6 +11,9 @@ use relift_gpu_spvi::{Denorm, Env, Memory, group::run_workgroup};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+#[path = "fast_aot_body/fourth.rs"]
+mod fourth;
+
 const END: u32 = 0xbf810000;
 const VM0: u32 = 0xbf8c3f70;
 const LG0: u32 = 0xbf8cc07f;

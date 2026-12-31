@@ -201,6 +201,9 @@ int main(int argc, char **argv)
     VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
     OK(VK(QueueSubmit)(queue, 1, &submit, 0));
     OK(VK(QueueWaitIdle)(queue));
+    if (getenv("RELIFT_CHECK_PUBLICATION")) {
+        REQUIRE(fwrite(mapped[2], 4, words[2], stdout) == words[2]);
+    }
     REQUIRE(fwrite(mapped[3], 4, words[3], stdout) == words[3]);
     REQUIRE(fflush(stdout) == 0);
     VK(DestroyCommandPool)(dev, commands, NULL);
