@@ -106,7 +106,9 @@ TEST(orbis_fast_draw_command)
     CHECK(same_reason(rl_fast_check_command(record, 128, 128, 128), "FAST indirect record"));
 }
 
-TEST(orbis_fast_draw_private)
+#include "fast_publish_test.inc"
+
+static void fast_draw_fixture(unsigned publish_waves)
 {
     CHECK(rl_orbis_draw_require() && fast_init());
     const rlvk_dev *v = fast_vk.real;
@@ -128,6 +130,8 @@ TEST(orbis_fast_draw_private)
     for (unsigned i = 0; i < FAST_AREA; ++i)
         seed[i] = 0x76345200u + i;
     for (unsigned waves = 1; waves <= 2; ++waves) {
+        if (publish_waves && waves != publish_waves)
+            continue;
         fast_fixture f = { 0 };
         CHECK(fast_load(&f, waves));
         rl_orbis_fast_launch *l = &f.match.launch;
@@ -145,6 +149,12 @@ TEST(orbis_fast_draw_private)
             .unorm8 = 1, .width = FAST_W, .height = FAST_H, .private_abi = 1, .fragment_atomics = 1, .int64 = 1,
             .raster = { .viewport_enabled = true, .w0_format = true, .dx_clip = true, .width = FAST_W,
                         .height = FAST_H, .max_depth = 1, .right = FAST_W, .bottom = FAST_H } };
+        if (publish_waves) {
+            publish_cases(&f, &d, waves);
+            free(f.program);
+            free(f.bank);
+            break;
+        }
         rl_fast_target target = { .seed = (const uint8_t *)seed, .bytes = sizeof seed };
         rl_fast_pixels result = { 0 };
         unsigned calls = fast_vk.calls;
@@ -226,5 +236,20 @@ TEST(orbis_fast_draw_private)
     free(frag);
     free(code);
     fast_finish();
+}
+
+TEST(orbis_fast_draw_private)
+{
+    fast_draw_fixture(0);
+}
+
+TEST(orbis_fast_publish_single)
+{
+    fast_draw_fixture(1);
+}
+
+TEST(orbis_fast_publish_peer)
+{
+    fast_draw_fixture(2);
 }
 #endif
