@@ -1,13 +1,24 @@
 /**
  * @file touchpad_layout.h
- * @brief Shorthands for writing a guest's on-screen controller layout
- * (touchpad.h) as a table: positions and sizes in the reference screen's
- * pixels (or in dp for a fitted layout), buttons by radius.
+ * @brief Build the on-screen controller from native pad controls. Positions and
+ * sizes are in reference pixels (or dp for fitted layouts), buttons by radius.
  */
 #ifndef RELIFT_TOUCHPAD_LAYOUT_H
 #define RELIFT_TOUCHPAD_LAYOUT_H
 
 #include <relift/touchpad.h>
+
+/** @brief Storage for both layouts. The built guest borrows this object, its namespace and the native pad. */
+typedef struct rl_touchpad_defaults {
+    rl_touchpad_guest guest;
+    rl_touchpad_item items[2][32];
+    rl_touchpad_group groups[2][16];
+} rl_touchpad_defaults;
+
+/** @brief Build without registering settings or a port. Returns NULL if the pad has no complete layout. */
+RL_RUNTIME_API const rl_touchpad_guest *rl_touchpad_build(rl_touchpad_defaults *out, const rl_port_decl *pad,
+                                                         const char *name, uint32_t width, uint32_t height,
+                                                         const rl_touchpad_hint *hint);
 
 #define RL_TP_MENU(x, y, w, h) { RL_TOUCHPAD_MENU, false, "Menu", { NULL }, x, y, w, h }
 #define RL_TP_HIDE(x, y, w, h) { RL_TOUCHPAD_HIDE, false, "Hide", { NULL }, x, y, w, h }

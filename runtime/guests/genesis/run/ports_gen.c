@@ -41,3 +41,23 @@ const rl_port_decl md_ports[] = {
     { "p2", "Genesis", 12, md_ports_1 },
 };
 const uint32_t md_ports_count = 2;
+
+static const rl_control_decl md_ports_touchpad_0[] = {
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+    { "a", 0, "touch:a", "A" },
+    { "b", 0, "touch:b", "B" },
+    { "c", 0, "touch:c", "C" },
+    { "start", 0, "touch:start", "Start" },
+    { "x", 0, "touch:x", "X" },
+    { "y", 0, "touch:y", "Y" },
+    { "z", 0, "touch:z", "Z" },
+    { "mode", 0, "touch:select", "Mode" },
+};
+
+const rl_port_decl md_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 12, md_ports_touchpad_0 },
+};
+const uint32_t md_ports_touchpad_count = 1;

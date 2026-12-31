@@ -29,3 +29,27 @@ const rl_port_decl rl_n64_ports[] = {
     { "p1", "Nintendo 64 controller", 16, rl_n64_ports_0 },
 };
 const uint32_t rl_n64_ports_count = 1;
+
+static const rl_control_decl rl_n64_ports_touchpad_0[] = {
+    { "a", 0, "touch:a", "A" },
+    { "b", 0, "touch:b", "B" },
+    { "z", 0, "touch:z", "Z" },
+    { "start", 0, "touch:start", "Start" },
+    { "l", 0, "touch:l", "L" },
+    { "r", 0, "touch:r", "R" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+    { "c_up", 0, "touch:x", "C up" },
+    { "c_down", 0, "touch:y", "C down" },
+    { "c_left", 0, "touch:c", "C left" },
+    { "c_right", 0, "touch:c_right", "C right" },
+    { "stick_x", 2, "touch:lstick_x", "Stick horizontal" },
+    { "stick_y", 2, "touch:lstick_y", "Stick vertical" },
+};
+
+const rl_port_decl rl_n64_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 16, rl_n64_ports_touchpad_0 },
+};
+const uint32_t rl_n64_ports_touchpad_count = 1;

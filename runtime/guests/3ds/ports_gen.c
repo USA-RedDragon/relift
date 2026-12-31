@@ -38,3 +38,29 @@ const rl_port_decl rl_3ds_ports[] = {
     { "touch", "Touch screen", 3, rl_3ds_ports_1 },
 };
 const uint32_t rl_3ds_ports_count = 2;
+
+static const rl_control_decl rl_3ds_ports_touchpad_0[] = {
+    { "a", 0, "touch:a", "A" },
+    { "b", 0, "touch:b", "B" },
+    { "x", 0, "touch:x", "X" },
+    { "y", 0, "touch:y", "Y" },
+    { "l", 0, "touch:l", "L" },
+    { "r", 0, "touch:r", "R" },
+    { "zl", 0, "touch:zl", "ZL" },
+    { "zr", 0, "touch:zr", "ZR" },
+    { "start", 0, "touch:start", "Start" },
+    { "select", 0, "touch:select", "Select" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+    { "circle_x", 2, "touch:lstick_x", "Circle Pad horizontal" },
+    { "circle_y", 2, "touch:lstick_y", "Circle Pad vertical" },
+    { "cstick_x", 2, "touch:rstick_x", "C-stick horizontal" },
+    { "cstick_y", 2, "touch:rstick_y", "C-stick vertical" },
+};
+
+const rl_port_decl rl_3ds_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 18, rl_3ds_ports_touchpad_0 },
+};
+const uint32_t rl_3ds_ports_touchpad_count = 1;

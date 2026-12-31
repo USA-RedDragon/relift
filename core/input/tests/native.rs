@@ -110,7 +110,6 @@ fn handhelds_have_one_pad() {
         let s = native_ports(platform).unwrap();
         assert_eq!(s.ports().len(), 1, "{platform}");
         assert_eq!(s.ports()[0].controls.len(), controls, "{platform}");
-        assert!(touchpad_port(platform).is_none(), "{platform}");
     }
     let sg = native_ports("sg1000").unwrap();
     assert_eq!(sg.ports().len(), 2);
@@ -118,11 +117,9 @@ fn handhelds_have_one_pad() {
     assert_eq!(sg.ports()[0].controls.len(), 7);
     assert_eq!(sg.ports()[1].id, "p2");
     assert_eq!(sg.ports()[1].controls.len(), 6);
-    assert!(touchpad_port("sg1000").is_none());
     let ngp = native_ports("ngp").unwrap();
     assert_eq!(ngp.ports().len(), 1);
     assert_eq!(ngp.ports()[0].controls.len(), 8);
-    assert!(touchpad_port("ngp").is_none());
     let cv = native_ports("cv").unwrap();
     assert_eq!(cv.ports().len(), 1);
     let ids: Vec<&str> = cv.ports()[0]
@@ -181,7 +178,6 @@ fn the_msx1_has_two_joysticks_and_the_88_key_matrix() {
         b.get("keyboard", "home").unwrap()[0].to_string(),
         "key:home"
     );
-    assert!(touchpad_port("msx1").is_none());
 }
 
 #[test]
@@ -190,7 +186,6 @@ fn the_psp_has_one_pad_with_a_stick() {
     assert_eq!(s.ports().len(), 1);
     let p = s.port("p1").unwrap();
     assert_eq!(p.controls.len(), 14);
-    assert!(touchpad_port("psp").is_none());
 }
 
 #[test]
@@ -322,7 +317,6 @@ fn orbis_controllers_expose_the_local_pad() {
             assert_eq!((control.id.as_str(), control.kind), want);
             assert!(!control.defaults.is_empty());
         }
-        assert!(touchpad_port(guest).is_none());
     }
 }
 
@@ -338,7 +332,6 @@ fn the_vita_has_one_pad_with_two_sticks_and_touch() {
     let ids: Vec<&str> = s.ports().iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["p1", "touch"]);
     assert_eq!(s.port("p1").unwrap().controls.len(), 16);
-    assert!(touchpad_port("vita").is_none());
 }
 
 #[test]
@@ -381,6 +374,53 @@ fn the_ps3_has_seven_dualshock_3_ports_with_the_keyboard_on_the_first() {
         b.get("p1", "l2").unwrap()[0].to_string(),
         "gamepad:left_trigger"
     );
+}
+
+#[test]
+fn touch_mirrors_the_first_pad_even_when_it_is_not_called_p1() {
+    for platform in [
+        "supervision",
+        "pce",
+        "gb",
+        "gbc",
+        "gba",
+        "nds",
+        "switch",
+        "3ds",
+        "ngp",
+        "sms",
+        "gg",
+        "sg1000",
+        "msx1",
+        "genesis",
+        "psp",
+        "vita",
+        "orbis",
+        "ps5",
+        "ps3",
+        "n64",
+    ] {
+        let set = native_ports(platform).unwrap();
+        let pad = &set.ports()[0];
+        let mirror = touchpad_port(platform).unwrap_or_else(|| panic!("{platform}"));
+        let mut slots = std::collections::HashSet::new();
+        for c in &pad.controls {
+            if matches!(c.id.as_str(), "home" | "reset" | "power") {
+                assert!(mirror.control(&c.id).is_none());
+                continue;
+            }
+            let t = mirror.control(&c.id).unwrap();
+            assert_eq!(c.kind, t.kind);
+            assert_eq!(c.label, t.label);
+            assert_eq!(t.defaults.len(), 1);
+            let binding = t.defaults[0].to_string();
+            assert!(binding.starts_with("touch:"));
+            assert!(slots.insert(binding), "{platform} {}", t.id);
+        }
+    }
+    for platform in ["cv", "java", "unknown"] {
+        assert!(touchpad_port(platform).is_none());
+    }
 }
 
 #[test]

@@ -22,6 +22,21 @@ const rl_port_decl rl_sms_ports[] = {
 };
 const uint32_t rl_sms_ports_count = 1;
 
+static const rl_control_decl rl_sms_ports_touchpad_0[] = {
+    { "1", 0, "touch:b", "Button 1" },
+    { "2", 0, "touch:a", "Button 2" },
+    { "pause", 0, "touch:start", "Pause" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+};
+
+const rl_port_decl rl_sms_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 7, rl_sms_ports_touchpad_0 },
+};
+const uint32_t rl_sms_ports_touchpad_count = 1;
+
 static const rl_control_decl rl_gg_ports_0[] = {
     { "1", 0, "gamepad:south,key:z", "Button 1" },
     { "2", 0, "gamepad:east,key:x", "Button 2" },
@@ -36,6 +51,21 @@ const rl_port_decl rl_gg_ports[] = {
     { "p1", "Game Gear pad", 7, rl_gg_ports_0 },
 };
 const uint32_t rl_gg_ports_count = 1;
+
+static const rl_control_decl rl_gg_ports_touchpad_0[] = {
+    { "1", 0, "touch:b", "Button 1" },
+    { "2", 0, "touch:a", "Button 2" },
+    { "start", 0, "touch:start", "Start" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+};
+
+const rl_port_decl rl_gg_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 7, rl_gg_ports_touchpad_0 },
+};
+const uint32_t rl_gg_ports_touchpad_count = 1;
 
 static const rl_control_decl rl_sg1000_ports_0[] = {
     { "1", 0, "gamepad:south,key:z", "Button 1" },
@@ -61,6 +91,21 @@ const rl_port_decl rl_sg1000_ports[] = {
     { "p2", "SG-1000 pad", 6, rl_sg1000_ports_1 },
 };
 const uint32_t rl_sg1000_ports_count = 2;
+
+static const rl_control_decl rl_sg1000_ports_touchpad_0[] = {
+    { "1", 0, "touch:b", "Button 1" },
+    { "2", 0, "touch:a", "Button 2" },
+    { "pause", 0, "touch:start", "Pause" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+};
+
+const rl_port_decl rl_sg1000_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 7, rl_sg1000_ports_touchpad_0 },
+};
+const uint32_t rl_sg1000_ports_touchpad_count = 1;
 
 static const rl_control_decl rl_cv_ports_0[] = {
     { "fire", 0, "gamepad:south,key:z", "Left fire button" },
@@ -203,3 +248,17 @@ const rl_port_decl rl_msx1_ports[] = {
     { "keyboard", "MSX keyboard", 88, rl_msx1_ports_2 },
 };
 const uint32_t rl_msx1_ports_count = 3;
+
+static const rl_control_decl rl_msx1_ports_touchpad_0[] = {
+    { "up", 0, "touch:up", "Stick up" },
+    { "down", 0, "touch:down", "Stick down" },
+    { "left", 0, "touch:left", "Stick left" },
+    { "right", 0, "touch:right", "Stick right" },
+    { "a", 0, "touch:a", "Trigger A" },
+    { "b", 0, "touch:b", "Trigger B" },
+};
+
+const rl_port_decl rl_msx1_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 6, rl_msx1_ports_touchpad_0 },
+};
+const uint32_t rl_msx1_ports_touchpad_count = 1;

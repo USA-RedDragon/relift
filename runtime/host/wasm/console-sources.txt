@@ -39,6 +39,7 @@ core/textentry.c
 core/touchpad_draw.c
 core/touchpad_font.c
 core/touchpad.c
+core/touchpad_layout.c
 core/ttf.c
 core/upscale.c
 core/vendorup.c

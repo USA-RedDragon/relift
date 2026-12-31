@@ -231,6 +231,7 @@ static struct {
 
 static int touch_index(const char *name)
 {
+    name = rl_tp_slot(name);
     for (size_t i = 0; name && i < sizeof g_names / sizeof g_names[0]; i++)
         if (!strcmp(g_names[i].kind, "TOUCH") && !strcmp(g_names[i].name, name))
             return g_names[i].value;
@@ -583,8 +584,14 @@ static int pad_group(const rl_touchpad_layout *L, uint32_t i)
  */
 static void fill_pads(const rl_touchpad_layout *L, const layout_state *s, placed *p)
 {
+    bool separate[MAX_ITEMS] = { false };
     for (uint32_t gi = 0; gi < L->ngroups && gi < MAX_GROUPS; gi++) {
         uint32_t f = L->groups[gi].first, n = L->groups[gi].count;
+        if (L->items[f].slide && (n == 3 || n == 6)) {
+            for (uint32_t i = f; i < f + n && i < MAX_ITEMS; i++)
+                separate[i] = true;
+            continue;
+        }
         if (!L->items[f].slide || s->g[gi].custom)
             continue;
         float cx = 0, cy = 0, r = 0;
@@ -620,7 +627,7 @@ static void fill_pads(const rl_touchpad_layout *L, const layout_state *s, placed
         pad = fminf(pad, room[2] - sh[i].x - sh[i].hw);
         pad = fminf(pad, room[3] - sh[i].y - sh[i].hh);
         for (uint32_t j = 0; j < L->nitems && j < MAX_ITEMS; j++)
-            if (j != i && pad_group(L, j) != pad_group(L, i))
+            if (j != i && (separate[i] || pad_group(L, j) != pad_group(L, i)))
                 pad = fminf(pad, (shape_gap(&sh[i], &sh[j]) - dp(HIT_GAP_DP)) / 2);
         p[i].pad = fmaxf(pad, 0.0f);
     }

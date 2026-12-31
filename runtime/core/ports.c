@@ -445,10 +445,29 @@ static bool declare_setting(const port *p, control *c)
     return ok;
 }
 
-/** @brief Points each control of p1 at the touchpad control of the same id, which rl_ports_eval merges in. Lock held. */
+static port *first_pad(void)
+{
+    for (uint32_t i = 0; i < g_nports; i++) {
+        const char *id = g_ports[i].id;
+        if (!strcmp(id, "p1") || !strcmp(id, "pad") || !strcmp(id, "pad1"))
+            return &g_ports[i];
+    }
+    return NULL;
+}
+
+const char *rl_ports_first_pad(void)
+{
+    pthread_mutex_lock(&g_lock);
+    const port *pad = first_pad();
+    const char *id = pad ? pad->id : NULL;
+    pthread_mutex_unlock(&g_lock);
+    return id;
+}
+
+/** @brief Merge the touch controls into the first pad only. Lock held. */
 static void link_twins(void)
 {
-    port *p1 = find_port("p1"), *tp = find_port(RL_TOUCHPAD_PORT);
+    port *p1 = first_pad(), *tp = find_port(RL_TOUCHPAD_PORT);
     for (uint32_t i = 0; p1 && i < p1->n; i++) {
         uint32_t at;
         p1->c[i].twin = tp && find_in(tp, p1->c[i].id, &at) ? (int32_t)at : -1;

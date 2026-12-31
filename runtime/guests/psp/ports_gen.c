@@ -27,3 +27,25 @@ const rl_port_decl rl_psp_ports[] = {
     { "p1", "PlayStation Portable", 14, rl_psp_ports_0 },
 };
 const uint32_t rl_psp_ports_count = 1;
+
+static const rl_control_decl rl_psp_ports_touchpad_0[] = {
+    { "cross", 0, "touch:b", "Cross" },
+    { "circle", 0, "touch:a", "Circle" },
+    { "square", 0, "touch:y", "Square" },
+    { "triangle", 0, "touch:x", "Triangle" },
+    { "l", 0, "touch:l", "L" },
+    { "r", 0, "touch:r", "R" },
+    { "start", 0, "touch:start", "Start" },
+    { "select", 0, "touch:select", "Select" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+    { "stick_x", 2, "touch:lstick_x", "Analog stick horizontal" },
+    { "stick_y", 2, "touch:lstick_y", "Analog stick vertical" },
+};
+
+const rl_port_decl rl_psp_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 14, rl_psp_ports_touchpad_0 },
+};
+const uint32_t rl_psp_ports_touchpad_count = 1;

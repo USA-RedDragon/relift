@@ -167,6 +167,24 @@ TEST(touchpad_places_groups_in_dp_from_the_edges_and_holds_quick_taps)
     down();
 }
 
+TEST(touchpad_merges_into_the_first_pad_only)
+{
+    rl_settings_reset();
+    rl_ports_reset();
+    const rl_port_decl ports[] = {
+        { "pad", "Joypad", 9, g_p1_controls },
+        { "pad2", "Joypad", 9, g_p1_controls },
+        g_ports[1],
+    };
+    CHECK(rl_ports_declare(ports, 3));
+    rl_ports_bind_defaults();
+    rl_input_snapshot snapshot = { 0 };
+    snapshot.touch_pad[0] = 1;
+    CHECK(rl_ports_eval(rl_ports_find("pad", "a"), &snapshot) == 1.0f);
+    CHECK(rl_ports_eval(rl_ports_find("pad2", "a"), &snapshot) == 0.0f);
+    rl_ports_reset();
+}
+
 TEST(touchpad_merges_into_p1_and_keeps_bindings)
 {
     up();

@@ -173,6 +173,9 @@
     X(TOUCH, "rstick_x", 24) \
     X(TOUCH, "rstick_y", 25) \
     X(TOUCH, "swap", 26) \
-    X(TOUCH, "layout", 27)
+    X(TOUCH, "layout", 27) \
+    X(TOUCH, "c", 28) \
+    X(TOUCH, "z", 29) \
+    X(TOUCH, "c_right", 30)
 
 #endif

@@ -177,3 +177,31 @@ const rl_port_decl rl_ps3_ports[] = {
     { "p7", "DualShock 3", 20, rl_ps3_ports_6 },
 };
 const uint32_t rl_ps3_ports_count = 7;
+
+static const rl_control_decl rl_ps3_ports_touchpad_0[] = {
+    { "cross", 0, "touch:b", "Cross" },
+    { "circle", 0, "touch:a", "Circle" },
+    { "square", 0, "touch:y", "Square" },
+    { "triangle", 0, "touch:x", "Triangle" },
+    { "l1", 0, "touch:l", "L1" },
+    { "r1", 0, "touch:r", "R1" },
+    { "l2", 1, "touch:zl", "L2" },
+    { "r2", 1, "touch:zr", "R2" },
+    { "l3", 0, "touch:lstick", "L3" },
+    { "r3", 0, "touch:rstick", "R3" },
+    { "start", 0, "touch:start", "Start" },
+    { "select", 0, "touch:select", "Select" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+    { "lstick_x", 2, "touch:lstick_x", "Left stick horizontal" },
+    { "lstick_y", 2, "touch:lstick_y", "Left stick vertical" },
+    { "rstick_x", 2, "touch:rstick_x", "Right stick horizontal" },
+    { "rstick_y", 2, "touch:rstick_y", "Right stick vertical" },
+};
+
+const rl_port_decl rl_ps3_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 20, rl_ps3_ports_touchpad_0 },
+};
+const uint32_t rl_ps3_ports_touchpad_count = 1;

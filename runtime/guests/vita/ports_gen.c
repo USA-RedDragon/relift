@@ -36,3 +36,27 @@ const rl_port_decl rl_vita_ports[] = {
     { "touch", "Touch screen", 3, rl_vita_ports_1 },
 };
 const uint32_t rl_vita_ports_count = 2;
+
+static const rl_control_decl rl_vita_ports_touchpad_0[] = {
+    { "cross", 0, "touch:b", "Cross" },
+    { "circle", 0, "touch:a", "Circle" },
+    { "square", 0, "touch:y", "Square" },
+    { "triangle", 0, "touch:x", "Triangle" },
+    { "l", 0, "touch:l", "L" },
+    { "r", 0, "touch:r", "R" },
+    { "start", 0, "touch:start", "Start" },
+    { "select", 0, "touch:select", "Select" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
+    { "lstick_x", 2, "touch:lstick_x", "Left stick horizontal" },
+    { "lstick_y", 2, "touch:lstick_y", "Left stick vertical" },
+    { "rstick_x", 2, "touch:rstick_x", "Right stick horizontal" },
+    { "rstick_y", 2, "touch:rstick_y", "Right stick vertical" },
+};
+
+const rl_port_decl rl_vita_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 16, rl_vita_ports_touchpad_0 },
+};
+const uint32_t rl_vita_ports_touchpad_count = 1;

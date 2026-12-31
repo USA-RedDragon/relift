@@ -10,6 +10,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/** @brief The physical touch slot name for a native control id, or the id itself if not aliased. */
+const char *rl_tp_slot(const char *id);
+
 /** @brief One glyph of the stroke font: its points in rl_tp_font_points and its advance (grid units). */
 typedef struct rl_tp_glyph {
     uint16_t first;

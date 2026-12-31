@@ -13,7 +13,7 @@
  * `touch:<name>` is a control of the on-screen controller. `mouse:look_x` and
  * `mouse:look_y` are the mouse's look deflection (mouse.h), -1 to 1 like a stick.
  *
- * Each control of port `p1` also reads the control of the same id on port
+ * Each control of the first pad (`p1`, `pad` or `pad1`) also reads the control of the same id on port
  * `touchpad` (RL_TOUCHPAD_PORT) when that port is declared: buttons are
  * pressed when either is, axes take the larger magnitude.
  */
@@ -70,6 +70,8 @@ typedef uint32_t rl_control_ref;
 RL_RUNTIME_API bool rl_ports_declare(const rl_port_decl *ports, uint32_t count);
 /** @brief Forgets every port and binding. */
 RL_RUNTIME_API void rl_ports_reset(void);
+/** @brief The id of the first declared player pad, or NULL when none has been declared. */
+RL_RUNTIME_API const char *rl_ports_first_pad(void);
 /** @brief Number of declared ports. */
 RL_RUNTIME_API uint32_t rl_ports_count(void);
 /** @brief Id of port index (declaration order), or NULL past the end. */

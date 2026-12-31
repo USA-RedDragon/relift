@@ -1,8 +1,8 @@
 /**
  * @file touchpad.h
  * @brief The on-screen controller: a host overlay drawn over the game picture
- * on touch screens. A guest layer declares its layouts (shapes in a
- * reference screen, grouped for editing); the host feeds fingers, the view
+ * on touch screens. The native pad determines both editable layouts.
+ * The host feeds fingers, the view
  * size and the number of connected gamepads, composites the overlay the
  * module draws and asks it where to put the guest picture. The module owns
  * the touch rules (which finger belongs to which shape), the values of the
@@ -19,6 +19,7 @@
 
 #include <relift/abi_core.h>
 #include <relift/input.h>
+#include <relift/ports.h>
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -98,7 +99,19 @@ typedef struct rl_touchpad_layout {
     bool panel;
 } rl_touchpad_layout;
 
-/** @brief What a guest layer declares. */
+/** @brief Optional picture policy. By default the picture uses whole pixels and takes no touches. */
+typedef struct rl_touchpad_hint {
+    bool fractional, game_touch, keep_clear;
+} rl_touchpad_hint;
+
+/**
+ * @brief Set up both orientations and a matching input port at startup, after declaring the first pad and before
+ * reading settings. The pad and namespace must outlive the run. Returns false without an overlay for an unsupported pad.
+ */
+RL_RUNTIME_API bool rl_touchpad_attach(const rl_port_decl *pad, const char *name, uint32_t width, uint32_t height,
+                                       const rl_touchpad_hint *hint);
+
+/** @brief A built controller. */
 typedef struct rl_touchpad_guest {
     /** @brief The guest id in the layout setting keys (`input.touch_pad.layout.<name>...`). */
     const char *name;
@@ -146,7 +159,7 @@ RL_RUNTIME_API void rl_touchpad_set_picture(uint32_t width, uint32_t height, boo
 RL_RUNTIME_API const rl_touchpad_guest *rl_touchpad_current(void);
 /**
  * @brief True when this run uses the on-screen controller: a guest declared it and either the screen is a touch
- * screen (Android) or input.touch_pad.show is always. A guest declares the touchpad port only then.
+ * screen (Android) or input.touch_pad.show is always. The attached port is inert otherwise.
  */
 RL_RUNTIME_API bool rl_touchpad_wanted(void);
 /** @brief Says whether the screen is a touch screen (true by default on Android only). */

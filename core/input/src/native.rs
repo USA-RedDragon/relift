@@ -900,58 +900,45 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
 /// The id of the on-screen controller's port.
 pub const TOUCHPAD_PORT: &str = "touchpad";
 
-const TOUCHPAD_CONTROLS: &[&str] = &[
-    "a",
-    "b",
-    "x",
-    "y",
-    "l",
-    "r",
-    "zl",
-    "zr",
-    "start",
-    "select",
-    "plus",
-    "minus",
-    "up",
-    "down",
-    "left",
-    "right",
-    "dpad_up",
-    "dpad_right",
-    "dpad_down",
-    "dpad_left",
-    "lstick",
-    "rstick",
-    "lstick_x",
-    "lstick_y",
-    "rstick_x",
-    "rstick_y",
-    "swap",
-    "layout",
-];
+const TOUCHPAD_CONTROLS: &str =
+    include_str!("../../../runtime/core/include/relift/touchpad_controls.h");
 
-/// The on-screen controller's port of a platform with a touch layout (`gb`,
-/// `gbc`, `gba`, `nds`, `switch`): the controls of `p1` it draws, each bound to its
-/// own shape (`touch:<control>`). The runtime merges each into the `p1`
-/// control of the same id. `None` for a platform without a layout.
+fn touch_slot(id: &str) -> Option<&'static str> {
+    TOUCHPAD_CONTROLS.lines().find_map(|line| {
+        let mut fields = line.trim().strip_prefix("ROW(")?.split('"');
+        (fields.nth(1)? == id).then(|| fields.nth(1)).flatten()
+    })
+}
+
+/// Mirror the first pad using the same shape vocabulary as the runtime.
+/// Keypads and other incomplete matches get no overlay, not a subset of keys.
 pub fn touchpad_port(platform: &str) -> Option<Port> {
-    if !matches!(platform, "gb" | "gbc" | "gba" | "nds" | "switch") {
+    let set = native_ports(platform).ok()?;
+    let pad = set.ports().first()?;
+    let mut controls = Vec::new();
+    let mut slots = std::collections::HashSet::new();
+    for c in &pad.controls {
+        if matches!(c.id.as_str(), "home" | "power" | "reset") {
+            continue;
+        }
+        let slot = touch_slot(&c.id)?;
+        if !slots.insert(slot) {
+            return None;
+        }
+        let mut t = Control::new(&c.id, c.kind).bound(&format!("touch:{slot}"));
+        t.label.clone_from(&c.label);
+        t.origin = Origin::Host;
+        controls.push(t);
+    }
+    if !["a", "b"].iter().all(|id| slots.contains(id))
+        || !["", "dpad_"].iter().any(|prefix| {
+            ["up", "down", "left", "right"]
+                .iter()
+                .all(|id| slots.contains(format!("{prefix}{id}").as_str()))
+        })
+    {
         return None;
     }
-    let set = native_ports(platform).ok()?;
-    let p1 = set.port("p1")?;
-    let controls = p1
-        .controls
-        .iter()
-        .filter(|c| TOUCHPAD_CONTROLS.contains(&c.id.as_str()))
-        .map(|c| {
-            let mut t = Control::new(&c.id, c.kind).bound(&format!("touch:{}", c.id));
-            t.label.clone_from(&c.label);
-            t.origin = Origin::Host;
-            t
-        })
-        .collect();
     let mut port =
         Port::new(TOUCHPAD_PORT, "On-screen controller", controls).labeled("On-screen controller");
     port.origin = Origin::Host;

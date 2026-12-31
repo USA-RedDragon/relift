@@ -21,3 +21,18 @@ const rl_port_decl rl_ngp_ports[] = {
     { "p1", "Neo Geo Pocket pad", 8, rl_ngp_ports_0 },
 };
 const uint32_t rl_ngp_ports_count = 1;
+
+static const rl_control_decl rl_ngp_ports_touchpad_0[] = {
+    { "up", 0, "touch:up", "Stick up" },
+    { "down", 0, "touch:down", "Stick down" },
+    { "left", 0, "touch:left", "Stick left" },
+    { "right", 0, "touch:right", "Stick right" },
+    { "a", 0, "touch:a", "A" },
+    { "b", 0, "touch:b", "B" },
+    { "option", 0, "touch:start", "Option" },
+};
+
+const rl_port_decl rl_ngp_ports_touchpad[] = {
+    { "touchpad", "On-screen controller", 7, rl_ngp_ports_touchpad_0 },
+};
+const uint32_t rl_ngp_ports_touchpad_count = 1;
