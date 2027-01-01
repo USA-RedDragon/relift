@@ -217,8 +217,8 @@ fn compare_one(cpu: &mut Cpu, t: &J, r: &J, detail: &mut String) -> Vec<String> 
     for (k, v) in cpu.dump() {
         let want = fin.get(&k).map_or(0, J::num);
         if want != v {
-            diffs.push(format!("{k}"));
             let _ = write!(detail, " {k}={v:#x}/{want:#x}");
+            diffs.push(k);
         }
     }
     let rep = cpu.r(regs::REP);
