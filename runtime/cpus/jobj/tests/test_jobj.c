@@ -2299,7 +2299,7 @@ static void body_counter(rl_j_env *e, rl_j_ref self)
             rl_host_yield();
         counter = v + 1;
         rl_j_monitor_exit(e, shared_obj);
-        if (e->poll)
+        if (__atomic_load_n(&e->poll, __ATOMIC_RELAXED))
             rl_j_safepoint(e);
     }
 }
@@ -2344,7 +2344,7 @@ static void body_allocator(rl_j_env *e, rl_j_ref self)
             break;
         set_root_slot(k, n);
         rl_j_new(e, &cls[C_OBJECT]);
-        if (e->poll)
+        if (__atomic_load_n(&e->poll, __ATOMIC_RELAXED))
             rl_j_safepoint(e);
     }
     __atomic_fetch_add(&alloc_done, 1, __ATOMIC_ACQ_REL);
@@ -2491,7 +2491,7 @@ static void body_spinner(rl_j_env *e, rl_j_ref self)
     (void)self;
     while (!ld(&spin_quit) && !e->exc) {
         __atomic_fetch_add(&spins, 1, __ATOMIC_ACQ_REL);
-        if (e->poll)
+        if (__atomic_load_n(&e->poll, __ATOMIC_RELAXED))
             rl_j_safepoint(e);
     }
 }
@@ -2727,7 +2727,7 @@ static bool spin_until_flag(rl_j_env *e, long limit)
     for (long i = 0; i < limit; i++) {
         if (spin_flag)
             return true;
-        if (e->poll)
+        if (__atomic_load_n(&e->poll, __ATOMIC_RELAXED))
             rl_j_safepoint(e);
     }
     return spin_flag != 0;
