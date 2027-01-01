@@ -22,7 +22,7 @@ pub struct Session<'a> {
     settings: &'a Settings,
     target: Option<cross::Target>,
     cross: Option<cross::Build>,
-    wasi: bool,
+    wasi_game: Option<bool>,
     command_name: Option<String>,
     command: std::cell::RefCell<Option<crate::layers::CommandTarget>>,
     command_program: Option<(String, &'static str)>,
@@ -38,7 +38,7 @@ impl<'a> Session<'a> {
             settings,
             target,
             cross: None,
-            wasi: false,
+            wasi_game: None,
             command_name: None,
             command: std::cell::RefCell::new(None),
             command_program: None,
@@ -161,7 +161,7 @@ impl Toolkit for Session<'_> {
 
     fn stamp(&self, info: &mut Info) -> Result<(), BoxError> {
         crate::kind::stamp(info)?;
-        crate::cpu::stamp(info, self.settings, self.cross.is_none() && !self.wasi)
+        crate::cpu::stamp(info, self.settings, self.cross.is_none() && !self.wasi())
     }
 
     fn write_info(&self, cdir: &Path, info: &Info) -> Result<PathBuf, BoxError> {
@@ -280,7 +280,7 @@ impl Toolkit for Session<'_> {
     }
 
     fn wasi(&self) -> bool {
-        self.wasi
+        self.wasi_game.is_some()
     }
 
     fn command_name(&self) -> Result<Option<String>, BoxError> {
@@ -413,7 +413,9 @@ impl Toolkit for Session<'_> {
     }
 
     fn wasi_settings(&self, dir: &Path, settings: &[Setting]) -> Result<PathBuf, BoxError> {
-        crate::wasm_c::write_settings(dir, settings)
+        let path = dir.join("game_settings.c");
+        relift_cache::write_if_changed(&path, self.settings_c(settings, &[]).as_bytes())?;
+        Ok(path)
     }
 
     fn compile_wasi(
@@ -443,7 +445,12 @@ impl Toolkit for Session<'_> {
     }
 
     fn settings_c(&self, settings: &[Setting], defaults: &[(String, String)]) -> String {
-        crate::game_settings::generate_c(settings) + &crate::game_settings::defaults_c(defaults)
+        let mut source = crate::game_settings::generate_c(settings)
+            + &crate::game_settings::defaults_c(defaults);
+        if let Some(game) = self.wasi_game {
+            source.push_str(&crate::wasm_c::game_kind(game));
+        }
+        source
     }
 
     fn compile_with(
@@ -554,7 +561,8 @@ pub fn build_wasi(
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
     let mut session = Session::new(stage.key, settings, None);
-    session.wasi = true;
+    let key = crate::kind::read(Path::new(crate::projectfile::FILE))?;
+    session.wasi_game = Some(crate::kind::resolve(stage.key, key));
     (stage.build)(&mut session, mods, release, ui).map(drop)
 }
 

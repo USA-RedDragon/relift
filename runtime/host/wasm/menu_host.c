@@ -7,6 +7,7 @@
 #include "core.h"
 #include "menu_wire.h"
 
+#include <relift/appinfo.h>
 #include <relift/menu.h>
 #include <relift/mouse.h>
 #include <relift/settings.h>
@@ -158,8 +159,12 @@ static void *asset(const char *name, size_t *len)
     return data;
 }
 
+extern int rl_wasm_is_game(void) __attribute__((weak));
+
 void rl_wasm_menu_start(const char *id, const char *name, int argc, char **argv)
 {
+    if (rl_wasm_is_game)
+        rl_app_set_game(rl_wasm_is_game());
     /* the same per-user folder a desktop run uses, as an absolute path under the page's /data */
     setenv("XDG_DATA_HOME", "/data", 1);
     setenv("HOME", "/data", 1);

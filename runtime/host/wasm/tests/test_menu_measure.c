@@ -1,4 +1,5 @@
 #include <string.h>
+#include <relift/appinfo.h>
 #include <relift/input.h>
 #include <relift/menu.h>
 #include <relift/settings.h>
@@ -56,6 +57,10 @@ static void quiet_frame(void)
     EXPECT(p->connected);
     EXPECT(!p->buttons && !p->lx && !p->ly && !p->rx && !p->ry);
 }
+
+static int game;
+int rl_wasm_is_game(void);
+int rl_wasm_is_game(void) { return game; }
 
 int main(void)
 {
@@ -171,5 +176,11 @@ int main(void)
     last_overlay = 0;
     EXPECT(!rl_wasm_menu_frame());
     EXPECT(last_overlay == 12 + 844 * 390 * 4);
+    game = 1;
+    rl_wasm_menu_start("test", "Test", 0, NULL);
+    EXPECT(rl_app_is_game());
+    game = 0;
+    rl_wasm_menu_start("test", "Test", 0, NULL);
+    EXPECT(!rl_app_is_game());
     return failures ? 1 : 0;
 }

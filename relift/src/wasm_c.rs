@@ -14,13 +14,11 @@ pub(crate) fn save_marker(guest: &str, rom: &[u8]) -> String {
     )
 }
 
-pub(crate) fn write_settings(
-    dir: &Path,
-    settings: &[relift_info::Setting],
-) -> Result<PathBuf, BoxError> {
-    let path = dir.join("game_settings.c");
-    relift_cache::write_if_changed(&path, crate::game_settings::generate_c(settings).as_bytes())?;
-    Ok(path)
+pub(crate) fn game_kind(game: bool) -> String {
+    format!(
+        "\nint rl_wasm_is_game(void) {{ return {}; }}\n",
+        i32::from(game)
+    )
 }
 
 pub(crate) fn console_sources(runtime: &Path) -> impl Iterator<Item = PathBuf> {
