@@ -121,11 +121,18 @@ static int check_extra(long count)
 
 static int run(void)
 {
-#if defined(__x86_64__)
     unsigned header[2] = { 0x20080522u, 0 }, caps[6];
-    if (call(get_caps, (long)header, (long)caps, 0, 0, 0, 0) || caps[0] || caps[1] || caps[2] || caps[3] || caps[4] || caps[5])
+    if (call(get_caps, (long)header, (long)caps, 0, 0, 0, 0) || caps[0] || caps[1] || caps[3] || caps[4])
         return 11;
-#endif
+    if (emit(caps[2]) || emit(caps[5]))
+        return 11;
+    if (caps[2] || caps[5]) {
+        unsigned empty[6] = { 0 };
+        if (call(set_caps, (long)header, (long)empty, 0, 0, 0, 0) ||
+            call(get_caps, (long)header, (long)caps, 0, 0, 0, 0) ||
+            caps[0] || caps[1] || caps[2] || caps[3] || caps[4] || caps[5])
+            return 11;
+    }
     if (read_ids(ids) || !ids[0] || ids[0] != ids[1] || ids[0] != ids[2] || ids[3] != ids[4] || ids[3] != ids[5])
         return 12;
     long n = call(groups, 65536, (long)list, 0, 0, 0, 0);
