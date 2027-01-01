@@ -149,6 +149,12 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
             return;
     }
     switch (kind) {
+    case RL_WIRE_SETTINGS:
+        if (!a && !open)
+            rl_menu_open(RL_MENU_SETTINGS, false);
+        else if (a == 1 && open && !rl_menu_launcher())
+            rl_menu_close();
+        break;
     case RL_WIRE_SECONDARY_PAD:
         g_secondary_pad = (rl_input_pad){ 0 };
         if ((uint32_t)a & (1u << 17)) {
@@ -184,9 +190,11 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
         break;
     case RL_WIRE_TOUCH:
         if ((a & 3) <= RL_TOUCHPAD_CANCEL && a >= 0) {
-            if (open)
+            if (open) {
+                if ((a & 3) >= RL_TOUCHPAD_UP)
+                    rl_touchpad_finger((uint64_t)(a >> 2), RL_TOUCHPAD_CANCEL, (float)b, (float)c);
                 rl_menu_pointer(a & 3, (float)b, (float)c);
-            else
+            } else
                 rl_touchpad_finger((uint64_t)(a >> 2), a & 3, (float)b, (float)c);
         }
         break;

@@ -1,5 +1,6 @@
 """Build the synthetic GB cartridge; verify its P1-driven palette over the host channel in Wasmtime."""
 
+import base64
 from pathlib import Path
 import runpy
 import subprocess
@@ -39,6 +40,9 @@ assert template.count(identity) == 1
 inputs = b'\n'.join(line.removeprefix(b'export ') for line in
                     (root / 'runtime/host/wasm/input.js').read_bytes().splitlines())
 template = template.replace(b"'RELIFT_BROWSER_INPUT';", inputs)
+fonts = root / 'assets/fonts'
+template = template.replace(b'RELIFT_MENU_FONT', base64.b64encode((fonts / 'NotoSans-Bold.ttf').read_bytes()))
+template = template.replace(b'RELIFT_FONT_LICENSE', base64.b64encode((fonts / 'LICENSE-NotoSans.txt').read_bytes()))
 assert viewer == template.replace(identity, b'<p id="game-title">RELIFTCB</p>')
 assert (work / 'licenses/runtime-NOTICES').is_file()
 with subprocess.Popen([relift, 'serve-web', '--port', '0'], cwd=work, text=True, stdout=subprocess.PIPE) as server:

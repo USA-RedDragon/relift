@@ -1,7 +1,7 @@
 /** Browser physical devices to menu_wire.h events. Console bindings live in ports.c. */
 export const KIND = Object.freeze({
     view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8,
-    device: 9, rawPad: 10, hidKey: 11, mouse: 12, secondaryPad: 13, theme: 17,
+    device: 9, rawPad: 10, hidKey: 11, mouse: 12, secondaryPad: 13, theme: 17, settings: 18,
 });
 
 export function encode(kind, a = 0, b = 0, c = 0) {
@@ -95,4 +95,46 @@ export function forwardPad(run, state) {
     const [x, y, , ry] = state.axes.map(stick);
     if ((x !== last.x || y !== last.y || ry !== last.ry) && run.events.push(encode(KIND.axes, x, y, ry)))
         Object.assign(last, {x, y, ry});
+}
+
+/** The run area's size in physical pixels, and the scale (CSS pixels to physical, times 1000 on the wire). */
+export function viewMessage(area, scale) {
+  return encode(KIND.view, Math.round(area.w * scale), Math.round(area.h * scale), Math.round(scale * 1000));
+}
+
+/** What the page has: `touch` (a touch screen) and how many gamepads are connected. */
+export function deviceMessage(touch, pads) {
+  return encode(KIND.device, touch ? 1 : 0, pads, 0);
+}
+
+const PHASE = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3 };
+
+/**
+ * A pointer event as the guest's message, or null when it is not for the program: a finger or pen contact
+ * inside `area` keeps its id. The mouse uses relative movement when requested; otherwise menu coordinates
+ * and contact coordinates go out in physical pixels.
+ */
+export function pointerMessage(e, area, scale, relativeMouse = false, captured = false) {
+  const phase = PHASE[e.type];
+  if (!area || phase === undefined) return null;
+  const x = e.clientX - area.x, y = e.clientY - area.y;
+  if (!captured && e.type !== 'pointerup' && e.type !== 'pointercancel' && (x < 0 || y < 0 || x > area.w || y > area.h)) return null;
+  if (relativeMouse && e.pointerType === 'mouse') {
+    return encode(KIND.mouse, phase === 3 ? 0 : e.buttons & 7,
+      phase === 1 ? e.movementX : 0, phase === 1 ? e.movementY : 0);
+  }
+  const px = Math.round(x * scale), py = Math.round(y * scale);
+  if (e.pointerType === 'pen' && e.type === 'pointermove' && !e.buttons) return null;
+  if (e.pointerType === 'touch' || e.pointerType === 'pen') return encode(KIND.touch, (e.pointerId << 2) | phase, px, py);
+  if (e.pointerType === 'mouse') return encode(KIND.pointer, phase, px, py);
+  return null;
+}
+
+/** Keeps the program's overlay from its 'M' messages (menu_wire.h) and hands out each change whole. */
+export class OverlayAssembler {
+  apply(payload) {
+    const v = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    const [width, height, x, y, w, h] = [0, 2, 4, 6, 8, 10].map((o) => v.getUint16(o, true));
+    return { width, height, x, y, w, h, rgba: payload.slice(12, 12 + w * h * 4) };
+  }
 }

@@ -9,6 +9,10 @@ body { max-width: 42rem; margin: 8vh auto; padding: 1rem; background:#101920; co
 input,output { display:block; margin: .5rem 0 1rem; font:inherit }
 input { max-width:95%; padding:.4rem; color:inherit; background:#20333f; border:1px solid #55727e }
 canvas { width:min(100%,480px); image-rendering:pixelated }
+#stage.runtime { position:relative; width:100vw; margin-left:calc(50% - 50vw); height:calc(100dvh - 48px); touch-action:none; user-select:none; scroll-margin-top:48px }
+#stage.runtime canvas { position:absolute; top:0; left:0; width:100%; height:100%; object-fit:contain }
+#stage #overlay { pointer-events:none; object-fit:fill; image-rendering:auto }
+#stage:not(.runtime) #overlay { display:none }
 output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 #game-menu { box-sizing:border-box; margin:0; border:0; max-width:none; max-height:none; width:100vw; height:100dvh;
     background:#14161a; color:#fff; padding:0; font:clamp(18px,1.58vw,30px)/1.48 system-ui,sans-serif }
@@ -27,11 +31,11 @@ output { color:#8ae7bf } pre { white-space:pre-wrap; overflow-wrap:anywhere }
 #notice-heading { font-size:clamp(28px,2.55vw,49px); line-height:1.19; letter-spacing:-.025em; overflow-wrap:anywhere }
 #game-menu button { cursor:pointer; color:inherit; font:inherit; background:none; border:none; border-radius:8px; min-height:44px }
 #game-menu button:focus-visible,#game-menu [tabindex]:focus-visible,#game-menu a:focus-visible { outline:2px solid #8ab4ff; outline-offset:-2px }
-#game-menu #resume-game,#game-settings,input::file-selector-button {
+#game-menu #resume-game,#game-settings,#licenses,input::file-selector-button {
     flex:none; cursor:pointer; background:#8ab4ff; color:#0b1a33; border:1px solid transparent;
     min-height:44px; padding:6px 18px; border-radius:999px; font:700 .9em/1.48 system-ui,sans-serif;
 }
-#game-menu #resume-game:hover,#game-settings:hover,input::file-selector-button:hover { background:#afccff }
+#game-menu #resume-game:hover,#game-settings:hover,#licenses:hover,input::file-selector-button:hover { background:#afccff }
 input::file-selector-button { margin-inline-end:.5em }
 #game-menu #notice-back { display:flex; align-items:center; justify-content:center; width:40px; flex:none; padding:4px 8px }
 #game-menu[data-page="list"] #notice-back { display:none }
@@ -88,6 +92,7 @@ input::file-selector-button { margin-inline-end:.5em }
     <input id="notices-file" type="file"></label>
 <output>Waiting for a module</output>
 <button type="button" id="game-settings">Settings</button>
+<button type="button" id="licenses" hidden>Licenses</button>
 <dialog id="game-menu" aria-labelledby="notice-heading">
     <header>
         <div id="game-identity">
@@ -113,7 +118,7 @@ input::file-selector-button { margin-inline-end:.5em }
     <footer id="notice-hint"></footer>
 </dialog>
 <template id="notice-external-icon"><svg class="notice-external" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4H4v12h12v-6M10 4h6v6M16 4 9 11"/></svg></template>
-<canvas hidden width="160" height="144"></canvas>
+<div id="stage"><canvas hidden tabindex="-1" width="160" height="144"></canvas><canvas id="overlay" width="0" height="0"></canvas></div>
 <pre></pre>
 <script id="notice-wasm" type="application/octet-stream" data-source="7c480a17c10fa2261cf565c1cc1c511fa877667a75da3bf8e1c15461d25d53e0">
 AGFzbQEAAAABRwxgAn9/AX9gA39/fwF/YAAAYAR/f39/AX9gA39/fwBgAn9/AGAEf39/fwBgAX8Bf2AFf39/f38AYAF/AGAAAX9g
@@ -339,6 +344,8 @@ oktmGqhwi0vCo1FsxxnoktEkBpnWhTUO9HCgahAWwaQZCGw3Hkx3SCe1vLA0swwcOUqq2E5Pypxb828u
 x4z6/76Q62xQpPej+b7yeHHGPCEtLSByZWxpZnQ6Y2FyZ28taWRlbnRpdGllcy12MSAAAAAAAAAAAAAAAAAAAAAAPCEtLSByZWxp
 ZnQ6cnVzdC10ZXh0IAAAAAAAAAAAAAA8IS0tIHJlbGlmdDplbmQtY2FyZ28taWRlbnRpdGllcy12MSAA
 </script>
+<script type="application/octet-stream" id="menu-font">RELIFT_MENU_FONT</script>
+<script type="application/octet-stream" id="font-license">RELIFT_FONT_LICENSE</script>
 <script id="notice-parser">
 // Only marshal bytes and views. All framing, validation, sorting and URL policy live in menu_notices.c.
 let noticeModule;
@@ -422,7 +429,19 @@ function element(tag, content) {
     node.textContent = content;
     return node;
 }
+function menuAsset(id) {
+    const encoded = document.getElementById(id).textContent;
+    return Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+}
+const fontLicense = new TextDecoder().decode(menuAsset('font-license'));
+const fontNotice = new TextEncoder().encode(`===== Noto Sans Bold =====
+Group: Game fonts
+License: SIL Open Font License 1.1
+
+${fontLicense}`);
+let noticeBytes;
 function setNotices(bytes) {
+    noticeBytes = bytes;
     try { noticeData = parseRuntimeNotices(bytes); noticeError = ''; }
     catch (e) { noticeData = null; noticeError = String(e.message); }
 }
@@ -473,7 +492,11 @@ function listNotices() {
     noticeList.replaceChildren();
     if (!noticeData) noticeList.append(element('p', noticeError || 'The bundled license notices file is missing.'));
     let group;
-    for (const row of noticeData ?? []) {
+    const rows = [...(noticeData ?? [])];
+    const [font] = parseRuntimeNotices(fontNotice);
+    const index = rows.findIndex(row => row.group === font.group);
+    rows.splice(index < 0 ? rows.length : index, 0, font);
+    for (const row of rows) {
         if (group !== row.group) noticeList.append(element('h3', group = row.group));
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -534,7 +557,7 @@ function tickNoticeMenu(t) {
     if (key !== noticePad) {
         noticePad = key;
         noticeRepeat = t + 385;
-        if (key === 'Menu') gameMenu.open ? gameMenu.close() : openGameMenu();
+        if (key === 'Menu' && (!sharedMenu || gameMenu.open)) gameMenu.open ? gameMenu.close() : openGameMenu();
         else if (gameMenu.open && key) noticeNav(key);
     } else if (gameMenu.open && ['Up','Down','Left','Right'].includes(key) && t >= noticeRepeat) {
         noticeRepeat = t + 75;
@@ -546,18 +569,22 @@ requestAnimationFrame(tickNoticeMenu);
 <script type="text/plain" id="stream-worker">
 'use strict';
 /** The program blocks on /relift/in until the page supplies device events and the frame response. */
-onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
+onmessage = ({data: {bytes, args, sab, saved = new Map(), assets = new Map()}}) => {
     const ctl = new Int32Array(sab);
     let due, period = 0;
-    let legend, menuF12, memory, seen = 0, inbuf = new Uint8Array(0), outbuf = new Uint8Array(0);
+    let legend, menuF12, menuOpen, lastMenu = false, memory, seen = 0, inbuf = new Uint8Array(0), outbuf = new Uint8Array(0);
     const view = () => new DataView(memory.buffer), mem = () => new Uint8Array(memory.buffer);
     const exit = {};
     const enc = args.map(s => new TextEncoder().encode(s + '\0'));
-    const OUT = 5, IN = 6;
+    const OUT = assets.size ? 6 : 5, IN = OUT + 1;
     const files = new Map([['/relift/out', OUT], ['/relift/in', IN]]);
     const dirs = new Set(['/relift', '/data']), dirFds = new Map([[3, '/relift'], [4, '/data']]);
     const handles = new Map();
-    let nextFd = 7;
+    if (assets.size) {
+        dirFds.set(5, '/assets');
+        for (const dir of ['/assets', '/assets/fonts', '/assets/licenses']) dirs.add(dir);
+    }
+    let nextFd = IN + 1;
     for (const path of saved.keys()) {
         for (let p = path.lastIndexOf('/'); p > 0; p = path.lastIndexOf('/', p - 1)) dirs.add(path.slice(0, p));
     }
@@ -625,6 +652,10 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
                 const d = new DataView(body.buffer);
                 const pixels = body.slice(4);
                 postMessage({video: pixels.buffer, w: d.getUint16(0, true), h: d.getUint16(2, true)}, [pixels.buffer]);
+            } else if (kind === 'M' && n >= 12) {
+                postMessage({overlay: body}, [body.buffer]);
+            } else if (kind === 'P' && n === 8) {
+                postMessage({picture: body}, [body.buffer]);
             } else if (kind === 'A') {
                 postMessage({audio: body.buffer}, [body.buffer]);
             } else if (kind === 'H' && n === 3 && body[0] < 4) {
@@ -657,6 +688,8 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
             const end = text.indexOf(0);
             if (end >= 0) postMessage({legend: new TextDecoder().decode(text.subarray(0, end)), menuKey: menuF12?.() ? 'F12' : 'F1'});
         }
+        const menu = !!menuOpen?.();
+        if (menu !== lastMenu) postMessage({menu: lastMenu = menu});
         postMessage({want: true, paced: period > 0});
         for (;;) {
             if (Atomics.load(ctl, 2)) return false;
@@ -687,11 +720,12 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
             return 0;
         },
         random_get(p, n) { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(new Uint8Array(memory.buffer, p + i, Math.min(n - i, 65536))); return 0; },
-        fd_prestat_get(fd, p) { if (fd > 4 || !dirFds.has(fd)) return EBADF; view().setUint8(p, 0); view().setUint32(p + 4, dirFds.get(fd).length, true); return 0; },
-        fd_prestat_dir_name(fd, p, n) { if (fd > 4 || !dirFds.has(fd)) return EBADF; mem().set(new TextEncoder().encode(dirFds.get(fd)).subarray(0, n), p); return 0; },
+        fd_prestat_get(fd, p) { if (fd >= OUT || !dirFds.has(fd)) return EBADF; view().setUint8(p, 0); view().setUint32(p + 4, dirFds.get(fd).length, true); return 0; },
+        fd_prestat_dir_name(fd, p, n) { if (fd >= OUT || !dirFds.has(fd)) return EBADF; mem().set(new TextEncoder().encode(dirFds.get(fd)).subarray(0, n), p); return 0; },
         path_create_directory(dir, p, n) {
             const path = resolve(dir, p, n);
             if (typeof path === 'number') return path;
+            if (path.startsWith('/assets/')) return ENOTCAPABLE;
             if (dirs.has(path) || files.has(path) || saved.has(path)) return EEXIST;
             dirs.add(path);
             return 0;
@@ -702,6 +736,15 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
             if (dirs.has(path)) {
                 if (oflags & 9) return EISDIR; // create or truncate
                 dirFds.set(nextFd, path);
+                view().setUint32(out, nextFd++, true);
+                return 0;
+            }
+            if (path.startsWith('/assets/')) {
+                if ((base & FD_WRITE) || (oflags & 9)) return ENOTCAPABLE;
+                const buf = assets.get(path);
+                if (!buf) return ENOENT;
+                if (oflags & 2) return ENOTDIR;
+                handles.set(nextFd, {path, buf, pos: 0, len: buf.length, readable: true, asset: true});
                 view().setUint32(out, nextFd++, true);
                 return 0;
             }
@@ -733,10 +776,10 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
         path_filestat_get(dir, flags, p, n, out) {
             const path = resolve(dir, p, n);
             if (typeof path === 'number') return path;
-            if (!dirs.has(path) && !files.has(path) && !saved.has(path)) return ENOENT;
+            if (!dirs.has(path) && !files.has(path) && !saved.has(path) && !assets.has(path)) return ENOENT;
             mem().fill(0, out, out + 64);
             mem()[out + 16] = dirs.has(path) ? 3 : 4;
-            view().setBigUint64(out + 32, BigInt(saved.get(path)?.length ?? 0), true);
+            view().setBigUint64(out + 32, BigInt(assets.get(path)?.length ?? saved.get(path)?.length ?? 0), true);
             return 0;
         },
         path_link() { return 52; }, // ENOSYS: no hard links
@@ -782,7 +825,16 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
             if (f.writable) { saved.set(f.path, f.buf.slice(0, f.len)); return publish(); }
             return 0;
         },
-        fd_seek() { return 70; },
+        fd_seek(fd, offset, whence, out) {
+            const file = handles.get(fd);
+            if (!file?.asset) return 70;
+            const at = [0, file.pos, file.len][whence] + Number(offset);
+            if (!Number.isSafeInteger(at) || at < 0) return EINVAL;
+            file.pos = at;
+            view().setBigUint64(out, BigInt(at), true);
+            return 0;
+        },
+        fd_tell(fd, out) { return wasi.fd_seek(fd, 0n, 1, out); },
         fd_read(fd, iovs, n, count) {
             if (fd === 0) { view().setUint32(count, 0, true); return 0; }
             if (handles.has(fd)) return transfer(handles.get(fd), iovs, n, count, false);
@@ -844,6 +896,7 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
         memory = instance.exports.memory;
         legend = instance.exports.relift_key_legend;
         menuF12 = instance.exports.relift_menu_f12;
+        menuOpen = instance.exports.relift_menu_open;
         if (fibers) {
             if (!instance.exports.__stack_pointer) throw new Error('Missing fiber stack pointer export');
             startFiber = WebAssembly.promising(instance.exports.relift_fiber_start);
@@ -875,6 +928,7 @@ function queueEvent(bytes) {
     return true;
 }
 function resetInput() {
+    cancelContacts();
     for (const code of heldKeys) queueEvent(keyMessage({code}, false));
     heldKeys.clear();
     pen = 0;
@@ -885,7 +939,8 @@ function sampleDevices(ctl) {
         const pads = blurred ? [] : Array.from(navigator.getGamepads?.() ?? [])
             .filter(p => p?.connected && p.mapping === 'standard');
         const state = read_pad(pads);
-        state.buttons &= ~(1 << 16);
+        if (sharedMenu) syncDevices(pads.length);
+        else state.buttons &= ~(1 << 16);
         forwardRawPad(deviceState, pads[0]);
         forwardPad(deviceState, state);
         forwardSecondaryPad(deviceState, pads[1]);
@@ -900,6 +955,88 @@ function sampleDevices(ctl) {
     pendingEvents.splice(0, offset / 24);
     Atomics.store(ctl, 5, offset);
     Atomics.store(ctl, 1, pen);
+}
+const stage = document.querySelector('#stage'), overlay = document.querySelector('#overlay');
+const licenses = document.querySelector('#licenses'), contacts = new Map(), assembler = new OverlayAssembler();
+const scheme = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+let sharedMenu = false, viewport, devices, dark;
+function syncView() {
+    const {left: x, top: y, width: w, height: h} = stage.getBoundingClientRect();
+    const scale = Math.min(globalThis.devicePixelRatio || 1, 2560 / Math.max(w, h), Math.sqrt(2400000 / (w * h)));
+    if (!viewport || w !== viewport.w || h !== viewport.h || scale !== viewport.scale) {
+        cancelContacts();
+        queueEvent(viewMessage({w, h}, scale));
+    }
+    return viewport = {x, y, w, h, scale};
+}
+function syncDevices(pads) {
+    syncView();
+    const touch = navigator.maxTouchPoints > 0;
+    if (devices?.touch !== touch || devices?.pads !== pads) {
+        queueEvent(deviceMessage(touch, pads));
+        devices = {touch, pads};
+    }
+    if (scheme && dark !== scheme.matches) {
+        dark = scheme.matches;
+        queueEvent(encode(KIND.theme, Number(dark)));
+    }
+}
+function cancelContact(id) {
+    if (!contacts.has(id)) return;
+    queueEvent(contacts.get(id) === 'mouse' ? encode(KIND.pointer, 3) : encode(KIND.touch, (id << 2) | 3));
+    contacts.delete(id);
+}
+function cancelContacts() {
+    for (const id of contacts.keys()) cancelContact(id);
+}
+function contact(e) {
+    if (!sharedMenu) return stylus(e);
+    if (canvas.hidden || gameMenu.open || blurred) return;
+    const id = e.pointerId;
+    if (e.type === 'lostpointercapture' || e.type === 'pointercancel') return cancelContact(id);
+    const area = syncView(), down = e.type === 'pointerdown', captured = contacts.has(id);
+    if (!down && !captured && !(e.pointerType === 'mouse' && e.type === 'pointermove')) return;
+    const packet = pointerMessage(e, area, area.scale, false, captured);
+    if (!packet) return;
+    if (down) {
+        stage.setPointerCapture(id);
+        contacts.set(id, e.pointerType);
+        canvas.focus({preventScroll: true});
+    } else if (e.type === 'pointerup') contacts.delete(id);
+    queueEvent(packet);
+    e.preventDefault();
+}
+function paintOverlay(payload) {
+    if (payload.length < 12) return;
+    const {width, height, x, y, w, h, rgba} = assembler.apply(payload);
+    if (!width || !height) {
+        overlay.width = overlay.height = 0;
+        canvas.focus({preventScroll: true});
+        return;
+    }
+    if (width > 2560 || height > 2560 || !w || !h || x + w > width || y + h > height || rgba.length !== w * h * 4) return;
+    if (overlay.width !== width || overlay.height !== height) {
+        overlay.width = width;
+        overlay.height = height;
+    }
+    const ctx = overlay.getContext('2d'), image = ctx.createImageData(w, h);
+    image.data.set(rgba);
+    for (let i = 0; i < rgba.length; i += 4) {
+        const alpha = rgba[i + 3];
+        if (alpha && alpha < 255) {
+            for (let j = i; j < i + 3; j++) image.data[j] = rgba[j] * 255 / alpha;
+        }
+    }
+    ctx.putImageData(image, x, y);
+}
+function placePicture(payload) {
+    const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    const [x, y, w, h] = [0, 2, 4, 6].map(i => view.getUint16(i, true));
+    const width = Math.round(viewport.w * viewport.scale), height = Math.round(viewport.h * viewport.scale);
+    Object.assign(canvas.style, {
+        left: w ? `${100 * x / width}%` : '', top: h ? `${100 * y / height}%` : '',
+        width: w ? `${100 * w / width}%` : '', height: h ? `${100 * h / height}%` : '',
+    });
 }
 function stylus(e) {
     if (!ds || canvas.hidden || gameMenu.open) return;
@@ -922,11 +1059,16 @@ function stylus(e) {
     pen = 0x1000 | (x << 16) | (y << 24);
 }
 for (const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
-    canvas.addEventListener(type, stylus);
+    stage.addEventListener(type, contact);
+stage.addEventListener('wheel', e => {
+    if (!sharedMenu || e.ctrlKey || !overlay.width) return;
+    queueEvent(encode(KIND.wheel, Math.round(e.deltaY * (e.deltaMode ? 100 : 1))));
+    e.preventDefault();
+}, {passive: false});
 let loaded, animation, worker;
 function key(event) {
     if (event.defaultPrevented) return;
-    if (event.code === menuKey && event.type === 'keydown') {
+    if ((!sharedMenu || gameMenu.open) && event.code === menuKey && event.type === 'keydown') {
         event.preventDefault();
         if (!event.repeat) gameMenu.open ? gameMenu.close() : openGameMenu();
         return;
@@ -938,6 +1080,10 @@ function key(event) {
     }
     const down = event.type === 'keydown';
     if (canvas.hidden || blurred || !portInput || (down && event.target?.matches?.('input,textarea,[contenteditable]'))) return;
+    if (sharedMenu && down && event.code === menuKey && !event.repeat) {
+        resetInput();
+        canvas.focus({preventScroll: true});
+    }
     const message = keyMessage(event, down);
     if (!message) return;
     if (!event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
@@ -1023,7 +1169,7 @@ function padRumble(getPad) {
 }
 
 let activeData, activeWrite = Promise.resolve(), lifecycleFlush, stopRumble;
-document.addEventListener('visibilitychange', () => { if (document.hidden) lifecycleFlush?.(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { resetInput(); lifecycleFlush?.(); } });
 window.addEventListener('pagehide', () => { lifecycleFlush?.(); stopRumble?.(); });
 async function stream(bytes, name, extra, exports = []) {
     if (!crossOriginIsolated) {
@@ -1036,6 +1182,8 @@ async function stream(bytes, name, extra, exports = []) {
     deviceState = {events: {push: queueEvent}};
     menuKey = 'F1';
     portInput = exports.some(e => e.name === 'relift_key_legend');
+    sharedMenu = exports.some(e => e.name === 'relift_controls_scheme');
+    viewport = devices = dark = undefined;
     stopRumble?.();
     worker?.terminate();
     lifecycleFlush = null;
@@ -1069,11 +1217,23 @@ async function stream(bytes, name, extra, exports = []) {
         if (waiting) { lifecyclePending = false; release(true); }
     };
     worker.onerror = e => { stopRumble?.(); resumeControls.hidden = true; statusLine.textContent = 'Worker failed: ' + e.message; };
+    let inSettings = false;
     worker.onmessage = ({data}) => {
         if (data.ready) {
             canvas.width = data.w; canvas.height = data.h; canvas.hidden = resumeControls.hidden = false; interval = data.ms;
             image = ctx.createImageData(data.w, data.h);
-            ds = data.w === 256 && data.h === 384;
+            ds = !sharedMenu && data.w === 256 && data.h === 384;
+            if (sharedMenu) {
+                stage.classList.toggle('runtime', true);
+                licenses.hidden = false;
+                licenses.onclick = () => { openGameMenu(); listNotices(); };
+                settingsButton.onclick = () => {
+                    resetInput();
+                    canvas.focus({preventScroll: true});
+                    queueEvent(encode(KIND.settings, Number(inSettings)));
+                };
+                stage.scrollIntoView({block: 'start'});
+            }
             canvas.style.touchAction = ds ? 'none' : '';
             statusLine.textContent = '';
         } else if ('legend' in data) {
@@ -1081,6 +1241,14 @@ async function stream(bytes, name, extra, exports = []) {
             resumeControls.firstElementChild.textContent = menuKey;
             resumeGame.ariaKeyShortcuts = menuKey;
             statusLine.textContent = [data.legend, ds && 'Tap the lower screen'].filter(Boolean).join(' · ');
+        } else if (sharedMenu && 'menu' in data) {
+            inSettings = data.menu;
+            settingsButton.textContent = inSettings ? 'Back to game' : 'Settings';
+            if (!inSettings && !gameMenu.open) canvas.focus({preventScroll: true});
+        } else if (sharedMenu && data.overlay) {
+            paintOverlay(data.overlay);
+        } else if (sharedMenu && data.picture) {
+            placePicture(data.picture);
         } else if (data.video) {
             if (data.w !== canvas.width || data.h !== canvas.height) {
                 canvas.width = data.w; canvas.height = data.h; image = ctx.createImageData(data.w, data.h);
@@ -1128,7 +1296,12 @@ async function stream(bytes, name, extra, exports = []) {
         }
         animation = requestAnimationFrame(tick);
     }
-    worker.postMessage({bytes, args: [name, ...extra], sab, saved: storage?.saved});
+    const assets = new Map();
+    if (sharedMenu) {
+        assets.set('/assets/fonts/0.ttf', menuAsset('menu-font'));
+        assets.set('/assets/licenses/runtime-NOTICES', noticeBytes ?? fontNotice);
+    }
+    worker.postMessage({bytes, args: [name, ...extra], sab, saved: storage?.saved, assets});
     animation = requestAnimationFrame(tick);
 }
 async function run(file) {
@@ -1139,6 +1312,15 @@ async function run(file) {
     canvas.hidden = resumeControls.hidden = true;
     resetInput();
     portInput = false;
+    if (sharedMenu) {
+        sharedMenu = false;
+        stage.classList.toggle('runtime', false);
+        licenses.hidden = true;
+        settingsButton.textContent = 'Settings';
+        settingsButton.onclick = openGameMenu;
+        overlay.width = overlay.height = 0;
+        canvas.removeAttribute('style');
+    }
     ds = false;
     canvas.style.touchAction = '';
     log.textContent = '';
@@ -1207,7 +1389,7 @@ async function readNoticeFile(file) {
         try {
             if (file.size >= noticeParser().limit()) throw invalidNotice();
             setNotices(new Uint8Array(await file.arrayBuffer()));
-        } catch { noticeData = null; noticeError = invalidNotice().message; }
+        } catch { noticeBytes = noticeData = null; noticeError = invalidNotice().message; }
     }
     if (gameMenu.open && noticeState !== 'settings') listNotices();
 }

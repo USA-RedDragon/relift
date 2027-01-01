@@ -100,6 +100,18 @@ TEST(wire_view_then_f1_opens_the_pause_sheet_and_the_overlay_covers_the_window)
     free(out);
 }
 
+TEST(wire_settings_button_opens_the_runtime_settings_without_toggling_the_pause_sheet)
+{
+    fresh("settings_button");
+    send(RL_WIRE_VIEW, 844, 390, 1000, 0);
+    send(18, 0, 0, 0, 1);
+    CHECK_EQ(rl_menu_state(), RL_MENU_SETTINGS);
+    send(18, 0, 0, 0, 2);
+    CHECK_EQ(rl_menu_state(), RL_MENU_SETTINGS);
+    send(18, 1, 0, 0, 3);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+}
+
 TEST(wire_calibration_uses_quiet_frame_samples_without_navigation)
 {
     fresh("measure");
@@ -509,6 +521,7 @@ TEST(wire_a_touch_with_its_id_presses_the_on_screen_button_and_lifting_releases_
 TEST(wire_two_fingers_hold_two_buttons_at_once)
 {
     fresh("chord");
+    rl_touchpad_set_clock(1000000000ull);
     rl_app_set_game(1);
     rl_touchpad_reset();
     rl_touchpad_declare(&g_tp_guest);
@@ -519,6 +532,15 @@ TEST(wire_two_fingers_hold_two_buttons_at_once)
     send(RL_WIRE_TOUCH, 1 << 2 | 0, (int32_t)ax, (int32_t)ay, 1);
     send(RL_WIRE_TOUCH, 2 << 2 | 0, (int32_t)bx, (int32_t)by, 2);
     CHECK(touch_value(0) > 0.5f && touch_value(1) > 0.5f);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F1, 1, 0, 3);
+    CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
+    send(RL_WIRE_TOUCH, 1 << 2 | 3, 0, 0, 4);
+    send(RL_WIRE_TOUCH, 2 << 2 | 2, (int32_t)bx, (int32_t)by, 5);
+    rl_menu_close();
+    rl_touchpad_set_clock(3000000000ull);
+    rl_touchpad_tick(3000000000ull);
+    CHECK_EQ(touch_value(0), 0.0f);
+    CHECK_EQ(touch_value(1), 0.0f);
 }
 
 TEST(wire_f12_opens_the_menu_of_a_full_keyboard_guest_and_f1_then_reaches_it)

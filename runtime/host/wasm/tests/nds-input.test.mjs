@@ -11,31 +11,46 @@ const page = html.split('<script>').at(-1).split('</script>')[0];
 const worker = html.split('id="stream-worker">')[1].split('</script>')[0];
 
 // Drive the page's actual key, pointer, frame request and Atomics handlers.
-async function viewer(w = 256, h = 384) {
+async function viewer(w = 256, h = 384, menu = false) {
     const events = {}, buttons = [], axes = [], on = (name, fn, opts) => { if (!opts?.capture) events[name] = fn; };
     const canvas = {
-        style: {}, addEventListener: on, setPointerCapture() {},
+        style: {}, addEventListener: on, setPointerCapture() {}, focus() {}, scrollIntoView() {}, classList: {toggle() {}},
         getBoundingClientRect: () => ({left: 10, top: 20, width: 512, height: 768}),
         getContext: () => ({createImageData() {}}),
     };
+    const settingsButton = {}, licenses = {}, paints = [];
+    const overlay = {getContext: () => ({
+        createImageData: (w, h) => ({data: new Uint8ClampedArray(w * h * 4)}),
+        putImageData: (image, x, y) => paints.push([x, y, ...image.data]),
+    })};
     let tick, port, sab;
     const context = vm.createContext({
-        window: new EventTarget(), navigator: {getGamepads: () => [{connected: buttons.length !== 0, mapping: 'standard', buttons, axes}]},
+        window: new EventTarget(), settingsButton, menuAsset: () => new Uint8Array(), noticeBytes: null, fontNotice: new Uint8Array(), devicePixelRatio: 2, matchMedia: () => ({matches: true}),
+        navigator: {maxTouchPoints: 5, getGamepads: () => [{connected: buttons.length !== 0, mapping: 'standard', buttons, axes}]},
         crossOriginIsolated: true, Blob, URL, performance, crypto, TextEncoder, TextDecoder, location: {href: 'file:///game/'},
-        document: Object.assign(new EventTarget(), {querySelector: s => s === 'canvas' ? canvas : {}}),
+        document: Object.assign(new EventTarget(), {querySelector: s => s === 'canvas' || s === '#stage' ? canvas : s === '#overlay' ? overlay : s === '#licenses' ? licenses : {}}),
         gameMenu: {open: false}, resumeControls: {firstElementChild: {}}, resumeGame: {}, noticePicker: {},
         addEventListener: on, requestAnimationFrame: fn => { tick = fn; },
         Worker: class { postMessage(data) { port = this; sab = data.sab; } },
     });
     vm.runInContext(page, context);
-    await vm.runInContext("stream(new Uint8Array(), 'game', [], [{name:'relift_key_legend'}])", context);
+    const exports = [{name: 'relift_key_legend'}];
+    if (menu) exports.push({name: 'relift_controls_scheme'});
+    await context.stream(new Uint8Array(), 'game', [], exports);
     port.onmessage({data: {ready: true, w, h, ms: 16}});
     return {
-        buttons, axes, sab, resume: context.resumeControls.firstElementChild, shortcut: context.resumeGame,
+        buttons, axes, sab, settingsButton, paints, overlay, canvas, resume: context.resumeControls.firstElementChild, shortcut: context.resumeGame,
         configure(data) { port.onmessage({data}); },
         key(code, type = 'keydown') { events[type]({type, code, preventDefault() {}}); },
         pen(type, x = 0, y = 0, pointerId = 1) {
-            events[type]?.({type, pointerId, button: 0, clientX: x + 10, clientY: y + 20, preventDefault() {}});
+            events[type]?.({type, pointerId, pointerType: 'touch', button: 0, clientX: x + 10, clientY: y + 20, preventDefault() {}});
+        },
+        packets() {
+            this.sample();
+            const words = new Int32Array(sab);
+            const events = [];
+            for (let i = 6; i < 6 + words[5] / 4; i += 6) events.push([...words.slice(i + 2, i + 6)]);
+            return events;
         },
         sample() {
             port.onmessage({data: {want: true}});
@@ -44,6 +59,45 @@ async function viewer(w = 256, h = 384) {
         },
     };
 }
+
+test('runtime controls use the shared viewport, theme, physical contacts and settings wire', async () => {
+    const v = await viewer(160, 160, true);
+    assert.deepEqual(v.packets(), [[1, 1024, 1536, 2000], [9, 1, 0, 0], [17, 1, 0, 0]]);
+    v.pen('pointerdown', 25, 120, 7);
+    v.pen('pointerdown', 360, 120, 8);
+    v.pen('pointermove', -3, 65, 7);
+    assert.deepEqual(v.packets(), [[8, 28, 50, 240], [8, 32, 720, 240], [8, 29, -6, 130]]);
+    v.pen('lostpointercapture', 0, 0, 7);
+    v.pen('blur');
+    assert.deepEqual(v.packets(), [[8, 31, 0, 0], [8, 35, 0, 0]]);
+    v.pen('focus');
+    v.key('F1');
+    v.key('F1', 'keyup');
+    assert.deepEqual(v.packets(), [[5, 1, 1, 0], [5, 1, 0, 0]]);
+    v.settingsButton.onclick();
+    assert.deepEqual(v.packets(), [[18, 0, 0, 0]]);
+    v.configure({menu: true});
+    assert.equal(v.settingsButton.textContent, 'Back to game');
+    v.settingsButton.onclick();
+    assert.deepEqual(v.packets(), [[18, 1, 0, 0]]);
+    v.configure({menu: false});
+    assert.equal(v.settingsButton.textContent, 'Settings');
+});
+
+test('the stage paints premultiplied dirty rectangles and uses the runtime picture placement', async () => {
+    const v = await viewer(160, 160, true);
+    v.sample();
+    v.configure({picture: Uint8Array.of(0,1,0,0,0,2,0,3)});
+    assert.equal(v.canvas.style.left, '25%');
+    assert.equal(v.canvas.style.width, '50%');
+    assert.equal(v.canvas.style.height, '50%');
+    v.configure({overlay: Uint8Array.of(0,4,0,6,10,0,20,0,1,0,1,0,60,30,0,85)});
+    assert.deepEqual(v.paints, [[10,20,180,90,0,85]]);
+    v.configure({overlay: new Uint8Array(12)});
+    assert.equal(v.overlay.width, 0);
+    v.configure({picture: new Uint8Array(8)});
+    assert.equal(v.canvas.style.width, '');
+});
 
 test('standard keys go to the event channel, not the frame word', async () => {
     const v = await viewer(160, 144);

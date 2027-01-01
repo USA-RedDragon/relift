@@ -36,7 +36,16 @@ fn inline_script(source: &str) -> String {
 
 fn viewer_template() -> String {
     let input = inline_script(include_str!("../../../runtime/host/wasm/input.js"));
-    include_str!("../../../runtime/host/wasm/index.html").replace("'RELIFT_BROWSER_INPUT';", &input)
+    include_str!("../../../runtime/host/wasm/index.html")
+        .replace("'RELIFT_BROWSER_INPUT';", &input)
+        .replace(
+            "RELIFT_MENU_FONT",
+            &crate::identity::base64(include_bytes!("../../../assets/fonts/NotoSans-Bold.ttf")),
+        )
+        .replace(
+            "RELIFT_FONT_LICENSE",
+            &crate::identity::base64(include_bytes!("../../../assets/fonts/LICENSE-NotoSans.txt")),
+        )
 }
 
 fn render_viewer(title: &str) -> String {

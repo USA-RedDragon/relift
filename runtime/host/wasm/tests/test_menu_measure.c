@@ -16,9 +16,22 @@ static int frame_clock(clockid_t id, struct timespec *t)
     t->tv_nsec = frame_ns % 1000000000ull;
     return 0;
 }
+#include "channel.h"
+#include <relift/touchpad_layout.h>
+
+static size_t last_overlay;
+static bool capture_overlay(const uint8_t *data, size_t size)
+{
+    (void)data;
+    last_overlay = size;
+    return true;
+}
+
+#define rl_channel_overlay capture_overlay
 #define clock_gettime frame_clock
 #include "../menu_host.c"
 #undef clock_gettime
+#undef rl_channel_overlay
 
 
 _Static_assert(RL_WIRE_RAW_PAD == 10, "raw pad wire kind");
@@ -135,5 +148,28 @@ int main(void)
     frame_ns += RL_MENU_REPEAT_DELAY * 1000000ull;
     EXPECT(rl_wasm_menu_frame());
     EXPECT(rl_menu_test_focus() == focus + 1);
+    rl_menu_close();
+    static const rl_touchpad_item items[] = { RL_TP_FACE("A", "jump", 1800, 520, 105) };
+    static const rl_touchpad_group groups[] = { { "ab", 0, 1 } };
+    static const rl_touchpad_guest controller = {
+        .name = "test", .picture_width = 160, .picture_height = 144,
+        .portrait = RL_TP_LAYOUT(2400, 1080, items, groups),
+        .landscape = RL_TP_LAYOUT(2400, 1080, items, groups),
+    };
+    rl_touchpad_declare(&controller);
+    deliver(RL_WIRE_DEVICE, 1, 0, 0);
+    deliver(RL_WIRE_VIEW, 844, 390, 1000);
+    EXPECT(rl_touchpad_wanted());
+    for (int i = 0; i < 30; ++i) {
+        frame_ns += 16666667ull;
+        EXPECT(!rl_wasm_menu_frame());
+    }
+    EXPECT(last_overlay > 12);
+    deliver(RL_WIRE_SETTINGS, 0, 0, 0);
+    EXPECT(rl_wasm_menu_frame());
+    rl_menu_close();
+    last_overlay = 0;
+    EXPECT(!rl_wasm_menu_frame());
+    EXPECT(last_overlay == 12 + 844 * 390 * 4);
     return failures ? 1 : 0;
 }

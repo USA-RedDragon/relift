@@ -31,6 +31,7 @@ __attribute__((export_name("relift_menu_f12"))) uint32_t relift_menu_f12(void)
 {
     return rl_menu_opens_with(RL_MENU_KEY_F12, false);
 }
+__attribute__((export_name("relift_menu_open"))) uint32_t relift_menu_open(void) { return rl_menu_state() != RL_MENU_CLOSED; }
 __attribute__((export_name("relift_controls_scheme"))) uint32_t relift_controls_scheme(void) { return 1; }
 #endif
 
@@ -222,7 +223,7 @@ static bool reserve_overlay(struct overlay_buffer *buf)
 }
 
 /** @brief The on-screen controller's pixels as one 'M' message, the picture's place as a 'P' one. */
-static void touchpad_frame(void)
+static void touchpad_frame(bool restore)
 {
     static bool shown;
     static int32_t placed[4];
@@ -250,7 +251,7 @@ static void touchpad_frame(void)
     uint32_t w = 0, h = 0;
     int32_t d[4];
     const uint8_t *px = rl_touchpad_pixels(&w, &h, d);
-    bool first = !shown;
+    bool first = !shown || restore;
     shown = true;
     if (!px || w == 0 || h == 0)
         return;
@@ -292,7 +293,7 @@ bool rl_wasm_menu_frame(void)
         size_t n = rl_menu_wire_overlay(clear, sizeof clear);
         if (n)
             rl_channel_overlay(clear, n);
-        touchpad_frame();
+        touchpad_frame(n != 0);
     }
     mouse_paused = menu || rl_touchpad_paused();
     mouse_route();

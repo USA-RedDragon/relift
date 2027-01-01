@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const html = viewerHtml();
 const worker = html.match(/id="stream-worker">([\s\S]+?)<\/script>/)[1];
 // Drive the actual worker imports with a one-page guest, without a WASI toolchain.
-async function guest(saved, run, {request, outputs, failWrites = 0, failEveryWrite = false} = {}) {
+async function guest(saved, run, {request, outputs, failWrites = 0, failEveryWrite = false, assets} = {}) {
     const memory = new WebAssembly.Memory({initial: 1});
     const bytes = new Uint8Array(memory.buffer), view = new DataView(memory.buffer);
     const messages = [];
@@ -47,12 +47,39 @@ async function guest(saved, run, {request, outputs, failWrites = 0, failEveryWri
         },
     };
     vm.runInNewContext(worker, context);
-    context.onmessage({data: {args: ['program'], sab, saved}});
+    context.onmessage({data: {args: ['program'], sab, saved, assets}});
     await end;
     assert.deepEqual(messages.at(-1), {exit: 0}, JSON.stringify(messages.at(-1)));
     if (outputs) outputs.push(...messages);
     return messages.filter(m => m.saved).map(m => m.saved);
 }
+
+test('the standalone menu carries the launcher font and its exact license', async () => {
+    const {readFileSync} = await import('node:fs');
+    const asset = name => readFileSync(new URL(`../../../../assets/fonts/${name}`, import.meta.url));
+    for (const [id, name] of [['menu-font', 'NotoSans-Bold.ttf'], ['font-license', 'LICENSE-NotoSans.txt']]) {
+        const encoded = html.split(`id="${id}">`)[1]?.split('</script>')[0];
+        assert.ok(encoded, name);
+        assert.deepEqual(Buffer.from(encoded, 'base64'), asset(name));
+    }
+});
+
+test('the font and notices mount is read-only, seekable and never saved', async () => {
+    const assets = new Map([['/assets/fonts/0.ttf', Uint8Array.of(8, 7, 6, 5)]]);
+    const writes = await guest(undefined, (w, open, path, b, v) => {
+        assert.equal(w.fd_prestat_get(5, 32), 0);
+        assert.equal(w.path_open(5, 0, ...path('fonts/0.ttf'), 0, 2n, 0n, 0, 8), 0);
+        const fd = v.getUint32(8, true);
+        assert.equal(w.fd_seek(fd, -2n, 2, 32), 0);
+        assert.equal(v.getBigUint64(32, true), 2n);
+        assert.equal(w.fd_read(fd, 16, 1, 24), 0);
+        assert.deepEqual([...b.slice(128, 130)], [6, 5]);
+        assert.equal(w.fd_write(fd, 16, 1, 24), 8);
+        assert.equal(w.path_open(5, 0, ...path('fonts/0.ttf'), 8, 64n, 0n, 0, 8), 76);
+        assert.equal(w.fd_close(fd), 0);
+    }, {assets});
+    assert.deepEqual(writes, []);
+});
 
 test('streaming worker sends F instead of K while the page is paused', async () => {
     await guest(undefined, (w, open, path, b, v) => {
@@ -61,6 +88,21 @@ test('streaming worker sends F instead of K while the page is paused', async () 
         assert.equal(w.fd_read(6, 16, 1, 24), 0);
         assert.deepEqual([...b.slice(128, 132)], [0, 0, 0, 0]);
     }, {request: 1});
+});
+
+test('the worker forwards picture placement, overlay changes and the clear message', async () => {
+    const outputs = [];
+    await guest(undefined, (w, open, path, b, v) => {
+        for (const [kind, body] of [[80, [2,0,3,0,4,0,5,0]],
+            [77, [20,0,10,0,1,0,2,0,1,0,1,0,20,30,40,255]], [77, Array(12).fill(0)]]) {
+            b.set([kind,0,0,0,body.length,0,0,0,...body], 128);
+            v.setUint32(20, body.length + 8, true);
+            assert.equal(w.fd_write(5, 16, 1, 24), 0);
+        }
+    }, {outputs});
+    assert.deepEqual(outputs.filter(m => m.picture || m.overlay).map(m => [...(m.picture ?? m.overlay)]), [
+        [2,0,3,0,4,0,5,0], [20,0,10,0,1,0,2,0,1,0,1,0,20,30,40,255], Array(12).fill(0),
+    ]);
 });
 
 test('streaming worker reports a valid PAL cadence and ignores invalid timing frames', async () => {
