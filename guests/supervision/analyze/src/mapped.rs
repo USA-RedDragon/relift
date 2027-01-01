@@ -12,6 +12,33 @@ use relift_discover::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod wrappers;
+
+fn trampoline(image: &Image, vector: u64) -> Option<(u16, u8)> {
+    let addr = if vector == Entry::Nmi.addr() {
+        0xfffa
+    } else if vector == Entry::Irq.addr() {
+        0xfffe
+    } else {
+        return None;
+    };
+    let word = |a: u16| {
+        Some(u16::from_le_bytes([
+            image.byte(a, None)?,
+            image.byte(a.checked_add(1)?, None)?,
+        ]))
+    };
+    let pc = word(addr)?;
+    if image.byte(pc, None)? != 0x6c {
+        return None;
+    }
+    let slot = u32::from(word(pc.checked_add(1)?)?);
+    if slot >= 0xff {
+        return None;
+    }
+    Some((pc, slot as u8))
+}
+
 struct Cart<'a> {
     image: &'a Image,
     options: Options,
@@ -67,13 +94,64 @@ impl Arch for Cart<'_> {
         WINDOW.into()
     }
 }
+fn local(
+    op: u8,
+    block: &relift_ir::Block,
+    stack: &mut Vec<relift_ir::Reg>,
+    allow_bank: bool,
+) -> Option<()> {
+    use relift_ir::Op;
+    match op {
+        0x48 | 0xda | 0x5a => {
+            let reg = match op {
+                0x48 => regs::A,
+                0xda => regs::X,
+                _ => regs::Y,
+            };
+            if stack.contains(&reg) {
+                return None;
+            }
+            stack.push(reg);
+        }
+        0x68 | 0xfa | 0x7a => {
+            let reg = match op {
+                0x68 => regs::A,
+                0xfa => regs::X,
+                _ => regs::Y,
+            };
+            if stack.pop()? != reg {
+                return None;
+            }
+        }
+        _ => {
+            for inst in &block.insts {
+                match inst.op {
+                    Op::Set(regs::S, _) => return None,
+                    Op::Set(r, _)
+                        if [regs::A, regs::X, regs::Y].contains(&r) && !stack.contains(&r) =>
+                    {
+                        return None;
+                    }
+                    Op::Store { addr, .. } | Op::IoStore { addr, .. } => {
+                        let a = relift_ir::opt::constants(block)[addr.index()]?;
+                        if (0x100..0x200).contains(&a) || (!allow_bank && a == u128::from(SYS)) {
+                            return None;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Some(())
+}
+
 impl Cart<'_> {
     /// Admit only fixed fallthrough code ending in RTI, which restores P.
     /// Each changed register needs its own matching save, and no other
     /// store may alias the saves or interrupt frame. The ordinary handler
     /// walk accounts for the writes, including the pushes and bank changes.
     fn balanced_leaf(&self, target: u64) -> Option<()> {
-        use relift_ir::Op;
         let mut pc = u16::try_from(target).ok()?;
         let mut stack = Vec::new();
         loop {
@@ -86,49 +164,7 @@ impl Cart<'_> {
             if lifted.transfer || lifted.decides || lifted.len == 0 {
                 return None;
             }
-            match op {
-                0x48 | 0xda | 0x5a => {
-                    let reg = match op {
-                        0x48 => regs::A,
-                        0xda => regs::X,
-                        _ => regs::Y,
-                    };
-                    if stack.contains(&reg) {
-                        return None;
-                    }
-                    stack.push(reg);
-                }
-                0x68 | 0xfa | 0x7a => {
-                    let reg = match op {
-                        0x68 => regs::A,
-                        0xfa => regs::X,
-                        _ => regs::Y,
-                    };
-                    if stack.pop()? != reg {
-                        return None;
-                    }
-                }
-                _ => {
-                    for inst in &lifted.block.insts {
-                        match inst.op {
-                            Op::Set(regs::S, _) => return None,
-                            Op::Set(r, _)
-                                if [regs::A, regs::X, regs::Y].contains(&r)
-                                    && !stack.contains(&r) =>
-                            {
-                                return None;
-                            }
-                            Op::Store { addr, .. } | Op::IoStore { addr, .. } => {
-                                let a = relift_ir::opt::constants(&lifted.block)[addr.index()]?;
-                                if (0x100..0x200).contains(&a) {
-                                    return None;
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
+            local(op, &lifted.block, &mut stack, true)?;
             pc = pc.checked_add(lifted.len)?;
         }
     }
@@ -191,27 +227,8 @@ impl Map for Cart<'_> {
         state: &relift_discover::eval::State,
     ) -> Option<u64> {
         use relift_discover::eval::Loc::Abs;
-        let addr = if vector == Entry::Nmi.addr() {
-            0xfffa
-        } else if vector == Entry::Irq.addr() {
-            0xfffe
-        } else {
-            return None;
-        };
-        let word = |a: u16| {
-            Some(u16::from_le_bytes([
-                self.image.byte(a, None)?,
-                self.image.byte(a.checked_add(1)?, None)?,
-            ]))
-        };
-        let pc = word(addr)?;
-        if self.image.byte(pc, None)? != 0x6c {
-            return None;
-        }
-        let slot = u32::from(word(pc.checked_add(1)?)?);
-        if slot >= 0xff {
-            return None;
-        }
+        let (_, slot) = trampoline(self.image, vector)?;
+        let slot = u32::from(slot);
         let byte = |a| match state.mem.get(&Abs(a))? {
             Val::K(x) => u8::try_from(*x).ok(),
             _ => None,
@@ -368,5 +385,8 @@ fn discover(img: &Image, roots: &[(u64, Option<u32>)], cfg: Config) -> Report {
             .collect(),
     };
     super::install_jumps(&mut report, &jumps);
+    if !report.truncated && !ambient_returns {
+        wrappers::extend(img, &mut report, &r.interrupt_samples);
+    }
     report
 }

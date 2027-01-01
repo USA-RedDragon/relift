@@ -32,6 +32,9 @@ pub struct Report {
     pub guessed: BTreeMap<Site, BTreeSet<Miss>>,
     pub vectors: BTreeSet<u64>,
     pub unknown_vectors: BTreeSet<(Site, bool)>,
+    /// Exact (vector, target) observations on unmasked, non-speculative
+    /// foreground paths across rounds. Not roots or effect summaries.
+    pub interrupt_samples: BTreeSet<(u64, u64)>,
     pub unmatched_returns: BTreeSet<Site>,
     pub entries: BTreeSet<Site>,
     pub tables: BTreeMap<Site, BTreeSet<u32>>,
@@ -772,6 +775,7 @@ pub fn discover_banked<M: Map>(
     let mut cache = HashMap::new();
     let mut recent: Option<(u64, Fetch)> = None;
     let mut sampled = BTreeSet::new();
+    let mut interrupt_samples = BTreeSet::new();
     let mut checked = BTreeSet::new();
     let mut effects =
         vec![Effect::default(); vectors.len() + usize::from(map.vector_ports().is_some())];
@@ -928,11 +932,14 @@ pub fn discover_banked<M: Map>(
                                 .unwrap_or_default()
                                 & 1
                                 == 0
-                            && checked.insert((i, target))
-                            && map.interrupt_leaf(target)
                         {
-                            sampled.insert((i, target));
-                            w.handler(i, target, None);
+                            if !path.guessed && m.handler.is_none() {
+                                interrupt_samples.insert((vector, target));
+                            }
+                            if checked.insert((i, target)) && map.interrupt_leaf(target) {
+                                sampled.insert((i, target));
+                                w.handler(i, target, None);
+                            }
                         }
                     }
                     bus.sync(&mut done.state);
@@ -1252,6 +1259,7 @@ pub fn discover_banked<M: Map>(
                     }))
         {
             w.report.keys = w.agenda.joins();
+            w.report.interrupt_samples = interrupt_samples;
             return w.report;
         }
         for (key @ (site, handler, guessed), target) in resolved {

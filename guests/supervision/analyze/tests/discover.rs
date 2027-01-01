@@ -1099,3 +1099,147 @@ fn an_odd_first_offset_needs_the_matching_return_and_final_word() {
         assert!(!has(&r, 0, 0x9140), "{p:x}");
     }
 }
+
+fn wrapper_cart() -> Vec<u8> {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xfffa, &[0, 0xf1]);
+    fixed(&mut rom, 0xf100, &[0x6c, 0x32, 0]);
+    fixed(&mut rom, 0xf200, &[0x60]);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0x78, 0xea, 0xea, 0xea, 0xa9, 0x50, 0x85, 0x32, 0xa9, 0xe4, 0x85, 0x33, 0xea, 0xea,
+            0xea, 0xea, 0xea, 0xa9, 1, 0x8d, 0x26, 0x20, 0x20, 0, 0xf2, 0x80, 0xfe,
+        ],
+    );
+    fixed(
+        &mut rom,
+        0xe450,
+        &[0x48, 0xda, 0x5a, 0xd0, 1, 0xea, 0x80, 0xe8],
+    );
+    fixed(&mut rom, 0xe440, &[0x20, 0, 0xf2, 0x7a, 0xfa, 0x68, 0x40]);
+    rom
+}
+
+fn wrapper_report(rom: &[u8]) -> Report {
+    let r = analyze(&Image::new(rom), &[], Config::default());
+    assert!(
+        r.unresolved[&Loc {
+            src: FIXED_SOURCE,
+            addr: 0xf100
+        }]
+            .contains(&Miss::Computed)
+    );
+    assert!(!r.ambient_returns && !r.truncated);
+    r
+}
+
+#[test]
+fn wrapper_joins_before_a_backward_call_tail() {
+    let r = wrapper_report(&wrapper_cart());
+    for addr in [
+        0xe450, 0xe451, 0xe452, 0xe453, 0xe455, 0xe456, 0xe440, 0xe443, 0xe444, 0xe445, 0xe446,
+    ] {
+        assert!(
+            has(&r, FIXED_SOURCE, addr),
+            "missing wrapper start {addr:x}"
+        );
+    }
+    assert!(r.returns.contains(&Loc {
+        src: FIXED_SOURCE,
+        addr: 0xe443
+    }));
+    assert!(r.switches.is_empty());
+}
+
+#[test]
+fn wrapper_refuses_bad_paths_atomically() {
+    for (site, bytes) in [
+        (0xe455, &[0x7a][..]),
+        (0xe443, &[0xfa, 0x7a]),
+        (0xe443, &[0x8d, 0x26, 0x20, 0x7a, 0xfa, 0x68, 0x40]),
+        (0xe443, &[0x8d, 0x42, 1, 0x7a, 0xfa, 0x68, 0x40]),
+        (0xe443, &[0x91, 0x42, 0x7a, 0xfa, 0x68, 0x40]),
+        (0xe440, &[0x20, 0x10, 0xf2]),
+        (0xe440, &[0x20, 0, 0x82]),
+        (0xe453, &[0xd0, 0xfe]),
+        (0xe453, &[0xd0, 2]),
+        (0xe453, &[0x6c, 0x32, 0]),
+        (0xe446, &[0x60]),
+        (0xe00c, &[0xad, 0x20, 0x20, 0x85, 0x32]),
+        (0xe00c, &[0x64, 0x33]),
+        (0xe006, &[0x85, 0x31]),
+        (0xe004, &[0xa2, 0x50, 0x86, 0x32]),
+        (0xe443, &[0x9d, 0, 0x20, 0x7a, 0xfa, 0x68, 0x40]),
+    ] {
+        let mut rom = wrapper_cart();
+        fixed(&mut rom, site, bytes);
+        fixed(&mut rom, 0xf210, &[0x60]);
+        let r = wrapper_report(&rom);
+        assert!(
+            !has(&r, FIXED_SOURCE, 0xe450),
+            "accepted edit at {site:x}: {bytes:x?}"
+        );
+        assert!(!has(&r, FIXED_SOURCE, 0xe440));
+    }
+}
+
+#[test]
+fn wrapper_respects_each_vector_mask() {
+    for (irq, enabled, cli, expected) in [
+        (false, true, false, true),
+        (false, false, true, false),
+        (true, true, false, false),
+        (true, false, true, true),
+    ] {
+        let mut rom = wrapper_cart();
+        if irq {
+            fixed(&mut rom, 0xfffa, &[0, 0xff]);
+            fixed(&mut rom, 0xfffe, &[0, 0xf1]);
+        }
+        if cli {
+            fixed(&mut rom, 0xe010, &[0x58]);
+        }
+        fixed(&mut rom, 0xe012, &[u8::from(enabled)]);
+        let r = wrapper_report(&rom);
+        assert_eq!(has(&r, FIXED_SOURCE, 0xe450), expected);
+    }
+}
+
+#[test]
+fn wrapper_rejects_an_install_on_a_guessed_bank() {
+    let mut rom = wrapper_cart();
+    let program = rom[BANK + 0x2004..BANK + 0x201b].to_vec();
+    fixed(
+        &mut rom,
+        0xe004,
+        &[0xad, 0x20, 0x20, 0x8d, 0x26, 0x20, 0x4c, 0, 0x80],
+    );
+    banked(&mut rom, 0, 0x8000, &program);
+    banked(&mut rom, 1, 0x8000, &[0x80, 0xfe]);
+    let r = wrapper_report(&rom);
+    assert!(r.all_banks.contains(&0x8000));
+    assert!(has(&r, FIXED_SOURCE, 0xf200));
+    assert!(!has(&r, FIXED_SOURCE, 0xe450));
+}
+
+#[test]
+fn wrappers_share_a_tail_with_decimal_arithmetic() {
+    let mut rom = wrapper_cart();
+    fixed(
+        &mut rom,
+        0xe016,
+        &[
+            0xa9, 0x70, 0x85, 0x32, 0xa9, 0xe4, 0x85, 0x33, 0x20, 0, 0xf2, 0x80, 0xfe,
+        ],
+    );
+    fixed(&mut rom, 0xe470, &[0x48, 0x69, 3, 0xda, 0x5a, 0x80, 0xc9]);
+    let r = wrapper_report(&rom);
+    for addr in [0xe450, 0xe470, 0xe471, 0xe440, 0xe446] {
+        assert!(
+            has(&r, FIXED_SOURCE, addr),
+            "missing shared wrapper start {addr:x}"
+        );
+    }
+}
