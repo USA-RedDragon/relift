@@ -3,6 +3,9 @@
 //! code is run against the interpreter in `cpus/rtcode/tests/jit.rs`, where
 //! generated code may be placed and called.
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod trace_fault;
+
 use relift_ir::{
     BinOp, Block, Endian, Exit, Flow, Inst, Next, Op, Order, Reg, RegDecl, RegFile, UnOp, Value,
     Width,

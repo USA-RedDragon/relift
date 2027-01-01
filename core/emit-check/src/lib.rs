@@ -291,3 +291,13 @@ pub fn check_seeded(p: &mut dyn Printer, label: &str, mix: Mix, sizes: Sizes, se
     }
     rep
 }
+
+#[test]
+fn memory_bytes_match_the_high_bytes_of_the_seeded_stream() {
+    let mut stream = Rng::new("memory", 0);
+    let bytes = fill(fnv(b"memory"));
+    assert_eq!(bytes.len(), WINDOW);
+    for byte in bytes {
+        assert_eq!(byte, (stream.word() >> 56) as u8);
+    }
+}

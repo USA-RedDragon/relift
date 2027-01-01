@@ -550,3 +550,18 @@ impl Platform for Ctr<'_> {
         true
     }
 }
+
+#[test]
+fn relocation_targets_require_the_right_alignment_and_text_range() {
+    let text = Seg {
+        base: 0x100000,
+        bytes: vec![0; 4],
+    };
+    assert_eq!(
+        code_target(&text, 0x100000),
+        Some(Loc::rom(0x100000, false))
+    );
+    assert_eq!(code_target(&text, 0x100002), None);
+    assert_eq!(code_target(&text, 0x100003), Some(Loc::rom(0x100002, true)));
+    assert_eq!(code_target(&text, 0x100005), None);
+}

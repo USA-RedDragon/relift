@@ -510,3 +510,9 @@ fn without(b: &Block, drop: &[usize]) -> Block {
     let m: Vec<Value> = map.iter().map(|v| v.unwrap_or(Value(0))).collect();
     nb.finish(b.len, remap(b.exit, &m))
 }
+
+#[test]
+fn stack_map_depth_counts_both_slots_of_wide_values() {
+    let stack = [VType::Integer, VType::Long, VType::Double, VType::Null];
+    assert_eq!(frame_depth(&stack), 6);
+}

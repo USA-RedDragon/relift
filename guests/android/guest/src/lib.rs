@@ -231,3 +231,9 @@ pub fn build(files: Vec<DexFile>, main_class: &str) -> Result<Built, BuildError>
         undefined: out.undefined,
     })
 }
+
+#[test]
+fn wide_arguments_take_two_words_but_arrays_take_one() {
+    assert_eq!(arg_words("(JD[J[[D[Ljava/lang/Double;)J"), 7);
+    assert_eq!(arg_words("()D"), 0);
+}

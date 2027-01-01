@@ -1,13 +1,11 @@
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-
 use std::io::Write;
 use std::process::Stdio;
 
+use crate::{Backend, lower};
 use relift_ir::interp::{self, FlatMemory, NoIntrinsics, State};
 use relift_ir::{
     BinOp, Block, Endian, Exit, Flow, Inst, Next, Op, Order, Reg, RegDecl, RegFile, Value, Width,
 };
-use relift_rtjit::{Backend, lower};
 
 static REGS: [RegDecl; 3] = [
     RegDecl {
