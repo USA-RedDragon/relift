@@ -12,6 +12,7 @@
 #include "hle_handlers.h"
 #include "orbis_companion.h"
 #include "core.h"
+#include "crash.h"
 #include "agc_tess.h"
 #include "data_sha256.h"
 #include "compute.h"
@@ -5841,16 +5842,46 @@ TEST(orbis_ps5_submit_acb_single_label)
     }
 }
 
-static const char *call_capture_output_leak(const char *out, const char *folder)
+static bool call_capture_host_line(const char *line, size_t len)
+{
+    char expected[320], id[96], symbol[256];
+    uintptr_t base;
+    unsigned frame;
+    void *pc;
+    int n;
+    if (sscanf(line, "  #%2u %p", &frame, &pc) == 2 && frame < RL_CRASH_MAX_FRAMES &&
+        rl_crash_os_symbolize((uintptr_t)pc, symbol, sizeof symbol))
+        n = snprintf(expected, sizeof expected, "  #%u %p %s", frame, pc, symbol);
+    else if (rl_crash_os_program_id(id, sizeof id, &base))
+        n = snprintf(expected, sizeof expected, "host program: build %s base 0x%" PRIxPTR, id, base);
+    else
+        return false;
+    return n > 0 && (size_t)n == len && len < sizeof expected && !memcmp(line, expected, len);
+}
+
+static bool call_capture_cache_line(const char *line, size_t len)
 {
     const char cache[] = "[relift info driver-cache] driver shader cache: ";
+    const char *drivers[] = { " (Mesa)", " (NVIDIA )", " (NVIDIA Mesa)" };
+    if (strncmp(line, cache, sizeof cache - 1))
+        return false;
+    for (size_t i = 0; i < sizeof drivers / sizeof *drivers; ++i) {
+        size_t n = strlen(drivers[i]);
+        if (len >= sizeof cache + n && !memcmp(line + len - n, drivers[i], n))
+            return true;
+    }
+    return false;
+}
+
+static const char *call_capture_output_leak(const char *out, const char *folder)
+{
     const char stop[] = "[relift error stop] ";
     const char report[] = "; report written to ";
     const char filename[] = "/relift-stop-";
     const size_t folder_len = strlen(folder);
     while (*out) {
         size_t len = strcspn(out, "\n");
-        if (strncmp(out, cache, sizeof cache - 1) != 0) {
+        if (!call_capture_cache_line(out, len)) {
             const char *limit = out + len;
             const char *suffix = strncmp(out, stop, sizeof stop - 1) == 0 ? strstr(out, report) : NULL;
             if (suffix && suffix < limit) {
@@ -5864,7 +5895,7 @@ static const char *call_capture_output_leak(const char *out, const char *folder)
                 }
             }
             const char *code = strstr(out, "be8e"), *addr = strstr(out, "404b00");
-            if ((code && code < limit) || (addr && addr < limit))
+            if (((code && code < limit) || (addr && addr < limit)) && !call_capture_host_line(out, len))
                 return out;
         }
         out += len + (out[len] == '\n');
@@ -5876,7 +5907,17 @@ TEST(orbis_ps5_call_capture_privacy_ignores_driver_cache_paths)
 {
     const char cache[] = "[relift info driver-cache] driver shader cache: /tmp/be8e-404b00/cache (Mesa)\n";
     const char folder[] = "/tmp/be8e-404b00/calls";
-    char out[256];
+    char out[256], id[96];
+    uintptr_t base;
+    if (rl_crash_os_program_id(id, sizeof id, &base)) {
+        snprintf(out, sizeof out, "host program: build %s base 0x%" PRIxPTR, id, base);
+        CHECK(!call_capture_output_leak(out, folder));
+        strcat(out, " be8e");
+        CHECK(call_capture_output_leak(out, folder));
+    }
+    CHECK(call_capture_output_leak("host program: build be8e base 0x404b00\n", folder));
+    CHECK(call_capture_output_leak("  #0 0x404b00 orbis_tests+0xbe8e\n", folder));
+    CHECK(call_capture_output_leak("[relift info driver-cache] driver shader cache: /cache (Mesa) be8e\n", folder));
     snprintf(out, sizeof out, "%s[relift error stop] orbis-agc: call capture complete; report written to %s/relift-stop-1-2-3.txt\n", cache, folder);
     CHECK(!call_capture_output_leak(out, folder));
     snprintf(out, sizeof out, "%s[relift error stop] orbis-agc: call code be8e0400; report written to %s/relift-stop-1-2-3.txt\n", cache, folder);
