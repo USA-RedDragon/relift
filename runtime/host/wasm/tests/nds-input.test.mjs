@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { viewerHtml } from './viewer.mjs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { keyMessage, KIND, encode } from '../../../../launcher/web/events.js';
 import { runFrames, runStream } from '../../../../launcher/web/build.js';
 
@@ -14,7 +15,7 @@ const worker = html.split('id="stream-worker">')[1].split('</script>')[0];
 async function viewer(w = 256, h = 384, menu = false) {
     const events = {}, buttons = [], axes = [], on = (name, fn, opts) => { if (!opts?.capture) events[name] = fn; };
     const canvas = {
-        style: {}, addEventListener: on, setPointerCapture() {}, focus() {}, scrollIntoView() {}, classList: {toggle() {}},
+        style: {}, addEventListener: on, setPointerCapture() {}, focus() { this.focused = true; }, scrollIntoView() {}, classList: {toggle() {}},
         getBoundingClientRect: () => ({left: 10, top: 20, width: 512, height: 768}),
         getContext: () => ({createImageData() {}}),
     };
@@ -41,6 +42,7 @@ async function viewer(w = 256, h = 384, menu = false) {
     return {
         buttons, axes, sab, settingsButton, paints, overlay, canvas, resume: context.resumeControls.firstElementChild, shortcut: context.resumeGame,
         configure(data) { port.onmessage({data}); },
+        closeNotices() { context.gameMenu.onclose?.(); },
         key(code, type = 'keydown') { events[type]({type, code, preventDefault() {}}); },
         pen(type, x = 0, y = 0, pointerId = 1) {
             events[type]?.({type, pointerId, pointerType: 'touch', button: 0, clientX: x + 10, clientY: y + 20, preventDefault() {}});
@@ -59,6 +61,64 @@ async function viewer(w = 256, h = 384, menu = false) {
         },
     };
 }
+
+function* browserConsoles() {
+    const root = new URL('../../../../', import.meta.url);
+    const read = name => readFileSync(new URL(name, root), 'utf8');
+    for (const guest of readdirSync(new URL('guests/', root))) {
+        const dir = `guests/${guest}/stage/src/`;
+        if (!existsSync(new URL(dir + 'lib.rs', root))) continue;
+        const stage = read(dir + 'lib.rs');
+        if (!/wasi: Some\(/.test(stage) || /wasi_command: true/.test(stage)) continue;
+        const plan = [stage, ...['wasi.rs'].filter(f => existsSync(new URL(dir + f, root))).map(f => read(dir + f))].join('\n');
+        const inputs = new Set([...plan.matchAll(/"((?:guests|host\/wasm)\/[^"*]+\.c)"/g)].map(m => m[1]));
+        for (const [, list] of plan.matchAll(/"[^"\n]*runtime\/(host\/wasm\/[^"\n]*sources\.txt)"/g)) {
+            for (const path of read('runtime/' + list).trim().split(/\s+/)) inputs.add(path);
+        }
+        const code = [...inputs].filter(f => f.startsWith('guests/') || (f.startsWith('host/wasm/') && !f.endsWith('menu_host.c')))
+            .map(f => read('runtime/' + f)).join('\n');
+        assert.match(code, /rl_channel_(?:open|keys|frame)\(/, guest);
+        const menu = code.includes('rl_wasm_menu_start(');
+        const touch = /rl_touchpad_(?:attach|declare)\(/.test(code);
+        assert.equal(menu, code.includes('rl_wasm_menu_frame('), guest);
+        if (menu) {
+            assert.match(stage, /tk\.(?:wasi_settings|settings_c)\(/, guest);
+            assert.ok(inputs.has('host/wasm/menu_host.c') || /WasiHost::Console|wasi_console_sources/.test(plan), guest);
+        }
+        const variants = code.match(/static const char \*console_name\([^]*?\n}/)?.[0];
+        if (variants) {
+            const layouts = new Set([...code.matchAll(/rl_touchpad_attach\([^,]+, "([^"]+)"/g)].map(m => m[1].toUpperCase()));
+            for (const [, cases, name] of variants.matchAll(/((?:case \w+:\s*)*|default:\s*)return "([^"]+)";/g)) {
+                const attached = [...cases.matchAll(/case \w+_SYSTEM_(\w+):/g)].some(m => layouts.has(m[1]));
+                yield {guest: `${guest}: ${name}`, menu, touch: attached};
+            }
+        } else yield {guest, menu, touch};
+    }
+}
+
+test('each browser console exposes its declared runtime menu and touch controls', async t => {
+    const consoles = [...browserConsoles()];
+    assert.ok(consoles.length);
+    for (const {guest, menu, touch} of consoles) {
+        await t.test(`${guest}: ${menu ? 'settings' : 'no shared menu'}, ${touch ? 'touch' : 'no layout'}`, async () => {
+            const v = await viewer(256, 384, menu);
+            v.packets();
+            if (touch) {
+                assert.ok(menu);
+                v.pen('pointerdown', 48, 55);
+                assert.deepEqual(v.packets(), [[KIND.touch, 4, 96, 110]]);
+                v.pen('pointerup');
+                v.packets();
+            }
+            if (menu) {
+                v.settingsButton.onclick();
+                assert.deepEqual(v.packets(), [[KIND.settings, 0, 0, 0]]);
+                v.configure({overlay: Uint8Array.of(0, 4, 0, 6, 0, 0, 0, 0, 1, 0, 1, 0, 1, 2, 3, 255)});
+                assert.equal(v.paints.length, 1);
+            }
+        });
+    }
+});
 
 test('runtime controls use the shared viewport, theme, physical contacts and settings wire', async () => {
     const v = await viewer(160, 160, true);
@@ -82,6 +142,12 @@ test('runtime controls use the shared viewport, theme, physical contacts and set
     assert.deepEqual(v.packets(), [[18, 1, 0, 0]]);
     v.configure({menu: false});
     assert.equal(v.settingsButton.textContent, 'Settings');
+});
+
+test('closing licenses returns focus to the running game', async () => {
+    const v = await viewer(160, 160, true);
+    v.closeNotices();
+    assert.ok(v.canvas.focused);
 });
 
 test('the stage paints premultiplied dirty rectangles and uses the runtime picture placement', async () => {

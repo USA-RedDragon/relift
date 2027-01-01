@@ -917,6 +917,9 @@ onmessage = ({data: {bytes, args, sab, saved = new Map(), assets = new Map()}}) 
 <script>
 'use strict';
 const canvas = document.querySelector('canvas'), statusLine = document.querySelector('output');
+gameMenu.onclose = () => {
+    if (!canvas.hidden && !gameMenu.open) canvas.focus({preventScroll: true});
+};
 const log = document.querySelector('pre'), picker = document.querySelector('#file');
 'RELIFT_BROWSER_INPUT';
 const heldKeys = new Set(), pendingEvents = [];
