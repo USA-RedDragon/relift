@@ -47,6 +47,9 @@ Options:
       --original <SLOT> <PATH>
           Bind a local original for this invocation. Repeat before the command for each slot
 
+      --system-file <SLOT> <PATH>
+          Bind a local system file from your own console. Repeat before the command for each slot
+
   -c, --config <config>
           config file
           
@@ -519,7 +522,7 @@ Options:
           Code mods to build in, in order: mod directories (Atmosphere or Ryujinx layout) or .ips and .pchtxt files, comma-separated or repeated. Later mods apply over earlier ones; two mods that write different bytes at one address are refused. For GB, GBC or GBA ROMs, IPS, UPS or BPS ROM-hack patches, applied in order
 
       --dev
-          A development build of a cartridge ROM project, as `relift run` makes: lifted C compiles at the guest's dev optimization, for compile time. For a Game Boy project, code without a lifted body also runs on the device library's CPU and `--check` works, where a release build stops at it
+          A development build of a cartridge ROM project, as `relift run` makes: lifted C compiles at the guest's dev optimization, for compile time
 
       --profile-generate
           Count executed code and write a raw LLVM profile below the program

@@ -1102,16 +1102,19 @@ block 0x80001000 len 4 regs vr4300
   v9:i34 = const 0x3fffffffe
   v10:i1 = cmp.eq v8, v9
   v11:i1 = not v10
-  guard v11, 0x1002
-  v13:i64 = const 0x1fffffff
-  v14:i64 = and v2, v13
-  v15:i32 = io.load.be.any v14
-  v16:i32 = const 0x0
-  v17:i1 = const 0x1
-  intrinsic "mips_dcache" v2, v16, v17
-  v19:i64 = sext v15
+  v12:i64 = get CP0WatchLo
+  v13:i1 = extract v12, 1
+  v14:i1 = or v11, v13
+  guard v14, 0x1002
+  v16:i64 = const 0x1fffffff
+  v17:i64 = and v2, v16
+  v18:i32 = io.load.be.any v17
+  v19:i32 = const 0x0
+  v20:i1 = const 0x1
+  intrinsic "mips_dcache" v2, v19, v20
+  v22:i64 = sext v18
   tick 1
-  set r8, v19
+  set r8, v22
   sync
   exit jump 0x80001004
 ```
