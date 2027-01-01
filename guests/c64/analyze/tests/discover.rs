@@ -42,6 +42,61 @@ fn has(r: &Report, src: u32, addr: u16) -> bool {
 }
 
 #[test]
+fn a_clobbered_stack_dispatch_is_not_an_ordinary_return() {
+    let mut rom = kernal(
+        &[0xa2, 0xff, 0x9a, 0xa9, 0xe0, 0x48, 0xa9, 0x1f, 0x48, 0x60],
+        0xe050,
+        0xe060,
+    );
+    put(&mut rom, 0xe000, 0xe020, &[0x4c, 0x20, 0xe0]);
+    put(&mut rom, 0xe000, 0xe060, &[0xee, 0xff, 0x01, 0x40]);
+    let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+    let site = Loc {
+        src: SRC_KERNAL,
+        addr: 0xe009,
+    };
+    assert!(!r.truncated && r.code.contains_key(&site));
+    assert_eq!(r.unresolved.get(&site), Some(&[Miss::Computed].into()));
+}
+
+#[test]
+fn interrupt_entry_preserves_a_pushed_return() {
+    for program in [
+        &[0xa2, 0xff, 0x9a, 0x8a, 0x48, 0x48, 0x60][..],
+        &[0xa2, 1, 0x9a, 0xa9, 0xff, 0x48, 0x48, 0x60],
+        &[0xa2, 0, 0x9a, 0xa9, 0xff, 0x48, 0x48, 0x60],
+    ] {
+        let rom = kernal(program, 0xe050, 0xe060);
+        let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+        let site = Loc {
+            src: SRC_KERNAL,
+            addr: 0xdfff + program.len() as u16,
+        };
+        assert!(!r.truncated && r.code.contains_key(&site));
+        assert_eq!(r.unresolved.get(&site), Some(&[Miss::NoCode(0)].into()));
+    }
+}
+
+#[test]
+fn interrupt_store_can_change_a_pushed_return() {
+    let mut rom = kernal(&[0xa2, 0xff, 0x9a, 0x8a, 0x48, 0x48, 0x60], 0xe050, 0xe060);
+    put(&mut rom, 0xe000, 0xe060, &[0xee, 0xff, 0x01, 0x40]);
+    let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+    let site = Loc {
+        src: SRC_KERNAL,
+        addr: 0xe006,
+    };
+    assert!(!r.truncated && r.code.contains_key(&site));
+    assert!(
+        r.unresolved
+            .get(&site)
+            .is_some_and(|m| m.contains(&Miss::Computed)),
+        "{:?}",
+        r.unresolved
+    );
+}
+
+#[test]
 fn the_kernal_vectors_and_jump_table_seed_discovery() {
     let reset = with(&PORT_ON, &[0x20, 0x20, 0xE0, 0x4C, 0x30, 0xE0]);
     let mut rom = kernal(&reset, 0xE050, 0xE060);

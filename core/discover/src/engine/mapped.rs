@@ -92,6 +92,12 @@ pub trait Map: Arch {
     /// Only a single byte at an exact address can carry a known latch value.
     fn write(&self, m: &mut Mapping, range: RangeInclusive<u32>, v: Option<u32>);
     fn masked(&self, m: Mapping, regs: &[Val]) -> u32;
+    /// If supplied, all stores of a synthetic interrupt entry are a hardware
+    /// frame. Test each RAM byte against the interrupted stack pointer instead
+    /// of the unknown pointer at the vector root.
+    fn interrupt_frame(&self) -> Option<fn(Option<u32>, u32) -> bool> {
+        None
+    }
     /// Reset is optional for loader-only images.
     fn has_reset(&self) -> bool {
         true
@@ -254,6 +260,7 @@ impl Report {
 }
 #[derive(Default, Clone, PartialEq, Eq)]
 struct Effect {
+    frame: bool,
     bank: bool,
     all: bool,
     written: BTreeSet<u32>,
@@ -379,6 +386,10 @@ impl<M: Map> Mem for Bus<'_, M> {
         }
         self.map.write(&mut self.path.m, range.clone(), value);
         if let Some(i) = self.path.m.handler {
+            if self.map.insn_addr(self.block.pc).is_none() && self.map.interrupt_frame().is_some() {
+                self.next[i].frame = true;
+                return;
+            }
             let tracked = |a| {
                 self.map
                     .ram(a)
@@ -409,9 +420,16 @@ impl<M: Map> Bus<'_, M> {
                 self.path.m.masked = 0;
                 self.map.forget_selector(&mut st.regs);
             }
-            if e.all || !e.written.is_empty() {
+            if e.all || e.frame || !e.written.is_empty() {
+                let frame = self
+                    .map
+                    .interrupt_frame()
+                    .filter(|_| e.frame)
+                    .map(|writes| (writes, st.regs[usize::from(self.map.sp())].k()));
                 st.mem.retain(|loc, _| {
-                    !e.all && !matches!(loc, Loc::Abs(a) if e.written.contains(a))
+                    !e.all
+                        && !matches!(loc, Loc::Abs(a) if e.written.contains(a)
+                        || frame.is_some_and(|(writes, sp)| writes(sp, *a)))
                 });
                 st.facts.mem.clear();
             }
@@ -723,6 +741,12 @@ pub enum Lifts {
 /// Run mapped transfers on the engine agenda. A changed interrupt write set
 /// invalidates the previous round. Sync terminates an IR block, so masks
 /// see the committed register writes of the instruction.
+///
+/// A return can implement a computed dispatch. When a round finds a target
+/// outside the image or distinct from every call continuation, remember
+/// that use across rounds. If the target becomes unknown, call pairing alone
+/// no longer accounts for it. Classify only after all calls have been seen;
+/// link IDs are local to a round, so compare destinations, not IDs.
 pub fn discover<M: Map>(
     map: &M,
     reset: (u64, Mapping),
@@ -737,6 +761,7 @@ pub fn discover<M: Map>(
     let mut checked = BTreeSet::new();
     let mut effects =
         vec![Effect::default(); vectors.len() + usize::from(map.vector_ports().is_some())];
+    let mut dispatches = BTreeSet::new();
     loop {
         let mut next = effects.clone();
         let mut exposed = vec![
@@ -794,6 +819,7 @@ pub fn discover<M: Map>(
         let mut calls = BTreeSet::new();
         let mut queued = BTreeSet::new();
         let mut handler_code = BTreeSet::new();
+        let mut resolved = BTreeSet::new();
         let mut banks = BTreeMap::<_, BTreeSet<_>>::new();
         let mut seen = BTreeSet::new();
         let mut irq = None;
@@ -1002,12 +1028,14 @@ pub fn discover<M: Map>(
                     w.report.bounded += u64::from(map.refine(f, false, &mut done.state.regs));
                     other = Some(taken);
                 }
+                let key = (site, m.handler, path.guessed);
+                let ordinary_return = matches!(done.flow, Flow::Return) && !f.interrupt_return;
                 let mut go = |t, state| {
                     let mut after = after;
-                    if map.scoped_returns()
-                        && matches!(done.flow, Flow::Return)
-                        && !f.interrupt_return
-                    {
+                    if ordinary_return && caller.is_none_or(|(ret, _)| ret != t) {
+                        resolved.insert((key, t));
+                    }
+                    if map.scoped_returns() && ordinary_return {
                         known.entry((t, m.handler, path.links)).or_default().push((
                             site,
                             after,
@@ -1064,7 +1092,8 @@ pub fn discover<M: Map>(
                     Exit::Dyn(_) if returning => {
                         if let Some((ret, _)) = caller {
                             go(ret, done.state);
-                        } else {
+                        }
+                        if caller.is_none() || dispatches.contains(&key) {
                             w.report.unmatched_returns.insert(site);
                         }
                     }
@@ -1081,6 +1110,9 @@ pub fn discover<M: Map>(
                             next[i].all = true
                         }
                         if matches!(done.flow, Flow::Return) {
+                            if dispatches.contains(&key) {
+                                w.report.miss(site, Miss::Computed, path.guessed);
+                            }
                             banks
                                 .entry((m.handler, path.links))
                                 .or_default()
@@ -1197,11 +1229,31 @@ pub fn discover<M: Map>(
                     .zip(&next)
                     .zip(&exposed)
                     .all(|((old, new), live)| {
-                        old.bank == new.bank && old.all == new.all && new.written.is_disjoint(live)
+                        old.frame == new.frame
+                            && old.bank == new.bank
+                            && old.all == new.all
+                            && new.written.is_disjoint(live)
                     }))
         {
             w.report.keys = w.agenda.joins();
             return w.report;
+        }
+        for (key @ (site, handler, guessed), target) in resolved {
+            let misses = if guessed {
+                &w.report.guessed
+            } else {
+                &w.report.misses
+            };
+            if calls
+                .range((target, handler, 0, 0)..=(target, handler, usize::MAX, usize::MAX))
+                .next()
+                .is_none()
+                || misses
+                    .get(&site)
+                    .is_some_and(|m| m.contains(&Miss::Outside(target as u32)))
+            {
+                dispatches.insert(key);
+            }
         }
         effects = next;
     }

@@ -642,6 +642,39 @@ fn an_unknown_return_goes_back_after_each_call() {
     let _ = RAM_SOURCE;
 }
 
+#[test]
+fn interrupt_entry_preserves_a_pushed_return() {
+    let mut rom = cart(1);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[0xa2, 0xff, 0x9a, 0x58, 0x8a, 0x48, 0x48, 0x60],
+    );
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    let site = Loc {
+        src: FIXED_SOURCE,
+        addr: 0xe007,
+    };
+    assert!(!r.truncated && r.code.contains_key(&site));
+    assert_eq!(r.unresolved.get(&site), Some(&[Miss::NoCode(0)].into()));
+}
+
+#[test]
+fn a_nonlocal_return_to_a_known_continuation_is_not_a_dispatch() {
+    let mut rom = cart(1);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[0xa2, 0xff, 0x9a, 0x58, 0x20, 0x10, 0xe0, 0x4c, 7, 0xe0],
+    );
+    fixed(&mut rom, 0xe010, &[0x20, 0x20, 0xe0, 0x4c, 0x13, 0xe0]);
+    fixed(&mut rom, 0xe020, &[0x68, 0x68, 0x60]);
+    fixed(&mut rom, 0xff00, &[0x48, 0x68, 0x40]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, FIXED_SOURCE, 0xe022) && has(&r, FIXED_SOURCE, 0xe007));
+    assert!(r.complete(), "{:?}", r.unresolved);
+}
+
 fn irq_counter(mask: u8) -> Vec<u8> {
     let mut rom = cart(2);
     fixed(&mut rom, 0xFFFE, &[0x00, 0xFE]);

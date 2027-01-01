@@ -209,6 +209,9 @@ impl Map for Cart<'_> {
             _ => None,
         };
     }
+    fn interrupt_frame(&self) -> Option<fn(Option<u32>, u32) -> bool> {
+        Some(relift_cpu_mos6502::lift::interrupt_frame)
+    }
     fn masked(&self, _: Mapping, r: &[Val]) -> u32 {
         u32::from(r[regs::FI.index()] == Val::K(1))
     }

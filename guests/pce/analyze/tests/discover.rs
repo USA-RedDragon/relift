@@ -77,6 +77,26 @@ fn check_reset_and_call(r: &Report) {
 }
 
 #[test]
+fn interrupt_roots_keep_a_pushed_return_to_unwritten_ram() {
+    let mut main = setup(0xf8);
+    main.extend([0x58, 0xa9, 0x21, 0x48, 0xa9, 0xff, 0x48, 0x60]);
+    let rom = card(
+        4,
+        &[(0, &main), (e(0xe100), &[0x40])],
+        [0xe100, 0xe100, 0xe100, 0xe100, 0xe000],
+    );
+    let r = plain(&rom);
+    assert!(!r.stats.truncated && r.found(0x100));
+    assert!(
+        r.unresolved
+            .iter()
+            .any(|(s, m)| s.logical == 0x2200 && m.contains(&UnresolvedKind::RamUnknown)),
+        "{:x?}",
+        r.unresolved
+    );
+}
+
+#[test]
 fn reset_maps_a_second_bank_with_tam_and_calls_into_it() {
     check_reset_and_call(&reset_and_call(System::Pce, 0xF8));
 }

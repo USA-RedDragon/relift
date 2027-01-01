@@ -27,6 +27,31 @@ fn at(r: &relift_odyssey2_analyze::Report, src: Source, addr: u16) -> Option<&Ve
 }
 
 #[test]
+fn interrupt_store_can_change_a_saved_return() {
+    let mut b = bios(&[0x04, 0x20]);
+    put(&mut b, 0x003, &[0x04, 0x10]);
+    put(&mut b, 0x010, &[0xd5, 0xb8, 0x08, 0xb0, 0x01, 0x93]);
+    put(
+        &mut b,
+        0x020,
+        &[
+            0xb8, 0x08, 0xb0, 0x00, 0x18, 0xb0, 0x04, 0x23, 0x01, 0xd7, 0x05, 0x83,
+        ],
+    );
+    let r = analyze(
+        &Image::new(Some(&b), &[], Board::Standard),
+        &[],
+        Config::default(),
+    );
+    assert!(!r.truncated && at(&r, BIOS_SOURCE, 0x02b).is_some());
+    assert!(
+        misses(&r, 0x02b).is_some_and(|m| m.contains(&Miss::Computed)),
+        "{:?}",
+        r.unresolved
+    );
+}
+
+#[test]
 fn the_bios_reset_reaches_the_cartridge_and_the_vectors_are_roots() {
     let b = bios(&[0x84, 0x00]);
     let mut rom = vec![0xFFu8; 0x800];

@@ -165,6 +165,51 @@ fn run(live: bool, o: &Options, map: &IoMap, mem: &[u8], st: &State) -> Option<O
 }
 
 #[test]
+fn interrupt_frames_match_the_entry_bus_writes() {
+    use relift_cpu_mos6502::{Entry, lift::interrupt_frame};
+
+    let map = IoMap {
+        ranges: Vec::new(),
+        default: AddrClass::Device,
+    };
+    for variant in [Variant::Mos6510, Variant::Sc02] {
+        for entry in [Entry::Irq, Entry::Nmi] {
+            let block = lift_bytes(&[], entry.addr(), &opts(variant, &map))
+                .unwrap()
+                .block;
+            let bus = RefCell::new(Bus {
+                mem: vec![0; 0x10000],
+                clock: 0,
+                log: Vec::new(),
+            });
+            let mut dev = Dev {
+                bus: &bus,
+                map: &map,
+            };
+            for s in 0..=u8::MAX {
+                let mut st = State::new(regs::DECLS.len());
+                st.regs[regs::S.index()] = s.into();
+                interp::run_verified(&block, &mut st, &mut NoMem, &mut Intr, &mut dev).unwrap();
+                let mut writes: Vec<_> = bus
+                    .borrow_mut()
+                    .log
+                    .drain(..)
+                    .filter_map(|(a, _, w)| w.then_some(u32::from(a)))
+                    .collect();
+                writes.sort_unstable();
+                let frame: Vec<_> = (0..0x300)
+                    .filter(|&a| interrupt_frame(Some(s.into()), a))
+                    .collect();
+                assert_eq!(writes, frame, "{variant:?} {entry:?} S={s:02x}");
+            }
+        }
+    }
+    for a in 0..=0xffff {
+        assert_eq!(interrupt_frame(None, a), (0x100..0x200).contains(&a));
+    }
+}
+
+#[test]
 fn every_live_template_runs_as_its_fixed_one() {
     let map = IoMap {
         ranges: Vec::new(),

@@ -242,6 +242,9 @@ impl Map for Cart<'_> {
     fn bank_register(&self) -> Option<u32> {
         Some(SYS.into())
     }
+    fn interrupt_frame(&self) -> Option<fn(Option<u32>, u32) -> bool> {
+        Some(relift_cpu_mos6502::lift::interrupt_frame)
+    }
     fn masked(&self, m: Mapping, r: &[Val]) -> u32 {
         m.masked | u32::from(r[regs::FI.index()] == Val::K(1))
     }

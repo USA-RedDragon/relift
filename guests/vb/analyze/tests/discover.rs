@@ -12,6 +12,31 @@ use relift_vb_formats::synth::{self, Spec};
 const LEN: usize = 0x1_0000;
 
 #[test]
+fn interrupt_store_can_change_a_saved_return() {
+    let mut rom = image(|a| {
+        a.li(0x0500_0000, 10)
+            .li(0x0500_0100, 11)
+            .ldsr(0, 5)
+            .st_w(11, 0, 10)
+            .jal(0xffff_0200)
+            .jr(0xffff_0300);
+    });
+    Asm::new(0xffff_0200)
+        .ld_w(0, 10, 31)
+        .jmp(31)
+        .place(&mut rom);
+    Asm::new(0xffff_0300).jr(0xffff_0300).place(&mut rom);
+    Asm::new(0xffff_fe10)
+        .movhi(0x0500, 0, 16)
+        .st_w(0, 0, 16)
+        .reti()
+        .place(&mut rom);
+    let r = analyze(&rom, Config::default());
+    assert!(!r.stats.truncated && r.instructions.contains_key(&0xffff_0204));
+    assert_eq!(r.count(&[UnresolvedKind::Return]), 1, "{:?}", r.unresolved);
+}
+
+#[test]
 fn the_homebrew_program_is_found_with_nothing_unresolved() {
     let rom = synth::homebrew(LEN);
     let r = analyze(&rom, Config::default());

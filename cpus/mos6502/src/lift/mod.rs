@@ -125,6 +125,13 @@ impl Entry {
     }
 }
 
+/// IRQ and NMI push PC high, PC low and status at S, S-1 and S-2 on
+/// page one, wrapping within that page. Unknown S exposes the whole page.
+#[must_use]
+pub fn interrupt_frame(sp: Option<u32>, addr: u32) -> bool {
+    addr >> 8 == 1 && sp.is_none_or(|s| (s as u8).wrapping_sub(addr as u8) < 3)
+}
+
 /// Where a block's sync point goes, besides control transfers and the
 /// instructions that write I.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

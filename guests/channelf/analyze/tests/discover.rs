@@ -48,6 +48,26 @@ fn at(rom: &mut [u8], addr: u16, bytes: &[u8]) {
 }
 
 #[test]
+fn interrupt_store_can_change_a_saved_return() {
+    let mut rom = cart(&[
+        0x20, 0x0a, 0x27, 0x0c, 0x20, 0x40, 0x27, 0x0d, 0x1b, 0x20, 0x28, 0x04, 0x70, 0x05, 0x09,
+        0x1c,
+    ]);
+    at(&mut rom, 0x0a40, &[0x04, 0x1c]);
+    let r = analyze(
+        &Image::new(None, &rom, Board::Ram3853),
+        &[],
+        Config::default(),
+    );
+    assert!(!r.truncated && r.code.contains_key(&fixed(0x0811)));
+    assert!(
+        misses(&r, 0x0811).is_some_and(|m| m.contains(&Miss::Computed)),
+        "{:?}",
+        r.unresolved
+    );
+}
+
+#[test]
 fn the_bios_reset_reaches_the_cartridge_entry() {
     let mut bios = vec![0xFFu8; 0x800];
     bios[..4].copy_from_slice(&[0x1A, 0x29, 0x08, 0x02]);
