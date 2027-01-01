@@ -22,13 +22,11 @@ go run github.com/USA-RedDragon/docgen@v0.2.9 update
 ```
 <!-- /docgen:text -->
 
-<!-- docgen:text text="go run github.com/USA-RedDragon/docgen@{docgen} check -diff" code=sh -->
 ```sh
-go run github.com/USA-RedDragon/docgen@v0.2.9 check -diff
+scripts/docs/check.sh
 ```
-<!-- /docgen:text -->
 
-`check` fails and lists each stale marker, each unused region and each broken link of a page under `docs`.
+This runs the pinned `docgen check -diff` across the repository. It reports stale markers, unused regions and broken links. The check skips three upstream pages whose links refer to their original repositories: the h263-rs-yuv and Ruffle licenses and the Ruffle AVM2 optimizer README. It uses a temporary Git index so the files stay in place and your staging area stays unchanged.
 
 `docs/site/build.sh` builds the pages into a static site with pandoc and Graphviz (`dot`); `scripts/ci/docs.sh` runs docgen, installs the pinned pandoc and builds. The build fails on a page that is in the outline and not written, a Markdown page under `docs` that is not in the outline, and any link, image or heading anchor of a built page that does not resolve.
 

@@ -124,7 +124,7 @@ Facts that come from the repository (a settings table, a crate table, a file exc
 
 ```sh
 go run github.com/USA-RedDragon/docgen@v0.2.9 update
-go run github.com/USA-RedDragon/docgen@v0.2.9 check -diff
+scripts/docs/check.sh
 ```
 
 Write plain US English, with no em-dashes and no filler words. Describe code by what it does. A folder's `README.md` says what the folder holds and how to test it; update it when your change makes it wrong. [Tooling and checks](docs/project/tooling.md) has more on the docs build.

@@ -3,8 +3,6 @@
 # with the pinned pandoc. The build fails on a missing page or a broken link.
 . "$(dirname "$0")/lib.sh"
 
-docgen=$(sed -n 's/^  docgen: //p' .docgen.yaml)
-[ -n "$docgen" ] || { echo ".docgen.yaml has no docgen var" >&2; exit 1; }
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   XDG_CACHE_HOME="$HOME/.cache"
 fi
@@ -16,7 +14,7 @@ fi
   fi
   XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}" \
     CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
-    go run "github.com/USA-RedDragon/docgen@$docgen" check -diff
+    scripts/docs/check.sh
 )
 
 dir="$CI_WORK/pandoc-$PANDOC_VERSION"

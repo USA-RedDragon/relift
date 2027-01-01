@@ -135,7 +135,7 @@ Without a route, Push stops by port type unless `AudioOut2DiscardPeripheral` exp
 
 ## AJM
 
-[Conflicting initialization evidence and Opus sources](../../../GAPS.md#ps5-ajm-batch-initialization). `orbis_ps5_ajm_opus_two_guest_threads_match_reference` compares mono/stereo with libopus, including a short result path and a retry. The model consumes length-prefixed family-zero packets through `rl_opus_*`. Without libopus it stops at instance creation. Codec registration does not prove decoding. There is no PS5 contract here for MP3 reservoir continuity, ATRAC9 initialization/superframes or AAC raw versus ADTS, profile and SBR rate. Capture per-job consumed/written bytes, sample history, PCM and error detail before connecting shared decoders. PS4 ATRAC9 tests do not establish PS5 behavior.
+[Conflicting initialization evidence and Opus sources](../../../GAPS.md#ps5-ajm-batch-initialization-small-needs-a-console-probe). `orbis_ps5_ajm_opus_two_guest_threads_match_reference` compares mono/stereo with libopus, including a short result path and a retry. The model consumes length-prefixed family-zero packets through `rl_opus_*`. Without libopus it stops at instance creation. Codec registration does not prove decoding. There is no PS5 contract here for MP3 reservoir continuity, ATRAC9 initialization/superframes or AAC raw versus ADTS, profile and SBR rate. Capture per-job consumed/written bytes, sample history, PCM and error detail before connecting shared decoders. PS4 ATRAC9 tests do not establish PS5 behavior.
 
 Export | Status | Evidence or next measurement
 --- | --- | ---
