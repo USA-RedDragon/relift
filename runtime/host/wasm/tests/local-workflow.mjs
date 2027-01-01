@@ -98,10 +98,14 @@ try {
         await send('browsingContext.navigate', {context, url, wait: 'complete'});
     };
     const openNotices = async () => {
-        await click('#game-settings');
-        assert.equal(await value('document.querySelector("#game-menu").open'), true);
-        await assertHiddenControls();
-        await click('#game-licenses');
+        if (await value('sharedMenu')) {
+            await click('#licenses');
+        } else {
+            await click('#game-settings');
+            assert.equal(await value('document.querySelector("#game-menu").open'), true);
+            await assertHiddenControls();
+            await click('#game-licenses');
+        }
         assert.equal(await value('document.querySelector("#notice-heading").textContent'), 'Licenses');
         await assertHiddenControls();
         assert.equal(await value(`(async () => {
@@ -163,22 +167,43 @@ try {
         await chooseGame();
         await waitFrames();
         assert.equal(await value('document.querySelector("canvas").hidden'), false);
+        const waitMenu = open => value(`(async () => {
+            const end = performance.now() + 8000;
+            while ((settingsButton.textContent === 'Back to game') !== ${open} && performance.now() < end)
+                await new Promise(requestAnimationFrame);
+            return !gameMenu.open && (settingsButton.textContent === 'Back to game') === ${open}
+                && document.activeElement === canvas;
+        })()`);
+        const toggle = `for (const type of ['keydown', 'keyup'])
+            window.dispatchEvent(new KeyboardEvent(type, {code: 'F1', key: 'F1'}));`;
         const keyState = JSON.parse(await value(`(() => {
-            const dispatch = (type, code, key) => window.dispatchEvent(new KeyboardEvent(type, {code, key}));
-            dispatch('keydown', 'KeyZ', 'z');
-            const held = Number(heldKeys.has('KeyZ'));
-            dispatch('keydown', 'F1', 'F1');
-            const opened = gameMenu.open, onOpen = heldKeys.size;
-            dispatch('keyup', 'KeyZ', 'z');
-            dispatch('keydown', 'F1', 'F1');
-            // A later probe could miss stale input cleared by the queued close event.
-            return JSON.stringify({held, opened, onOpen, closed: !gameMenu.open, resumed: heldKeys.size});
+            window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyZ', key: 'z'}));
+            const held = heldKeys.has('KeyZ');
+            ${toggle}
+            const onOpen = heldKeys.has('KeyZ');
+            window.dispatchEvent(new KeyboardEvent('keyup', {code: 'KeyZ', key: 'z'}));
+            return JSON.stringify({held, onOpen});
         })()`));
-        assert.deepEqual({held: keyState.held, opened: keyState.opened, closed: keyState.closed},
-            {held: 1, opened: true, closed: true}, 'Z must reach the pad and F1 must toggle Settings');
-        check(() => assert.equal(keyState.onOpen, 0, `${w}x${h}: opening Settings must clear held Z`));
-        check(() => assert.equal(keyState.resumed, 0, `${w}x${h}: Z remains pressed after F1 closes Settings (pad=${keyState.resumed})`));
+        assert.deepEqual(keyState, {held: true, onOpen: false});
+        assert.equal(await waitMenu(true), true, 'F1 opens the runtime menu');
+        assert.equal(await value(`(() => { ${toggle} return heldKeys.size; })()`), 0);
+        assert.equal(await waitMenu(false), true, 'F1 resumes the game');
+        await waitFrames();
         await click('#game-settings');
+        assert.equal(await waitMenu(true), true, 'Settings opens the runtime menu');
+        await shot(`runtime-settings-${w}x${h}`);
+        assert.equal(await value(`(async () => {
+            const before = relift.frames;
+            for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+            return overlay.width > 0 && overlay.height > 0 && relift.frames === before;
+        })()`), true);
+        await click('#game-settings');
+        assert.equal(await waitMenu(false), true, 'Back to game resumes the game');
+        await waitFrames();
+        await click('#licenses');
+        await send('input.performActions', {context, actions: [{type: 'key', id: 'keyboard', actions: [
+            {type: 'keyDown', value: '\uE00C'}, {type: 'keyUp', value: '\uE00C'},
+        ]}]});
         await shot(`settings-${w}x${h}`);
         const box = JSON.parse(await value(`(() => {
             const {left, right, top, bottom, width, height} = licenseButton.getBoundingClientRect();
@@ -278,8 +303,7 @@ try {
         await navigate(`${origin}/index.html`, w, h);
         await pick('#file', join(folder, 'program.wasm'));
         await waitFrames();
-        await click('#game-settings');
-        await click('#game-licenses');
+        await click('#licenses');
         assert.match(await value('noticeList.textContent'), /license notices file is missing/i);
         await assertHiddenControls();
         await shot(`missing-${w}x${h}`);
