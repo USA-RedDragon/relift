@@ -2312,9 +2312,11 @@ TEST(jobj_thread_contended_monitor_four_threads)
     rl_j_ref t[4];
     for (int i = 0; i < 4; i++)
         t[i] = new_thread(e, body_counter);
+    rl_j_monitor_enter(e, shared_obj);
     for (int i = 0; i < 4; i++)
         rl_j_thread_start(e, t[i]);
     CHECK_EQ(rl_j_thread_count(), 5);
+    rl_j_monitor_exit(e, shared_obj);
     for (int i = 0; i < 4; i++)
         rl_j_thread_join(e, t[i], 0);
     CHECK(e->exc == 0);
