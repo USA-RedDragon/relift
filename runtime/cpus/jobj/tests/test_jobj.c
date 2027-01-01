@@ -1848,7 +1848,7 @@ TEST(jobj_gc_handshake)
     rl_j_gc(e);
     CHECK(jobj_is_object(x));
     env2.exc = 0;
-    jobj_env_remove(&env2);
+    jobj_env_discard(&env2);
     rl_j_gc(e);
     CHECK(!jobj_is_object(x));
 }
@@ -2546,6 +2546,36 @@ static void body_stop_sleeper(rl_j_env *e, rl_j_ref self)
         st_(&stop_continued, 1);
 }
 
+static rl_j_env *deferred_worker;
+
+static int defer_worker(rl_j_env *e, void (*body)(rl_j_env *))
+{
+    (void)body;
+    deferred_worker = e;
+    return 0;
+}
+
+/** @brief Step a started worker to registry removal, then run stop before any further worker cleanup. */
+TEST(jobj_stop_all_at_worker_removal)
+{
+    static const rl_j_thread_backend backend = { .spawn = defer_worker };
+    rl_j_config c = config(1u << 20);
+    c.backend = &backend;
+    rl_j_env *e = boot_with(c);
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_simple);
+    rl_j_thread_start(e, t);
+    CHECK(!e->exc && deferred_worker && deferred_worker == jobj_env_by_thread(t));
+    CHECK_EQ(rl_j_thread_count(), 2);
+    jobj_env_remove(deferred_worker);
+    bool queued = jobj_g.zombies == deferred_worker->priv;
+    rl_j_stop_all();
+    CHECK_EQ(rl_j_thread_count(), 1);
+    CHECK(queued);
+    CHECK(!rl_j_thread_alive(t));
+    CHECK(jobj_g.zombies == NULL);
+}
+
 TEST(jobj_stop_all_ends_blocked_threads_and_releases_monitors)
 {
     rl_j_config c = config(1u << 20);
@@ -3231,7 +3261,7 @@ TEST(jobj_frame_range_of_thread_outside_java)
     env2_top = &env2_words[1];
     rl_j_gc(e);
     CHECK(!jobj_is_object(x));
-    jobj_env_remove(&env2);
+    jobj_env_discard(&env2);
 }
 
 static int fr_ready, fr_go;

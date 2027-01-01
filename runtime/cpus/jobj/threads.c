@@ -56,18 +56,10 @@ static rl_j_env *env_new(uint32_t kind, rl_j_ref thread, int32_t priority)
     return &b->env;
 }
 
-static void zombie_push(rl_j_env *e)
-{
-    jobj_lock_take(&jobj_g.zombie_lock);
-    e->priv->zombie_next = jobj_g.zombies;
-    jobj_g.zombies = e->priv;
-    jobj_lock_give(&jobj_g.zombie_lock);
-}
-
 void jobj_reap(void)
 {
     struct rl_j_thread *done = NULL;
-    jobj_lock_take(&jobj_g.zombie_lock);
+    jobj_lock_take(&jobj_g.env_lock);
     for (struct rl_j_thread **p = &jobj_g.zombies; *p;) {
         struct rl_j_thread *z = *p;
         if (__atomic_load_n(&z->starting, __ATOMIC_ACQUIRE) || z->env == jobj_g.det_cur) {
@@ -78,7 +70,7 @@ void jobj_reap(void)
         z->zombie_next = done;
         done = z;
     }
-    jobj_lock_give(&jobj_g.zombie_lock);
+    jobj_lock_give(&jobj_g.env_lock);
     while (done) {
         struct rl_j_thread *z = done;
         done = z->zombie_next;
@@ -137,9 +129,8 @@ static void end_thread(rl_j_env *e)
     e->exc = 0;
     jobj_release_monitors(e);
     rl_j_leave_java(e);
-    jobj_env_remove(e);
-    __atomic_fetch_sub(&jobj_g.thread_count, 1u, __ATOMIC_ACQ_REL);
     jobj_set_current(NULL);
+    jobj_env_remove(e);
     jobj_unpark_all();
 }
 
@@ -150,7 +141,6 @@ static void thread_main(rl_j_env *e)
     if (!jobj_check_stop(e))
         jobj_g.lib->thread_run(e, e->thread);
     end_thread(e);
-    zombie_push(e);
     if (jobj_g.det)
         jobj_det_exit(e);
 }
@@ -193,7 +183,6 @@ void rl_j_thread_start(rl_j_env *e, rl_j_ref thread)
         throw_no_thread(e);
         return;
     }
-    __atomic_fetch_add(&jobj_g.thread_count, 1u, __ATOMIC_ACQ_REL);
     __atomic_store_n(&n->priv->starting, 1u, __ATOMIC_RELEASE);
     const rl_j_thread_backend *b = jobj_g.cfg.backend;
     int rc = -1;
@@ -215,8 +204,7 @@ void rl_j_thread_start(rl_j_env *e, rl_j_ref thread)
         }
     }
     if (rc != 0) {
-        jobj_env_remove(n);
-        __atomic_fetch_sub(&jobj_g.thread_count, 1u, __ATOMIC_ACQ_REL);
+        jobj_env_discard(n);
         if (off)
             jobj_set32(thread, off, 0);
         free(n);
@@ -384,7 +372,7 @@ void rl_j_thread_set_priority(rl_j_env *e, rl_j_ref thread, int32_t priority)
     jobj_lock_give(&jobj_g.env_lock);
 }
 
-int32_t rl_j_thread_count(void) { return (int32_t)__atomic_load_n(&jobj_g.thread_count, __ATOMIC_ACQUIRE); }
+int32_t rl_j_thread_count(void) { return (int32_t)__atomic_load_n(&jobj_g.env_count, __ATOMIC_ACQUIRE); }
 
 rl_j_env *rl_j_attach(const char *name)
 {
@@ -402,15 +390,13 @@ rl_j_env *rl_j_attach(const char *name)
         free(e);
         return NULL;
     }
-    __atomic_fetch_add(&jobj_g.thread_count, 1u, __ATOMIC_ACQ_REL);
     jobj_set_current(e);
     rl_j_enter_java(e);
     rl_j_ref t = jobj_alloc(e, jobj_g.lib->thread, jobj_g.lib->thread->size);
     if (!t) {
         e->exc = 0;
         rl_j_leave_java(e);
-        jobj_env_remove(e);
-        __atomic_fetch_sub(&jobj_g.thread_count, 1u, __ATOMIC_ACQ_REL);
+        jobj_env_discard(e);
         jobj_set_current(NULL);
         free(e);
         return NULL;
@@ -428,7 +414,6 @@ void rl_j_detach(rl_j_env *e)
     if (__atomic_load_n(&e->priv->state, __ATOMIC_SEQ_CST) != JOBJ_IN_JAVA)
         rl_j_enter_java(e);
     end_thread(e);
-    zombie_push(e);
     jobj_reap();
 }
 
@@ -508,6 +493,9 @@ static void wait_others_out(rl_j_env *self, bool only_started)
                 busy |= __atomic_load_n(&o->priv->state, __ATOMIC_SEQ_CST) == JOBJ_IN_JAVA && !jobj_stopping(o);
             }
         }
+        if (only_started)
+            for (struct rl_j_thread *z = jobj_g.zombies; z && !busy; z = z->zombie_next)
+                busy = __atomic_load_n(&z->starting, __ATOMIC_ACQUIRE) != 0;
         jobj_lock_give(&jobj_g.env_lock);
         if (!busy)
             return;

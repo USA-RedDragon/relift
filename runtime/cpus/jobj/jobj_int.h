@@ -231,7 +231,6 @@ typedef struct jobj_state {
     rl_j_ref oome;
     rl_j_env main_env;
     struct rl_j_thread main_priv;
-    uint32_t thread_count;
     uint32_t next_handle;
     /** @brief Interned String per program string constant, 0 until first use. */
     rl_j_ref *string_cache;
@@ -271,8 +270,7 @@ typedef struct jobj_state {
     jobj_lock heap_lock;
     jobj_lock map_lock;
     jobj_lock intern_lock;
-    /** @brief Ended threads not freed yet (jobj_reap), guarded by zombie_lock. */
-    jobj_lock zombie_lock;
+    /** @brief Ended threads not freed yet (jobj_reap), guarded by env_lock. */
     struct rl_j_thread *zombies;
     /** @brief Deterministic mode (jobj.sched=deterministic): the running environment, the virtual clock in
      * nanoseconds, jobj.epoch_ms, and the next run-queue sequence number. */
@@ -286,6 +284,7 @@ typedef struct jobj_state {
     /** @brief Registered environments (the collector's handshake, interrupts, lock ids); guarded by env_lock. */
     jobj_lock env_lock;
     rl_j_env **envs;
+    /** @brief Published atomically for Thread.activeCount and the uncontended monitor check. */
     uint32_t env_count;
     uint32_t env_cap;
     /** @brief One bit per JOBJ_ALIGN granule: set where an object starts. */
@@ -337,7 +336,10 @@ bool jobj_collect(rl_j_env *e);
 /** @brief Registers e (priv set by the caller) for the handshake, interrupts and a lock id; starts outside Java code.
  * Returns 0, or -1 when the ids or memory run out. */
 int jobj_env_add(rl_j_env *e);
+/** @brief Unregisters an ended thread and publishes it to jobj_reap in the same critical section. */
 void jobj_env_remove(rl_j_env *e);
+/** @brief Unregisters an environment still owned by the caller, e.g. after a failed spawn. */
+void jobj_env_discard(rl_j_env *e);
 /** @brief The registered environment whose lock id or Thread object is given, NULL when none. */
 rl_j_env *jobj_env_by_lock_id(uint32_t id);
 rl_j_env *jobj_env_by_thread(rl_j_ref thread);

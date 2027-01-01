@@ -60,21 +60,31 @@ int jobj_env_add(rl_j_env *e)
     e->priv->lock_id = id;
     e->priv->env = e;
     e->priv->state = JOBJ_OUTSIDE;
-    jobj_g.envs[jobj_g.env_count++] = e;
+    jobj_g.envs[jobj_g.env_count] = e;
+    __atomic_store_n(&jobj_g.env_count, jobj_g.env_count + 1, __ATOMIC_RELEASE);
     jobj_lock_give(&jobj_g.env_lock);
     return 0;
 }
 
-void jobj_env_remove(rl_j_env *e)
+static void unregister_env(rl_j_env *e, bool reap)
 {
     jobj_lock_take(&jobj_g.env_lock);
     for (uint32_t i = 0; i < jobj_g.env_count; i++)
         if (jobj_g.envs[i] == e) {
-            jobj_g.envs[i] = jobj_g.envs[--jobj_g.env_count];
+            jobj_g.envs[i] = jobj_g.envs[jobj_g.env_count - 1];
+            if (reap) {
+                e->priv->zombie_next = jobj_g.zombies;
+                jobj_g.zombies = e->priv;
+            }
+            __atomic_store_n(&jobj_g.env_count, jobj_g.env_count - 1, __ATOMIC_RELEASE);
             break;
         }
     jobj_lock_give(&jobj_g.env_lock);
 }
+
+void jobj_env_remove(rl_j_env *e) { unregister_env(e, true); }
+
+void jobj_env_discard(rl_j_env *e) { unregister_env(e, false); }
 
 static rl_j_env *env_find(uint32_t id, rl_j_ref thread)
 {

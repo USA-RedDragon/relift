@@ -156,7 +156,6 @@ int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
     if (jobj_g.det && !jobj_det_init())
         goto fail;
     jobj_g.next_handle = 2;
-    jobj_g.thread_count = 1;
     if (jobj_env_add(e) != 0)
         goto fail;
     jobj_g.main_priv.state = JOBJ_IN_JAVA;
