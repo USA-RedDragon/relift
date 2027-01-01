@@ -1183,7 +1183,8 @@ const recoveryBound = 0.005, recoveryMax = 0.01, recoveryStart = 0.15, recoveryF
 let audio, audioNext = 0, audioLevel = audioLead, audioDropped = 0, audioSent = 0;
 let audioRate, audioPhase = 0, audioRatio = 1, audioOpening, audioBeforeStart = 0;
 const audioOpenMs = 100;
-const audioLast = [0, 0];
+const audioPhaseBits = 10, audioPhases = 1 << audioPhaseBits;
+let audioHistory;
 function clearAudio() {
     if (audioOpening) {
         clearTimeout(audioOpening.timer);
@@ -1195,6 +1196,7 @@ function clearAudio() {
     audioNext = 0;
     audioLevel = audioLead;
     audioPhase = 0;
+    audioHistory = undefined;
     audioRatio = 1;
 }
 async function stream(bytes, name, extra, exports = []) {
@@ -1445,18 +1447,75 @@ function wakeAudio() {
     if (audio?.state === 'suspended') audio.resume().catch(() => {});
 }
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, wakeAudio, {capture: true});
-function convertAudio(d, channels, frames, buffer, count, phase, step, last) {
-    for (let c = 0; c < 2; c++) {
-        const offset = 8 + (channels > 1 ? 2 * c : 0);
-        const sample = i => i < 0 ? last[c] : d.getInt16(offset + i * channels * 2, true) / 32768;
-        const out = buffer?.getChannelData(c);
-        for (let i = 0; i < count; i++) {
-            const at = Math.min(frames - 1, phase + i * step);
-            const j = Math.floor(at), v = sample(j);
-            out[i] = j === at ? v : v + (sample(j + 1) - v) * (at - j);
+function audioKernel(taps, cutoff) {
+    const table = new Float64Array(audioPhases * taps);
+    for (let p = 0; p < audioPhases; p++) {
+        const base = p * taps;
+        if (cutoff === 1 && p === 0) {
+            table[base + taps / 2 - 1] = 1;
+            continue;
         }
-        last[c] = sample(frames - 1);
+        let sum = 0;
+        for (let k = 0; k < taps; k++) {
+            const x = k + 1 - taps / 2 - p / audioPhases;
+            const a = Math.PI * x * cutoff, w = 2 * Math.PI * x / taps;
+            const window = 0.485 + 0.5 * Math.cos(w) + 0.015 * Math.cos(2 * w);
+            const weight = (a ? Math.sin(a) / a : 1) * window;
+            table[base + k] = weight;
+            sum += weight;
+        }
+        for (let k = 0; k < taps; k++) table[base + k] /= sum;
     }
+    return table;
+}
+function convertAudio(d, channels, frames, buffer, count, phase, step, rate, outputRate) {
+    const delay = rate < 10000 ? 8 : 10, taps = 2 * delay;
+    const stereoOffset = channels === 1 ? 0 : 2;
+    const fresh = !audioHistory || rate !== audioRate;
+    if (fresh || audioHistory.left.length < taps + frames) {
+        const left = new Float64Array(taps + frames), right = new Float64Array(taps + frames);
+        if (fresh) {
+            left.fill(d.getInt16(8, true) / 32768, 0, taps);
+            right.fill(d.getInt16(8 + stereoOffset, true) / 32768, 0, taps);
+            audioHistory = {left, right, table: undefined};
+        } else {
+            left.set(audioHistory.left.subarray(0, taps));
+            right.set(audioHistory.right.subarray(0, taps));
+            audioHistory.left = left;
+            audioHistory.right = right;
+        }
+    }
+    const {left, right} = audioHistory;
+    for (let i = 0; i < frames; i++) {
+        const offset = 8 + i * channels * 2;
+        left[taps + i] = d.getInt16(offset, true) / 32768;
+        right[taps + i] = d.getInt16(offset + stereoOffset, true) / 32768;
+    }
+    if (count) {
+        const l = buffer.getChannelData(0), r = buffer.getChannelData(1);
+        if (step === 1 && phase === 0 && rate === outputRate) {
+            l.set(left.subarray(delay, delay + count));
+            r.set(right.subarray(delay, delay + count));
+        } else {
+            const cutoff = rate > outputRate ? 0.875 * outputRate / rate : 1;
+            const table = audioHistory.table ??= audioKernel(taps, cutoff);
+            for (let i = 0; i < count; i++) {
+                const at = Math.round((phase + i * step) * audioPhases), j = at >> audioPhaseBits;
+                const base = (at & (audioPhases - 1)) * taps;
+                let a = 0, b = 0;
+                for (let k = 0; k < taps; k += 4) {
+                    const s = j + 1 + k, t = base + k;
+                    const w = table[t], x = table[t + 1], y = table[t + 2], z = table[t + 3];
+                    a += left[s] * w + left[s + 1] * x + left[s + 2] * y + left[s + 3] * z;
+                    b += right[s] * w + right[s + 1] * x + right[s + 2] * y + right[s + 3] * z;
+                }
+                l[i] = a;
+                r[i] = b;
+            }
+        }
+    }
+    left.copyWithin(0, frames, frames + taps);
+    right.copyWithin(0, frames, frames + taps);
 }
 function playAudio(bytes) {
     if (bytes.byteLength <= 8 || audio === null) return;
@@ -1500,10 +1559,11 @@ function playAudio(bytes) {
     if (audioNext - now + count / outputRate > audioLimit) {
         audioDropped += frames;
         audioPhase = 0;
+        audioHistory = undefined;
         return;
     }
     const buffer = count ? audio.createBuffer(2, count, outputRate) : null;
-    convertAudio(d, channels, frames, buffer, count, phase, step, audioLast);
+    convertAudio(d, channels, frames, buffer, count, phase, step, rate, outputRate);
     audioRate = rate;
     audioPhase = phase + count * step - frames;
     audioSent += frames;

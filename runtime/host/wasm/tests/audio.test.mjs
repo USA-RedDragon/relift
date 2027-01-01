@@ -61,6 +61,112 @@ test('fractional timing can request input between display refreshes', async () =
     tick(performance.now() + 200);
     assert.equal(Atomics.load(ctl, 0), 2);
 });
+function wave(rate, frames, channels, sample) {
+    const bytes = new ArrayBuffer(8 + 2 * channels * frames), d = new DataView(bytes);
+    d.setUint32(0, rate, true);
+    d.setUint16(4, channels, true);
+    for (let i = 0; i < frames * channels; i++) d.setInt16(8 + 2 * i, sample(Math.floor(i / channels), i % channels), true);
+    return bytes;
+}
+
+async function toneError(rate, hz, tone, folded = false) {
+    const w = await page(class extends Audio { sampleRate = hz; })();
+    const angle = 2 * Math.PI * tone / rate;
+    w.host.playAudio(wave(rate, rate / 10, 2, (i,c) => c ? Math.round(8192 * Math.sin(i * angle)) : 8192));
+    const [left, right] = played.pop().buffer.data;
+    assert.ok(left.every(x => x === 0.25));
+    let peak = 0;
+    for (let i = 128; i < right.length; i++) {
+        const ideal = folded ? 0 : 0.25 * Math.sin((i * rate / hz - 10) * angle);
+        peak = Math.max(peak, Math.abs(right[i] - ideal));
+    }
+    return peak;
+}
+
+test('rate conversion preserves high tones and rejects folded tones', async () => {
+    for (const [rate,hz] of [[44100,48000], [48000,44100]]) {
+        for (const [tone,limit] of [[8000,0.00025], [1000,0.0002], [15000,0.001]]) {
+            const peak = await toneError(rate, hz, tone);
+            assert.ok(peak < limit, `${rate} to ${hz}, ${tone} Hz: ${peak} >= ${limit}`);
+        }
+    }
+    for (const tone of [23000, 23700]) assert.ok(await toneError(48000, 44100, tone, true) < 0.005);
+    for (const tone of [32000, 40000]) assert.ok(await toneError(96000, 48000, tone, true) < 0.001);
+});
+
+test('packet boundaries including one-frame writes do not change either channel', async () => {
+    for (const [rate,hz] of [[44100,48000], [48000,44100], [48000,48000], [96000,48000]]) {
+        for (const channels of [1,2]) {
+            const w = await page(class extends Audio { sampleRate = hz; })();
+            const signal = (i,c) => ((i * 1031 + c * 713) & 65535) - 32768;
+            const singles = rate === 48000 && hz === 44100 && channels === 1;
+            const frames = singles ? 8999 : 8000;
+            played.length = 0;
+            w.host.playAudio(wave(rate, frames, channels, signal));
+            const expected = played.pop().buffer.data;
+            w.host.clearAudio();
+            let seed = 17, count = 0, pending = false;
+            for (let i = 0; i < frames;) {
+                seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+                const n = Math.min(frames - i, singles || i < 40 ? 1 : 1 + seed % 117);
+                const before = played.length;
+                w.host.playAudio(wave(rate, n, channels, (j,c) => signal(i + j,c)));
+                i += n;
+                if (played.length > before) count += played.at(-1).buffer.data[0].length;
+                const whole = Math.floor((i - 1) / (rate / hz)) + 1;
+                assert.ok(Math.abs(count - whole) <= (pending ? 0 : 1));
+                pending = count !== whole;
+            }
+            for (let c = 0; c < 2; c++) {
+                const actual = played.flatMap(s => [...s.buffer.data[c]]);
+                assert.deepEqual(actual, [...expected[c]]);
+                if (rate === hz) assert.ok(actual.every((x,i) => x === signal(Math.max(0, i - 10), c % channels) / 32768));
+            }
+        }
+    }
+});
+
+test('a clear, rate change or overload refusal starts fresh history', async () => {
+    const ctx = new Audio();
+    ctx.sampleRate = 48000;
+    const w = await page(class { constructor() { return ctx; } })();
+    const send = (rate, level) => w.host.playAudio(wave(rate, rate / 5, 1, () => level));
+    send(44100, 8192);
+    w.host.clearAudio();
+    send(44100, -8192);
+    assert.ok(played.pop().buffer.data[0].every(x => x === -0.25));
+    send(44100, 16384);
+    assert.equal(w.host.window.relift.audioDropped, 8820);
+    ctx.currentTime += 0.2;
+    send(44100, 8192);
+    assert.ok(played.pop().buffer.data[0].every(x => x === 0.25));
+    ctx.currentTime += 0.2;
+    send(48000, -16384);
+    assert.ok(played.pop().buffer.data[0].every(x => x === -0.5));
+});
+
+test('an 8 kHz tone stays continuous through fast and slow recovery', async () => {
+    const ctx = new Audio();
+    const w = await page(class { constructor() { return ctx; } })();
+    const sine = i => 0.25 * Math.sin(i * Math.PI / 3);
+    const bytes = wave(48000, 960, 1, i => Math.round(32768 * sine(i)));
+    let cursor = 0, end = 0;
+    for (const [lead, target] of [[0.25,1.01], [0.05,1], [0.002,0.995], [0.05,1]]) {
+        for (let i = 0; i < 350; i++) {
+            if (end) ctx.currentTime = end - lead;
+            w.host.playAudio(bytes);
+            const source = played.pop();
+            end = source.until;
+            const ratio = w.host.window.relift.audioRatio;
+            for (const x of source.buffer.data[0]) {
+                if (cursor >= 24) assert.ok(Math.abs(x - sine(cursor - 10)) < 0.00025);
+                cursor += ratio;
+            }
+        }
+        assert.equal(w.host.window.relift.audioRatio, target);
+    }
+});
+
 test('convert guest packets to the default device rate', async () => {
     const rates = [];
     const w = await page(class extends Audio {
@@ -83,10 +189,10 @@ test('convert guest packets to the default device rate', async () => {
 test('page schedules signed stereo at guest rate with no gap', async () => {
     played.length = 0;
     const w = await page()();
-    for (let i=0; i<2; i++) w.onmessage({data:{audio:packet()}});
-    assert.equal(played.length, 2);
+    for (let i=0; i<6; i++) w.onmessage({data:{audio:packet()}});
+    assert.equal(played.length, 6);
     assert.equal(played[0].buffer.rate, 32728);
-    assert.deepEqual(played[0].buffer.data.map(c=>[...c]), [[-1,32767/32768],[0.5,-0.25]]);
+    assert.deepEqual(played[5].buffer.data.map(c=>[...c]), [[-1,32767/32768],[0.5,-0.25]]);
     assert.ok(played[0].target && played[0].t >= 1);
     assert.equal(played[1].t, played[0].t + 2/32728);
 });
@@ -99,7 +205,9 @@ test('standalone stereo matches the launcher ring including mono expansion', asy
         played.length = 0;
         const w = await page()();
         w.onmessage({data:{audio}});
-        const {rate, data:[l,r]} = played[0].buffer;
+        w.host.playAudio(wave(44100, 10, channels, () => 0));
+        const {rate} = played[0].buffer;
+        const [l,r] = [0,1].map(c => played.flatMap(s => [...s.buffer.data[c]]).slice(10));
         assert.equal(rate,44100);
         assert.deepEqual(Array.from(l, (s,i)=>[s,r[i]]).flat(), [...ring.data.slice(0,2*frames)]);
     }
@@ -234,7 +342,7 @@ test('one 300 ms stall recovers smoothly with less than 150 ms left at 23 second
     assert.equal(peak, 1.01);
     assert.equal(w.host.window.relift.audioDropped, 0);
 });
-test('interpolation carries the previous stereo pair across packet boundaries', async () => {
+test('filtering carries a stereo ramp across packet boundaries', async () => {
     played.length = 0;
     const ctx = new Audio();
     const w = await page(class { constructor() { return ctx; } })();
@@ -251,7 +359,7 @@ test('interpolation carries the previous stereo pair across packet boundaries', 
         assert.equal(source.until, source.t + source.buffer.duration);
         const [l,r] = source.buffer.data;
         for (let j = 0; j < l.length; j++) {
-            assert.ok(Math.abs(l[j] * 32768 - cursor) < 0.002);
+            if (cursor >= 16) assert.ok(Math.abs(l[j] * 32768 - (cursor - 8)) < 0.002);
             assert.equal(r[j], -l[j] || 0);
             cursor += w.host.window.relift.audioRatio ?? 1;
         }
