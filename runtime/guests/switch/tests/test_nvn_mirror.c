@@ -1162,6 +1162,184 @@ TEST(nvn_mirror_a_map_change_over_an_unsubmitted_readback_lets_the_kernel_lock_g
     rl_settings_set("nvn.memory", "auto");
 }
 
+static uint64_t g_free_pool, g_free_at, g_free_size;
+static bool g_free_made;
+
+static void *pool_over_a_kept_mirror(void *arg)
+{
+    (void)arg;
+    g_free_made = nvn_pool_make(g_free_pool, g_free_at, g_free_size, 0);
+    return NULL;
+}
+
+static void free_a_mirror_before_submit(void)
+{
+    pthread_t th;
+    CHECK(nvn_mirror_record_readback(g.cb));
+    CHECK(nvn_mirror_unsent_readback());
+    CHECK_EQ(pthread_create(&th, NULL, pool_over_a_kept_mirror, NULL), 0);
+    CHECK_EQ(pthread_join(th, NULL), 0);
+    CHECK(g_free_made);
+}
+
+TEST(nvn_mirror_freed_over_an_unsubmitted_readback_lands_the_device_bytes)
+{
+    land_env e;
+    if (!land_up(&e))
+        return;
+    uint64_t dst = e.at + 8 * e.hp, kept = e.at + 128 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(rl_ld32(e.m, dst + 4 * 5), 106u);
+    CHECK(nvn_pool_make(e.heap + 0x200, kept, 16 * e.hp, 0));
+    e.c->x[0] = e.heap + 0x200;
+    nvnh_nvnMemoryPoolFinalize(e.c, e.m);
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(e.m, e.at + 4ull * i, 200 + i);
+    g_free_pool = e.heap + 0x300;
+    g_free_at = kept + 4 * e.hp;
+    g_free_size = 4 * e.hp;
+    CHECK(run_copy_then(&e.r, e.gpu, e.gpu + 8 * e.hp, 64, free_a_mirror_before_submit));
+    CHECK(nvn_vk_settle());
+    for (uint32_t i = 0; i < 64; i++)
+        CHECK_EQ(rl_ld32(e.m, dst + 4ull * i), 201u + i);
+    land_down();
+}
+
+static uint64_t g_drop_gpu, g_drop_lo, g_drop_hi;
+static uint32_t g_drop_in, g_drop_out;
+
+static void note_dropped(uint64_t guest, uint64_t size)
+{
+    if (guest < g_drop_hi && guest + size > g_drop_lo)
+        g_drop_in++;
+    else
+        g_drop_out++;
+}
+
+static void free_a_recorded_mirror_before_submit(void)
+{
+    nvn_mirror_written(g_drop_gpu, 256);
+    g_drop_in = g_drop_out = 0;
+    pthread_t th;
+    CHECK(nvn_mirror_record_readback(g.cb));
+    nvn_mirror_batch_writes(note_dropped);
+    CHECK(g_drop_in && g_drop_out);
+    CHECK_EQ(pthread_create(&th, NULL, pool_over_a_kept_mirror, NULL), 0);
+    CHECK_EQ(pthread_join(th, NULL), 0);
+    CHECK(g_free_made);
+    g_drop_in = g_drop_out = 0;
+    nvn_mirror_batch_writes(note_dropped);
+    CHECK_EQ(g_drop_in, 0u);
+    CHECK(g_drop_out);
+}
+
+TEST(nvn_mirror_freed_with_its_own_unsubmitted_readback_leaves_the_other_mirrors_bytes_to_land)
+{
+    land_env e;
+    if (!land_up(&e))
+        return;
+    uint64_t dst = e.at + 8 * e.hp, kept = e.heap + 0x4000;
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(e.m, kept + 4ull * i, 0x5500 + i);
+    CHECK(nvn_pool_make(e.heap + 0x200, kept, 4 * e.hp, 0));
+    g_drop_gpu = nvn_pool_gpu(e.heap + 0x200);
+    g_drop_lo = kept;
+    g_drop_hi = kept + 4 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_vk_settle());
+    e.c->x[0] = e.heap + 0x200;
+    nvnh_nvnMemoryPoolFinalize(e.c, e.m);
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(e.m, e.at + 4ull * i, 300 + i);
+    g_free_pool = e.heap + 0x300;
+    g_free_at = kept + e.hp;
+    g_free_size = 2 * e.hp;
+    CHECK(run_copy_then(&e.r, e.gpu, e.gpu + 8 * e.hp, 64, free_a_recorded_mirror_before_submit));
+    CHECK(nvn_vk_settle());
+    for (uint32_t i = 0; i < 64; i++) {
+        CHECK_EQ(rl_ld32(e.m, dst + 4ull * i), 301u + i);
+        CHECK_EQ(rl_ld32(e.m, kept + 4ull * i), 0x5500u + i);
+    }
+    land_down();
+}
+
+static bool keep_a_mirror(land_env *e)
+{
+    uint64_t kept = e->at + 128 * e->hp;
+    if (!nvn_pool_make(e->heap + 0x200, kept, 16 * e->hp, 0))
+        return false;
+    e->c->x[0] = e->heap + 0x200;
+    nvnh_nvnMemoryPoolFinalize(e->c, e->m);
+    g_free_pool = e->heap + 0x300;
+    g_free_at = kept + 4 * e->hp;
+    g_free_size = 4 * e->hp;
+    return true;
+}
+
+static uint64_t g_append_first;
+static bool g_appended;
+
+static void free_a_mirror_over_an_appended_readback(void)
+{
+    pthread_t th;
+    g_appended = nvn_mirror_append_readback(g.cb);
+    CHECK(g_appended);
+    CHECK_EQ(nvn_mirror_landed_gen() < g_append_first, g_appended);
+    CHECK_EQ(pthread_create(&th, NULL, pool_over_a_kept_mirror, NULL), 0);
+    CHECK_EQ(pthread_join(th, NULL), 0);
+    CHECK(g_free_made);
+    CHECK(nvn_mirror_unsent_readback());
+}
+
+TEST(nvn_mirror_freed_over_an_appended_readback_lands_the_submitted_one_first)
+{
+    land_env e;
+    if (!land_up(&e))
+        return;
+    nvn_mirror_on_demand_force(1);
+    CHECK(keep_a_mirror(&e));
+    nvn_vk_land_hold(1);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    g_append_first = nvn_mirror_recorded_gen();
+    CHECK(run_copy_then(&e.r, e.gpu, e.gpu + 16 * e.hp, 64, free_a_mirror_over_an_appended_readback));
+    nvn_vk_land_hold(0);
+    CHECK(nvn_vk_settle());
+    CHECK(nvn_vk_reading_guest(e.at + 8 * e.hp, 256));
+    CHECK(nvn_vk_reading_guest(e.at + 16 * e.hp, 256));
+    for (uint32_t i = 0; i < 64; i++) {
+        CHECK_EQ(rl_ld32(e.m, e.at + 8 * e.hp + 4ull * i), 101u + i);
+        CHECK_EQ(rl_ld32(e.m, e.at + 16 * e.hp + 4ull * i), 101u + i);
+    }
+    land_down();
+    nvn_mirror_on_demand_force(-1);
+}
+
+static void free_a_mirror_then_fail_the_submit(void)
+{
+    free_a_mirror_before_submit();
+    nvn_vk_test_fail_submit(1);
+}
+
+TEST(nvn_mirror_freed_before_a_refused_submit_leaves_guest_memory_alone)
+{
+    land_env e;
+    if (!land_up(&e))
+        return;
+    uint64_t dst = e.at + 8 * e.hp;
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_vk_settle());
+    CHECK(keep_a_mirror(&e));
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(e.m, e.at + 4ull * i, 400 + i);
+    CHECK(!run_copy_then(&e.r, e.gpu, e.gpu + 8 * e.hp, 64, free_a_mirror_then_fail_the_submit));
+    nvn_vk_test_clear_lost();
+    CHECK(!nvn_mirror_unsent_readback());
+    for (uint32_t i = 0; i < 64; i++)
+        CHECK_EQ(rl_ld32(e.m, dst + 4ull * i), 101u + i);
+    land_down();
+}
+
 /* A readback piece with no base drops the device's bytes: the memory check counts it as a violation, not a note. */
 TEST(nvn_mirror_mem_check_counts_a_readback_piece_kept_whole_as_a_dropped_write)
 {

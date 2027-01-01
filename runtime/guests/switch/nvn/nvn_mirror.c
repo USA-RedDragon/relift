@@ -961,6 +961,32 @@ static void untrack(mirror *m)
             nvn_track_shadow_set(mi.v[k]->guest, mi.v[k]->size, &mi.v[k]->sh);
 }
 
+static void apply_older(void);
+static uint64_t piece_len(const segment *s, uint64_t done);
+
+/**
+ * @brief Takes mirror m out of a readback whose batch is not submitted yet, as mirror_free does with what is only noted:
+ * the staging still holds an earlier readback's bytes, so nothing of it can land. An older, submitted readback it was
+ * appended to lands first; the other mirrors' segments land with their batch. The device is idle. Under mi.lock.
+ */
+static void unsent_forget(const mirror *m)
+{
+    if (mi.older.gen)
+        apply_older();
+    uint32_t segs = 0, kinds = 0, piece = 0;
+    for (uint32_t i = 0; i < mi.nseg; i++) {
+        segment s = mi.seg[i];
+        for (uint64_t done = 0; done < s.len; done += piece_len(&s, done), piece++)
+            if (s.m != m && piece < mi.nkind)
+                mi.kind[kinds++] = mi.kind[piece];
+        if (s.m != m)
+            mi.seg[segs++] = s;
+    }
+    mi.nseg = segs;
+    mi.nkind = kinds;
+    __atomic_store_n(&mi.rec_live, segs != 0, __ATOMIC_RELEASE);
+}
+
 static void mirror_free(nvn_import *im, bool late)
 {
     pthread_once(&mi_once, mi_init);
@@ -970,7 +996,9 @@ static void mirror_free(nvn_import *im, bool late)
         nvn_vk_wait_idle();
         /* A readback recorded in a batch still in flight (one a CPU read let run on, nvn_vk_reading_guest) has its
          * bytes in staging now: it lands before its mirrors can go. Its slot's own landing then finds nothing. */
-        if (mi.nseg || mi.marked_sent)
+        if (mi.live_gen > mi.landed_gen && !mi.gen_sent)
+            unsent_forget(m);
+        else if (mi.nseg || mi.marked_sent)
             nvn_mirror_apply_readback();
         /* its pending pieces land before its tracking goes */
         if (m->sh.pend)
@@ -2420,8 +2448,6 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
     pthread_mutex_unlock(&mi.lock);
     return ok;
 }
-
-static void apply_older(void);
 
 void nvn_mirror_readback_sent(VkFence fence)
 {
