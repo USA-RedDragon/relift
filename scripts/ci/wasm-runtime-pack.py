@@ -67,6 +67,15 @@ GUESTS = {
         'source_roster': 'sms-sources.txt',
         'globs': ['guests/sms/*.c'],
     },
+    'supervision': {
+        **CONSOLE,
+        'include': ['core/include', 'core', 'cpus/mos6502/include', 'cpus/mos6502',
+                    'guests/supervision', 'guests/supervision/run', 'host/wasm'],
+        'sources': [*CONSOLE_HOST_SOURCES, 'core/desc.c', 'core/dispatch.c', 'core/ramcode.c',
+                    'core/crash.c', 'core/sched.c', 'core/sync.c', 'core/finish.c', 'core/input_record.c',
+                    'core/thread.c', 'cpus/mos6502/mos6502.c', 'guests/supervision/run/svmain.c'],
+        'globs': ['guests/supervision/*.c'],
+    },
     'n64': {
         **CONSOLE,
         'include': ['core', 'core/include', 'cpus/mips', 'cpus/mips/include',

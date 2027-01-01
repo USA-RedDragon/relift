@@ -26,8 +26,8 @@ PRIMARY = 'https://github.com/USA-RedDragon/relift/releases/download'
 COMPONENT = 'launcher-web'
 NOTICE = release_manifest.CLI_NOTICE
 TARGET = 'wasm32-wasip1'
-RUNTIMES = {'gb': 'runtime', 'gba': 'runtime-gba', 'n64': 'runtime-n64', 'nds': 'runtime-nds',
-            'linux': 'runtime-library', 'sms': 'runtime-sms'}
+RUNTIMES = {guest: 'runtime' if inner == 'gb' else f'runtime-{inner}'
+            for guest, inner in release_manifest.WASM_PACK_GUESTS.items()}
 PACKS = {**RUNTIMES, 'toolchain': 'toolchain'}
 N64_TRANSFER_PAK = 'n64-transfer-pak'
 REQUIRED = (*stage.ASSETS, 'index.html', 'sw.js', 'pkg/relift-launcher.js', 'pkg/relift-launcher_bg.wasm',
@@ -59,7 +59,7 @@ def tag_version(tag, prefix):
 
 def selections(tags):
     if set(tags) - {N64_TRANSFER_PAK} != {'cli', *PACKS}:
-        raise ValueError('select one tag each for CLI, GB, GBA, N64, NDS, SMS, Linux and LLVM toolchain')
+        raise ValueError('select one tag each for CLI, ' + ', '.join(RUNTIMES) + ' and LLVM toolchain')
     cli = tag_version(tags['cli'], 'cli-wasi')
     result = {'cli': Selection(tags['cli'], cli, 'cli-wasi', 'relift-wasm32-wasip1.wasm')}
     runtime_labels = (*RUNTIMES, N64_TRANSFER_PAK) if N64_TRANSFER_PAK in tags else RUNTIMES
@@ -279,9 +279,8 @@ def stage_site(site, pkg, tag, tags, pin, fetch=download):
     tag_version(tag, COMPONENT)
     with tempfile.TemporaryDirectory() as work:
         inputs = fetch_inputs(Path(work), tags, pin, fetch)
-        stage.stage(SimpleNamespace(site=site, pkg=pkg, cli=inputs['cli'], runtime_gb=inputs['gb'],
-                                    runtime_gba=inputs['gba'], runtime_n64=inputs['n64'],
-                                    runtime_nds=inputs['nds'], runtime_sms=inputs['sms'], runtime_library=inputs['linux'],
+        runtimes = {f'runtime_{inner}': inputs[guest] for guest, inner in release_manifest.WASM_PACK_GUESTS.items()}
+        stage.stage(SimpleNamespace(site=site, pkg=pkg, cli=inputs['cli'], **runtimes,
                                     runtime_n64_transfer_pak=inputs.get(N64_TRANSFER_PAK),
                                     toolchain=inputs['toolchain']))
         stage.copy(inputs['notice'], site / 'packs' / NOTICE)

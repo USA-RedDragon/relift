@@ -16,6 +16,7 @@ WEB = Path(__file__).absolute().parent
 SHARED = {'input.js': WEB.parents[1] / 'runtime/host/wasm/input.js'}
 SHARED.update({name: WEB.parents[1] / name for name in ('assets/fonts/NotoSans-Bold.ttf', 'assets/fonts/LICENSE-NotoSans.txt')})
 N64_TRANSFER_PAK = 'runtime-n64-transfer-pak'
+OPTIONAL_CONSOLES = ('gba', 'n64', 'sms', 'genesis', 'supervision')
 ASSETS = ('manifest.webmanifest', 'audio.js', 'bridge.js', 'build.js', 'data.js',
           'events.js', 'input.js', 'git.js', 'git-pack.js', 'n64-transfer-picker.css', 'n64-transfer-picker.js', 'notice-link.js', 'notices.js', 'pads.js', 'preflight.js', 'run-worker.js', 'save-worker.js',
           'shared.js', 'slice-worker.js', 'wasi-host.js', 'worker.js',
@@ -203,7 +204,7 @@ def stage(args):
     stage_pack(args.runtime_gb, packs / 'runtime', 'gb')
     stage_pack(args.runtime_nds, packs / 'runtime-nds', 'nds')
     stock_n64 = None
-    for guest in ('gba', 'n64', 'sms', 'genesis'):
+    for guest in OPTIONAL_CONSOLES:
         if source := getattr(args, f'runtime_{guest}', None):
             manifest = stage_pack(source, packs / f'runtime-{guest}', guest)
             if guest == 'n64':
@@ -236,7 +237,7 @@ def main():
     parser.add_argument('--cli', type=Path, required=True, help='CLI Wasm file')
     parser.add_argument(f'--{N64_TRANSFER_PAK}', type=Path, help='optional N64 Transfer Pak runtime pack')
     parser.add_argument('--runtime-library', type=Path, help='optional Linux AArch64 embed headers pack')
-    for guest in ('gba', 'n64', 'sms', 'genesis'):
+    for guest in OPTIONAL_CONSOLES:
         parser.add_argument(f'--runtime-{guest}', type=Path, help=f'optional {guest.upper()} runtime pack')
     for pack in ('runtime-gb', 'runtime-nds', 'toolchain'):
         parser.add_argument('--' + pack, type=Path, required=True, help='directory with manifest.json')

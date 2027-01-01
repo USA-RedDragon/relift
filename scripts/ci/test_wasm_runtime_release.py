@@ -304,6 +304,9 @@ echo devices > "$lib/librelift_gb_devices.a"
     def test_sms_matches_cli_without_cargo(self):
         self.check_console('sms')
 
+    def test_supervision_matches_cli_without_cargo(self):
+        self.check_console('supervision')
+
     def check_console(self, guest):
         cli = (ROOT / f'guests/{guest}/stage/src/lib.rs').read_text()
         wasm = (ROOT / 'relift/src/wasm_c.rs').read_text()

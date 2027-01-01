@@ -90,14 +90,14 @@ case $mode in
         paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest)
         ;;
       sms) paths+=(runtime/guests/genesis/mdpad.h runtime/guests/genesis/mdpins.h runtime/guests/genesis/run/ports_gen.c) ;;
-      gba|nds) ;;
+      gba|nds|supervision) ;;
       gc)
         paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest runtime/Makefile)
         ;;
       *) echo "unknown guest $guest" >&2; exit 1 ;;
     esac
     case $guest in
-      gb|gba|nds|n64|sms|switch) targets+=(android-arm64 android-x64 ios-arm64 ios-sim-arm64) ;;
+      gb|gba|nds|n64|sms|supervision|switch) targets+=(android-arm64 android-x64 ios-arm64 ios-sim-arm64) ;;
     esac
     test -d "$root/runtime/guests/$guest" || { echo "no runtime/guests/$guest" >&2; exit 1; }
     mkdir -p "$out"
@@ -147,6 +147,13 @@ case $mode in
         pack_runtime "$out/runtime-$guest-$t.tar.zst" -C "$stage" \
           "runtime/lib/$triple/$lib" runtime/lib/runtime-NOTICES
       done
+    elif [[ $guest == supervision ]]; then
+      stage=$(mktemp -d -p "${RUNNER_TEMP:-$out}")
+      stage=$(realpath "$stage")
+      trap 'rm -rf -- "$stage"' EXIT
+      bash "$root/scripts/stage-runtime-notices.sh" "$stage/runtime/licenses"
+      test -s "$stage/runtime/licenses/runtime-NOTICES"
+      pack_runtime "$out/runtime-$guest.tar.zst" -C "$stage" --sort=name --recursion runtime/licenses
     else
       pack_runtime "$out/runtime-$guest.tar.zst"
     fi
@@ -195,7 +202,7 @@ case $mode in
         "$strip" --strip-debug --remove-section=.llvmbc --remove-section=.llvmcmd "$devices"
         python3 -I "$root/scripts/ci/check_wasm_archive.py" "$devices"
         ;;
-      gba:0|n64:0|nds:0|sms:0) devices=- ;;
+      gba:0|n64:0|nds:0|sms:0|supervision:0) devices=- ;;
       linux:0) pack_guest=library; devices=- ;;
       *) echo "no wasm32 runtime pack for $guest yet" >&2; exit 1 ;;
     esac

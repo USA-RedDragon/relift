@@ -16,7 +16,7 @@ async function startBuild(t, fetch, storage, id = 1, input = {}) {
   return { build, replies };
 }
 
-for (const [name, guest] of [['demo.gba', 'gba'], ['demo.Z64', 'n64'], ['demo.v64', 'n64'], ['demo.n64', 'n64']]) {
+for (const [name, guest] of [['demo.gba', 'gba'], ['demo.Z64', 'n64'], ['demo.v64', 'n64'], ['demo.n64', 'n64'], ['demo.SV', 'supervision']]) {
   test(`published worker loads the ${guest} runtime for ${name}`, async (t) => {
     const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     const window = {};

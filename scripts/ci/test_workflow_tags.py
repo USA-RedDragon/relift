@@ -1,6 +1,7 @@
 """Execute the tag checks from the release workflows without a GitHub runner."""
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import tempfile
 import textwrap
@@ -40,9 +41,15 @@ class WorkflowTags(unittest.TestCase):
         source = (ROOT / '.github/workflows/release-runtime.yaml').read_text()
         install = source.split('Install pinned Zig for browser runtimes')[1].split('uses:')[0]
         cases = source.split('case "$TAG" in')[1].split('scripts/ci/release-components.sh runtime-wasm')[0]
-        for guest in ('gb', 'gba', 'n64', 'nds'):
+        web = (ROOT / '.github/workflows/launcher-web.yaml').read_text()
+        packs = runpy.run_path(str(ROOT / 'scripts/ci/release_manifest.py'))['WASM_PACK_GUESTS']
+        for guest, inner in packs.items():
             with self.subTest(guest=guest):
-                self.assertIn(f"startsWith(env.TAG, 'runtime-{guest}-v')", install)
+                if inner != 'library':
+                    self.assertIn(f"startsWith(env.TAG, 'runtime-{guest}-v')", install)
+                self.assertIn(f'      {guest}_tag:', web)
+                self.assertIn(f'{guest.upper()}_TAG: ${{{{ inputs.{guest}_tag }}}}', web)
+                self.assertIn(f'--{guest}-tag "${guest.upper()}_TAG"', web)
                 self.assertIn(f'runtime-{guest}-v*', cases)
 
     def test_runtime(self):

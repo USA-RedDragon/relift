@@ -4,7 +4,7 @@
 
 The **Deploy browser Launcher** workflow builds the shell from a verified,
 annotated `launcher-web-v<version>` tag. Dispatch the workflow on that tag,
-not on a branch. Select seven published GitHub Release tags:
+not on a branch. Select nine published GitHub Release tags:
 
 | Workflow input | Tag prefix | Required assets |
 | --- | --- | --- |
@@ -13,6 +13,8 @@ not on a branch. Select seven published GitHub Release tags:
 | `gba_tag` | `runtime-gba-v` | `runtime-gba-wasm32.tar.zst` |
 | `n64_tag` | `runtime-n64-v` | `runtime-n64-wasm32.tar.zst` |
 | `nds_tag` | `runtime-nds-v` | `runtime-nds-wasm32.tar.zst` |
+| `sms_tag` | `runtime-sms-v` | `runtime-sms-wasm32.tar.zst` |
+| `supervision_tag` | `runtime-supervision-v` | `runtime-supervision-wasm32.tar.zst` |
 | `linux_tag` | `runtime-linux-v` | `runtime-linux-wasm32.tar.zst` (Library embed headers) |
 | `toolchain_tag` | `toolchain-llvm-wasm-v` | `relift-llvm-wasm-<version>.tar.zst` |
 
@@ -99,7 +101,7 @@ libraries. This does not sanitize arbitrary embedded strings or runtime packs.
 
 The Launcher is a static site. Its default pack URLs in `index.html` are relative
 so the page, Wasm, and packs can be served from one origin. On POSIX, select
-trusted, compatible releases yourself. Unpack the GB, GBA, N64 and NDS
+trusted, compatible releases yourself. Unpack the GB, GBA, N64, NDS, SMS and Supervision
 Wasm archives listed above and the LLVM Wasm toolchain separately. Pass the
 inner directories containing `manifest.json`, not the archives, their parent
 folders or the native runtime packs. From the repository root:
@@ -111,6 +113,8 @@ python3 -B launcher/web/stage.py path/to/staged-site \
   --runtime-gba path/to/relift-runtime-gba-wasm32 \
   --runtime-n64 path/to/relift-runtime-n64-wasm32 \
   --runtime-nds path/to/relift-runtime-nds-wasm32 \
+  --runtime-sms path/to/relift-runtime-sms-wasm32 \
+  --runtime-supervision path/to/relift-runtime-supervision-wasm32 \
   --toolchain path/to/relift-llvm-wasm &&
 python3 -B launcher/web/check_paths.py path/to/staged-site
 ```
@@ -127,7 +131,9 @@ Use a new directory under an existing trusted parent, outside the inputs.
 `packs/relift.wasm`. GB and GBC use `packs/runtime/`; GBA, N64 and Nintendo DS
 use `packs/runtime-gba/`, `packs/runtime-n64/` and `packs/runtime-nds/`, respectively.
 All use `packs/toolchain/` with `bin/clang.wasm` and `bin/wasm-ld.wasm`.
-Local staging can omit `--runtime-gba` or `--runtime-n64` if that console is not needed.
+SMS and Supervision use `packs/runtime-sms/` and `packs/runtime-supervision/`.
+Local staging can omit `--runtime-gba`, `--runtime-n64`, `--runtime-sms` or
+`--runtime-supervision` if that console is not needed.
 
 For a self-hosted N64 Transfer Pak site, keep `--runtime-n64` set to the
 stock pack and pass the separate trusted pack directory with

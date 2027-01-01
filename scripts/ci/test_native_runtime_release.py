@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-GUESTS = ('gb', 'gba', 'gc', 'linux', 'macos', 'n64', 'nds', 'sms', 'switch', 'windows')
+GUESTS = ('gb', 'gba', 'gc', 'linux', 'macos', 'n64', 'nds', 'sms', 'supervision', 'switch', 'windows')
 WORKSPACE = {'gc', 'linux', 'macos', 'switch', 'windows'}
 DEVICES = {'gb', 'n64'}
 
@@ -52,6 +52,12 @@ class NativeRuntimeRelease(unittest.TestCase):
                         expected.update(p for p in tracked if p.startswith('guests/gb/devices/'))
                         expected.update(('runtime/lib/runtime-NOTICES',
                                          'runtime/lib/x86_64-unknown-linux-gnu/librelift_gb_devices.a'))
+                    if guest == 'supervision':
+                        notices = work / 'runtime/licenses'
+                        run('bash', 'scripts/stage-runtime-notices.sh', notices, env=env)
+                        for path in [notices, *notices.rglob('*')]:
+                            expected.add(str(path.relative_to(work)) + ('/' if path.is_dir() else ''))
+                        self.assertIn('runtime/licenses/runtime-NOTICES', actual)
                     if guest == 'sms':
                         expected.update(('runtime/guests/genesis/mdpad.h', 'runtime/guests/genesis/mdpins.h',
                                          'runtime/guests/genesis/run/ports_gen.c'))

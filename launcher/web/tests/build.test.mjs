@@ -72,7 +72,7 @@ for (const [guest, ext] of [['nds', 'nds'], ['genesis', 'md']]) test(`${guest} u
   assert.ok(ld.includes('--export=__stack_pointer'));
 });
 
-for (const [guest, ext] of [['gba', 'gba'], ['n64', 'z64'], ['sms', 'sms']]) test(`${guest} links only the runtime, without the JSPI stack`, async (t) => {
+for (const [guest, ext] of [['gba', 'gba'], ['n64', 'z64'], ['sms', 'sms'], ['supervision', 'sv']]) test(`${guest} links only the runtime, without the JSPI stack`, async (t) => {
   const pack = { guest, runtime: 'lib/librelift_runtime.a', defines: [], include_dirs: [`guests/${guest}`] };
   const [load, lift, ld] = await liftCommands(t, new Tree(), `demo.${ext}`, 3, null, pack, 4);
   for (const args of [load, lift]) assert.deepEqual(args.slice(3, 5), ['--jobs', '1']);

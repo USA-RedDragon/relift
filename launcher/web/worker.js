@@ -335,6 +335,7 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
     if (!source && packs.runtimes) throw new Error('Could not determine the guest for this build.');
     if (source === 'library') throw new Error('The library runtime cannot build a game.');
     guest = !source || ['gbc', 'cgb', 'sgb'].includes(source) ? 'gb' : source;
+    if (source === 'sv') guest = 'supervision';
     if (source === 'z64' || source === 'v64') guest = 'n64';
     if (['gen', 'md', 'smd'].includes(source)) guest = 'genesis';
   }
@@ -357,7 +358,7 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
   const { manifest: runtime } = await loadPack(runtimeBase, tree, '/runtime', cache, progress, reportBytes, {
     guest: packs.runtimes || transferPak ? guest : undefined, transferPak,
   });
-  const labels = { gb: 'Game Boy', gba: 'Game Boy Advance', n64: 'Nintendo 64', nds: 'Nintendo DS', sms: 'Master System' };
+  const labels = { gb: 'Game Boy', gba: 'Game Boy Advance', n64: 'Nintendo 64', nds: 'Nintendo DS', sms: 'Master System', supervision: 'Supervision' };
   say(`runtime: ${labels[runtime.guest] ?? runtime.guest} runtime ${runtime.version} · ${runtime.target} pack`);
   const bin = (file) => async () => {
     const entry = toolchain.files.find((f) => f.path === file);
