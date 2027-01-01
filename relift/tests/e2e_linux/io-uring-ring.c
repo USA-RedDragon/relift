@@ -44,7 +44,7 @@ extern long start_thread(void *stack);
 
 #define CALL(n, a, b, c, d, e, f) raw(NR_##n, (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), (long)(f))
 enum { NR_setup = 425, NR_enter = 426, NR_register = 427, PROBE = 8, GETEVENTS = 1, SHARED = 1, POPULATE = 0x8000,
-       READ_WRITE = 3, RING_CQ = 0x08000000, RING_SQES = 0x10000000, BADF = 9, FAULT = 14, INVAL = 22, NOSYS = 38,
+       READ_WRITE = 3, RING_CQ = 0x08000000, RING_SQES = 0x10000000, BADF = 9, NOMEM = 12, FAULT = 14, INVAL = 22, NOSYS = 38,
        NOTSUP = 95, NODROP = 2, OP_SUPPORTED = 1, SIGCHLD = 17 };
 
 struct sq_offsets { u32 head, tail, mask, entries, flags, dropped, array, resv; u64 addr; };
@@ -210,8 +210,13 @@ static int run(int mode)
     if (CALL(setup, 0, &limit, 0, 0, 0, 0) != -INVAL || CALL(setup, 32769, &limit, 0, 0, 0, 0) != -INVAL)
         return 96;
     long maxfd = CALL(setup, 32768, &limit, 0, 0, 0, 0);
-    if (maxfd < 0 || limit.sq_entries != 32768 || limit.cq_entries != 65536 || CALL(close, maxfd, 0, 0, 0, 0, 0))
+    if (!mode && maxfd == -NOMEM) {
+        static const char note[] = "native io_uring_setup(32768): ENOMEM; maximum allocation unavailable\n";
+        if (CALL(write, 2, note, sizeof note - 1, 0, 0, 0) != sizeof note - 1)
+            return 97;
+    } else if (maxfd < 0 || limit.sq_entries != 32768 || limit.cq_entries != 65536 || CALL(close, maxfd, 0, 0, 0, 0, 0)) {
         return 97;
+    }
     struct params invalid = { .flags = 1u << 31 };
     if (CALL(setup, 4, &invalid, 0, 0, 0, 0) != -INVAL || CALL(setup, 4, 1, 0, 0, 0, 0) != -FAULT ||
         enter(-1, 0, 0, 0) != -BADF)

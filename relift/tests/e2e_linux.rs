@@ -363,6 +363,9 @@ fn compare_io_uring_fixture(arch: &str, fork: bool) {
         .output()
         .unwrap();
     assert_eq!(native.status.code(), Some(0), "native x86-64: {native:?}");
+    if !native.stderr.is_empty() {
+        eprint!("{arch}: {}", String::from_utf8_lossy(&native.stderr));
+    }
     let expected: &[u8] = if fork {
         b"io_uring shared fork: ok\n"
     } else {
