@@ -830,6 +830,15 @@ impl SourceView {
     pub(super) fn job_id(&self) -> Option<crate::JobId> {
         self.build.as_ref().map(|b| b.id)
     }
+    fn file_source(&self) -> bool {
+        self.git_url.is_none()
+            && self.picker.is_none()
+            && self
+                .selection
+                .as_ref()
+                .is_none_or(|(_, info)| !info.is_project && info.detected != Some("library"))
+    }
+
     pub(super) fn browser_card_height(&self, phone: bool) -> Option<f32> {
         if self.project_mods() {
             return None;
@@ -845,6 +854,14 @@ impl SourceView {
             }
             if phone && self.review.is_some() && self.library_step.is_none() {
                 return Some(667.);
+            }
+            if self.review.is_none()
+                && self.resources.is_none()
+                && self.settings.is_none()
+                && self.library_step.is_none()
+                && self.file_source()
+            {
+                return Some(f32::INFINITY);
             }
         }
         Some(596.)
@@ -1663,9 +1680,11 @@ impl SourceView {
         let margin = if phone { 14. } else { 24. };
         let options = self.ds_options();
         let footer_height = if memory_limit { 72. } else { 74. };
-        let pinned_footer = (self.services.builder.is_some() && !options).then(|| {
-            Rect::from_min_max(pos2(body.left(), body.bottom() - footer_height), body.max)
-        });
+        let selected_file = step == 0 && phone && self.selection.is_some() && self.file_source();
+        let pinned_footer =
+            ((self.services.builder.is_some() || selected_file) && !options).then(|| {
+                Rect::from_min_max(pos2(body.left(), body.bottom() - footer_height), body.max)
+            });
         let mut mid = Rect::from_min_max(pos2(body.left(), head + 1.), body.max);
         if let Some(footer) = pinned_footer {
             mid.max.y = footer.top().max(mid.top());
@@ -1952,7 +1971,7 @@ impl SourceView {
                         } else {
                             self.drop_zone(ui, phone);
                         }
-                        ui.add_space(18.);
+                        ui.add_space(if selected_file { 4. } else { 18. });
                     });
                     crate::platform::test_run_target("wizard-pane", pane);
                     crate::platform::test_run_target("wizard-content", detail.response.rect);
@@ -2140,7 +2159,9 @@ impl SourceView {
             }
             return;
         }
-        let show_reset = !(phone && crate::platform::profile::CURRENT.pausable_build);
+        let show_reset = !(phone
+            && (crate::platform::profile::CURRENT.pausable_build
+                || (step == 0 && self.file_source())));
         if show_reset {
             crate::platform::test_run_target("wizard-reset", reset);
             p.text(
@@ -2558,6 +2579,10 @@ impl SourceView {
         let Some((path, info)) = &self.selection else {
             return;
         };
+        if phone && self.file_source() {
+            ui.spacing_mut().item_spacing.y = 4.;
+            ui.spacing_mut().interact_size.y = 44.;
+        }
         let mut change = false;
         egui::Frame::new()
             .fill(tone_bg())
@@ -2598,11 +2623,12 @@ impl SourceView {
                         }
                         ui.label(RichText::new(&info.evidence).small().color(tone_mut()));
                     });
+                    ui.visuals_mut().hyperlink_color = tone_accent();
                     change = ui.link("Change…").nav().clicked();
                 });
             });
         {
-            ui.add_space(12.);
+            ui.add_space(if phone { 8. } else { 12. });
             let library = info.detected == Some("library");
             source_row(
                 ui,
@@ -2661,15 +2687,33 @@ impl SourceView {
                 |id| format!("Detected: {}", system(id)),
             );
             source_row(ui, phone, "Source system", &detected, |ui| {
-                egui::ComboBox::from_id_salt("source-system")
+                let salt = "source-system";
+                let id = ui.make_persistent_id(egui::IdSalt::new(salt));
+                let opening = !egui::ComboBox::is_open(ui.ctx(), id);
+                let entering = navigation::active(ui.ctx()) && ui.memory(|m| m.has_focus(id));
+                egui::ComboBox::from_id_salt(salt)
                     .width(ui.available_width())
                     .selected_text(info.selected(self.manual).map_or("Choose a system", system))
                     .show_ui(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        ui.spacing_mut().interact_size.y = if phone { 44. } else { 40. };
                         ui.selectable_value(&mut self.manual, None, "Automatic")
                             .option(ui);
                         for &guest in SOURCE_GUESTS {
-                            ui.selectable_value(&mut self.manual, Some(guest), system(guest))
-                                .option(ui);
+                            let option =
+                                ui.selectable_value(&mut self.manual, Some(guest), system(guest));
+                            if (opening || entering)
+                                && guest == self.manual.unwrap_or("supervision")
+                            {
+                                option.scroll_to_me_animation(
+                                    Some(egui::Align::Center),
+                                    egui::style::ScrollAnimation::none(),
+                                );
+                                if entering {
+                                    navigation::restore(ui.ctx(), option.id);
+                                }
+                            }
+                            option.option(ui);
                         }
                     })
                     .response
@@ -2681,6 +2725,10 @@ impl SourceView {
             && info.detected == info.selected(self.manual)
         {
             let color = tone_good();
+            let row_height = ui.spacing().interact_size.y;
+            if phone && self.file_source() {
+                ui.spacing_mut().interact_size.y = ui.text_style_height(&egui::TextStyle::Body);
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.;
                 let (rect, _) = ui.allocate_exact_size(vec2(11., 14.), egui::Sense::hover());
@@ -2691,12 +2739,25 @@ impl SourceView {
                 ));
                 ui.colored_label(color, "Compatible input");
             });
+            ui.spacing_mut().interact_size.y = row_height;
         }
-        ui.collapsing(RichText::new("Source details").color(tone_accent()), |ui| {
-            ui.monospace(path.display().to_string());
-        })
-        .header_response
-        .nav();
+        egui::CollapsingHeader::new(RichText::new("Source details").color(tone_accent()))
+            .icon(|ui, openness, response| {
+                let widgets = &mut ui.visuals_mut().widgets;
+                for style in [
+                    &mut widgets.inactive,
+                    &mut widgets.hovered,
+                    &mut widgets.active,
+                ] {
+                    style.fg_stroke.color = tone_accent();
+                }
+                egui::collapsing_header::paint_default_icon(ui, openness, response);
+            })
+            .show(ui, |ui| {
+                ui.monospace(path.display().to_string());
+            })
+            .header_response
+            .nav();
         if change {
             self.reset_source();
         }
@@ -5871,6 +5932,203 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         fn start(&self, _: crate::platform::PickKind) {}
         fn take(&self) -> Option<PathBuf> {
             self.0.lock().unwrap().take()
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn source_links_fit_above_keyboard_hints_and_share_the_accent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Example.sv");
+        crate::fixture_file(&path, vec![0; 65536]).unwrap();
+        for dark in [false, true] {
+            let ctx = Context::default();
+            install_fonts(&ctx);
+            let mut source = SourceView::default();
+            source.select(path.clone());
+            let mut launcher = Launcher {
+                dark,
+                source: Some(source),
+                ..Default::default()
+            };
+            let mut render = |events| {
+                crate::test_frame(
+                    &ctx,
+                    egui::RawInput {
+                        events,
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(390., 844.))),
+                        ..Default::default()
+                    },
+                    |ui| launcher.show(ui, &(), &mut Recorder::default()),
+                )
+            };
+            render(vec![]);
+            render(vec![egui::Event::Key {
+                key: Key::Tab,
+                physical_key: Some(Key::Tab),
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }]);
+            let frame = render(vec![]);
+            for label in ["Source details", "Continue", "PgDn"] {
+                assert!(visible_text_center(&frame, label).is_some(), "{label}");
+            }
+            let center = visible_text_center(&frame, "Source details").unwrap();
+            let footer = visible_text_center(&frame, "Continue").unwrap();
+            assert!(
+                center.y + (44. + 74.) / 2. <= footer.y,
+                "{center:?} {footer:?}"
+            );
+            let link = frame.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Change…" => Some(t.fallback_color),
+                _ => None,
+            });
+            let arrow = frame.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Path(p)
+                    if p.points.len() == 3
+                        && (p.points[0].y - center.y).abs() < 10.
+                        && p.points[0].x < center.x =>
+                {
+                    Some(p.fill)
+                }
+                _ => None,
+            });
+            assert_eq!((link, arrow), (Some(tone_accent()), Some(tone_accent())));
+        }
+    }
+
+    #[test]
+    fn supervision_is_visible_in_the_system_menu_and_after_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Example.bin");
+        crate::fixture_file(&path, vec![0; 65536]).unwrap();
+        for size in [vec2(1280., 800.), vec2(390., 844.)] {
+            let ctx = Context::default();
+            install_fonts(&ctx);
+            let mut source = SourceView::default();
+            source.select(path.clone());
+            let mut launcher = Launcher {
+                source: Some(source),
+                ..Default::default()
+            };
+            let mut render = |events| {
+                crate::test_frame(
+                    &ctx,
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| launcher.show(ui, &(), &mut Recorder::default()),
+                )
+            };
+            let start = render(vec![]);
+            let mut select = |frame: &egui::FullOutput, label: &str| {
+                let pos = visible_text_center(frame, label)
+                    .unwrap_or_else(|| panic!("{label} at {size:?}"));
+                render(vec![egui::Event::PointerMoved(pos)]);
+                for pressed in [true, false] {
+                    render(vec![egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    }]);
+                }
+                render(vec![]);
+                render(vec![])
+            };
+            let menu = select(&start, "Choose a system");
+            let chosen = select(&menu, "Supervision");
+            for label in ["Supervision", "Source details", "Continue"] {
+                assert!(
+                    visible_text_center(&chosen, label).is_some(),
+                    "{label} at {size:?}"
+                );
+            }
+            assert_eq!(
+                launcher.source.unwrap().selected_guest(),
+                Some("supervision")
+            );
+        }
+    }
+
+    #[test]
+    fn supervision_menu_focus_survives_large_text_on_short_screens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Example.bin");
+        crate::fixture_file(&path, vec![0; 65536]).unwrap();
+        for size in [vec2(1280., 720.), vec2(390., 667.)] {
+            for pad in [false, true] {
+                let ctx = Context::default();
+                let mut source = SourceView::default();
+                source.select(path.clone());
+                let mut launcher = Launcher {
+                    source: Some(source),
+                    ..Default::default()
+                };
+                let mut draw = |key: Option<Key>| {
+                    let mut input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    if let Some(key) = key {
+                        if pad {
+                            navigation::gamepad(&ctx, crate::ui::gamepad::Family::Xbox);
+                        }
+                        input
+                            .events
+                            .extend([true, false].map(|pressed| egui::Event::Key {
+                                key,
+                                physical_key: (!pad).then_some(key),
+                                pressed,
+                                repeat: false,
+                                modifiers: Default::default(),
+                            }));
+                    }
+                    crate::test_frame(&ctx, input, |ui| {
+                        launcher.show(ui, &(), &mut Recorder::default())
+                    })
+                };
+                draw(None);
+                ctx.global_style_mut(|style| {
+                    for font in style.text_styles.values_mut() {
+                        font.size *= 1.25;
+                    }
+                });
+                draw(None);
+                let mut press = |key| {
+                    draw(Some(key));
+                    draw(None);
+                    draw(None);
+                    draw(None)
+                };
+                let focused = |frame: &egui::FullOutput, label| {
+                    let Some(id) = ctx.memory(|m| m.focused()) else {
+                        return false;
+                    };
+                    ctx.read_response(id).is_some_and(|focus| {
+                        visible_text_center(frame, label)
+                            .is_some_and(|pos| focus.interact_rect.contains(pos))
+                    })
+                };
+                assert!(
+                    (0..8).any(|_| focused(&press(Key::ArrowDown), "Choose a system")),
+                    "combo {size:?} pad={pad}"
+                );
+                let menu = press(Key::Enter);
+                assert!(focused(&menu, "Supervision"), "menu {size:?} pad={pad}");
+                assert!(focused(&press(Key::ArrowUp), "Master System"));
+                assert!(focused(&press(Key::ArrowDown), "Supervision"));
+                let chosen = press(Key::Enter);
+                assert!(focused(&chosen, "Supervision"));
+                assert!(visible_text_center(&chosen, "Continue").is_some());
+                assert_eq!(
+                    launcher.source.unwrap().selected_guest(),
+                    Some("supervision")
+                );
+            }
         }
     }
 
