@@ -207,21 +207,17 @@ fn core_settings() -> Vec<relift_info::Setting> {
 
 #[test]
 fn the_runtime_schema_in_c_equals_the_list_in_rust() {
+    let root = "guests/switch";
     let Some(mut c) = declared(
         "settings-schema",
         "rl_switch_declare_settings",
         false,
-        &[
-            "cpus/arm64/include",
-            "cpus/arm64",
-            "gpuapi/vk",
-            "guests/switch",
-        ],
+        &["cpus/arm64/include", "cpus/arm64", "gpuapi/vk", root],
         &[
             "gpuapi/vk/vk_settings.c",
-            "guests/switch/ports_gen.c",
-            "guests/switch/settings.c",
-            "guests/switch/touchpad.c",
+            &format!("{root}/ports_gen.c"),
+            &format!("{root}/settings.c"),
+            &format!("{root}/touchpad.c"),
             "cpus/arm64/pac.c",
         ],
     ) else {

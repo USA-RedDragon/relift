@@ -45,7 +45,7 @@ pub fn read(path: &Path) -> Result<BTreeSet<Hint>, BoxError> {
     parse(&text).map_err(|e| format!("{}: {e}", path.display()).into())
 }
 
-/// Read roots for a build that does not switch banks.
+/// Read roots for a module without banks.
 pub(crate) fn read_flat(path: &Path) -> Result<BTreeSet<Hint>, BoxError> {
     let hints = read(path)?;
     if let Some(h) = hints.iter().find(|h| h.bank.is_some()) {

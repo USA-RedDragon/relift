@@ -3462,10 +3462,18 @@ pub fn run_build(
             () if guest.builds_wasi() => {
                 guest.build_wasi(settings, mods, !dev, ui)?;
             }
-            () => return Err(
-                "wasm32-wasip1 needs a Game Boy, Game Boy Advance, Nintendo DS, Nintendo 64, Master System, Genesis, Vectrex or Supervision project, a static x86_64 Linux project or input.wasm"
-                    .into(),
-            ),
+            () => {
+                let cartridges = crate::guests::GUESTS
+                    .iter()
+                    .filter(|g| g.has_wasi())
+                    .map(|g| g.label)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!(
+                    "wasm32-wasip1 needs a cartridge project ({cartridges}), a static x86_64 Linux project or input.wasm"
+                )
+                .into());
+            }
         }
         // The native CLI leaves a linked module here. The WASI CLI emits C
         // for a separate linker; keep the same notices available to it.

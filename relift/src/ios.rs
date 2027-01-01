@@ -935,7 +935,7 @@ mod tests {
             }
         }
 
-        let root = std::env::temp_dir().join(format!("relift ios user's {}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("relift user's build {}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let _scratch = Scratch(&root);
         let cache = root.join("cache files");
