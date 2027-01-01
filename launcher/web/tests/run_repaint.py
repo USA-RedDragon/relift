@@ -132,6 +132,8 @@ def serve(pkg, fixture, cli):
             for name, root in [('pkg', pkg), ('fixture', fixture)]:
                 if local.is_relative_to(WEB / name):
                     return str(root / local.relative_to(WEB / name))
+            if local.is_relative_to(WEB / 'assets/fonts'):
+                return str(WEB.parents[1] / local.relative_to(WEB))
             return str(local)
 
         def end_headers(self):

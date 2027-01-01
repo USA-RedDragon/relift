@@ -47,7 +47,7 @@ function worker(broken) {
     async fetch(input) {
       const url = new URL(input.url ?? input);
       requested.push(url.href);
-      if (url.href.endsWith('.ttf')) return new Response(await readFile(new URL('../assets/fonts/NotoSans-Bold.ttf', import.meta.url)));
+      if (url.href.endsWith('.ttf')) return new Response(await readFile(new URL('../../../assets/fonts/NotoSans-Bold.ttf', import.meta.url)));
       if (url.href === scope + 'slice-worker.js') {
         return new Response(await readFile(new URL('../slice-worker.js', import.meta.url)), {
           headers: { 'Content-Type': 'text/javascript' },

@@ -182,7 +182,7 @@ class StageShell(unittest.TestCase):
                 self.assertEqual((site / asset).read_bytes(), (stage.WEB / asset).read_bytes())
             for name in ('assets/fonts/NotoSans-Bold.ttf', 'assets/fonts/LICENSE-NotoSans.txt'):
                 self.assertTrue((site / name).is_file(), name)
-                self.assertEqual((site / name).read_bytes(), (stage.WEB / name).read_bytes())
+                self.assertEqual((site / name).read_bytes(), (stage.WEB.parents[1] / name).read_bytes())
             page = (site / 'index.html').read_text()
             self.assertIn('./sw.js', page)
             self.assertIn('<link rel="icon" href="data:image/svg+xml,', page)

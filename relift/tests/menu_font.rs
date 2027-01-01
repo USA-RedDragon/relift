@@ -97,7 +97,7 @@ fn every_word_of_the_settings_screen_draws_with_the_shipped_font() {
     );
     for font in [
         runtime.join("assets/settings/0.ttf"),
-        root.join("../launcher/web/assets/fonts/NotoSans-Bold.ttf"),
+        root.join("../assets/fonts/NotoSans-Bold.ttf"),
     ] {
         let run = relift_proc::command(build.join("core_tests"))
             .arg("menu_graphics_hints_use_drawable_symbols")

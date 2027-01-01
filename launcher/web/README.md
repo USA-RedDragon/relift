@@ -191,7 +191,8 @@ HTTP response does not tell it whether the server followed a symlink.
 ## Offline startup
 
 Include `sw.js`, `assets/fonts/` (Noto Sans Bold and its license), `index.html`
-and all the top-level JavaScript files.
+and all the top-level JavaScript files. Staging takes both font files from
+the repository’s shared `assets/fonts/` directory without changing their URLs.
 Serve from HTTPS or loopback. After the first successful startup and service
 worker installation, the launcher can reopen offline at the same URL. This
 caches the shell, its worker modules and the launcher Wasm, **not** games,

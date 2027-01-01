@@ -193,7 +193,7 @@ fn system_font_face(family: &str, style: &str) -> Option<Vec<u8>> {
 fn system_heading_face() -> Option<Vec<u8>> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        Some(include_bytes!("../web/assets/fonts/NotoSans-Bold.ttf").to_vec())
+        Some(include_bytes!("../../assets/fonts/NotoSans-Bold.ttf").to_vec())
     }
     #[cfg(target_arch = "wasm32")]
     {

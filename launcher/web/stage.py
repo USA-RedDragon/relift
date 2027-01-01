@@ -14,6 +14,7 @@ from serve import open_regular
 
 WEB = Path(__file__).absolute().parent
 SHARED = {'input.js': WEB.parents[1] / 'runtime/host/wasm/input.js'}
+SHARED.update({name: WEB.parents[1] / name for name in ('assets/fonts/NotoSans-Bold.ttf', 'assets/fonts/LICENSE-NotoSans.txt')})
 N64_TRANSFER_PAK = 'runtime-n64-transfer-pak'
 ASSETS = ('manifest.webmanifest', 'audio.js', 'bridge.js', 'build.js', 'data.js',
           'events.js', 'input.js', 'git.js', 'git-pack.js', 'n64-transfer-picker.css', 'n64-transfer-picker.js', 'notice-link.js', 'notices.js', 'pads.js', 'preflight.js', 'run-worker.js', 'save-worker.js',
