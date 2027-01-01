@@ -163,14 +163,20 @@ impl Map for Cart<'_> {
         } else {
             self.0.window(real(pc), self.source(pc, b)?)
         };
-        let l = lift_bytes(&bytes, pc, &self.1).ok()?;
+        let mut l = lift_bytes(&bytes, pc, &self.1).ok()?;
         let op = bytes.first().copied();
+        let resume = if op == Some(0) && pc <= 0xffff {
+            l.block.exit.flow = relift_ir::Flow::Jump;
+            Some(u64::from(real(pc).wrapping_add(2)))
+        } else {
+            None
+        };
         bytes.truncate(usize::from(l.len));
         Some(Fetch {
             block: l.block,
             bytes,
             interrupt_return: op == Some(0x40),
-            resume: (op == Some(0) && pc <= 0xffff).then_some(u64::from(real(pc).wrapping_add(2))),
+            resume,
         })
     }
     fn byte(&self, a: u32, b: Option<u32>) -> Option<u8> {

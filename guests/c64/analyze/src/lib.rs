@@ -29,7 +29,9 @@
 //! vectors at `$0300-$03FF` or the hardware vectors at `$FFFA-$FFFF`.
 //! A missing pair or an unknown write leaves a computed transfer unresolved. At sync, unmasked interrupt writes invalidate RAM facts.
 //! `RTS` goes where the stack says, otherwise back to the
-//! instruction after one of the calls found. The NMI and IRQ entries start
+//! instruction after a `JSR`. Discovery follows `BRK` to the interrupt
+//! vector and separately resumes at PC + 2. Its interrupt frame is not a
+//! candidate for an unknown `RTS`. The NMI and IRQ entries start
 //! from every mode seen. Any other transfer with no known target, code in
 //! the I/O area, the character ROM, nothing, or RAM bytes the image does
 //! not hold, an instruction that does not lift and an instruction in a ROM

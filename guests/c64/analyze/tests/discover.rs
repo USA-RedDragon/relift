@@ -57,6 +57,47 @@ fn the_kernal_vectors_and_jump_table_seed_discovery() {
 }
 
 #[test]
+fn a_nonlocal_rts_does_not_resume_a_brk() {
+    let mut rom = kernal(&[0x20, 0x10, 0xe0, 0x4c, 3, 0xe0], 0xe100, 0xe060);
+    put(&mut rom, 0xe000, 0xe010, &[0xba, 0x20, 0x20, 0xe0, 0x40]);
+    put(&mut rom, 0xe000, 0xe020, &[0x9a, 0x60]);
+    put(&mut rom, 0xe000, 0xff81, &[0x4c, 0xfe, 0xff]);
+    let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+    assert!(!r.truncated);
+    for addr in [0xe003, 0xe014, 0xe021, 0xfffe] {
+        assert!(has(&r, SRC_KERNAL, addr));
+    }
+    let brk = Loc {
+        src: SRC_KERNAL,
+        addr: 0xfffe,
+    };
+    assert!(r.unresolved[&brk].contains(&Miss::NoCode(0)));
+    assert_eq!(r.unresolved.len(), 1, "{:?}", r.unresolved);
+}
+
+#[test]
+fn a_brk_resumes_after_its_padding_without_an_rts_target() {
+    let rom = kernal(&[0, 0xea, 0x4c, 2, 0xe0], 0xe050, 0xe060);
+    let r = analyze(&Image::new().with_kernal(&rom), &[], Config::default());
+    assert!(r.complete(), "{:?}", r.unresolved);
+    assert!(has(&r, SRC_KERNAL, 0xe002));
+    assert!(!has(&r, SRC_KERNAL, 0xe001));
+    assert!(r.returns.is_empty(), "{:?}", r.returns);
+}
+
+#[test]
+fn a_known_rts_to_missing_code_is_reported_at_the_rts() {
+    let bytes = [0, 0xc0, 0xa2, 0xff, 0x9a, 0x8a, 0x48, 0x48, 0x60];
+    let prg = Prg::parse(&bytes).expect("a program");
+    let r = analyze(&Image::new().with_prg(&prg), &[], Config::default());
+    let rts = Loc {
+        src: SRC_RAM,
+        addr: 0xc006,
+    };
+    assert!(r.unresolved[&rts].contains(&Miss::NoCode(0)));
+}
+
+#[test]
 fn a_basic_sys_stub_seeds_its_target() {
     let mut bytes = synth::basic_sys(0x080D);
     bytes.extend_from_slice(&[0xA9, 0x00, 0x8D, 0x20, 0xD0, 0x60]);
