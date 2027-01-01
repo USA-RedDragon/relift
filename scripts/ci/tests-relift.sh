@@ -25,4 +25,18 @@ if [ "$part" != 2 ]; then
   cargo fetch --locked --manifest-path cpus/rtcode/Cargo.toml
 fi
 cargo test -p relift --locked --no-run "${args[@]}"
-(ulimit -n 256 && cargo test -p relift --locked "${args[@]}")
+(
+  if [[ ${GITHUB_ACTIONS:-} == true && ${RELIFT_TEST_QEMU_CPU:-} == 1 ]]; then
+    deb="$CI_WORK/libc6_2.43-2ubuntu2.9_amd64.deb"
+    fetch "https://snapshot.ubuntu.com/ubuntu/20261230T000000Z/pool/main/g/glibc/${deb##*/}" \
+      7da449937f888e93ff88cdd94a0025b6093a635fe0ff3627a16cf76c1e907754 "$deb"
+    sysroot=$(mktemp -d "$CI_WORK/qemu-amd64.XXXXXX")
+    trap 'rm -rf "$sysroot"' EXIT
+    dpkg-deb -x "$deb" "$sysroot"
+    export QEMU_LD_PREFIX="$sysroot/usr"
+    export QEMU_SET_ENV="LD_LIBRARY_PATH=$QEMU_LD_PREFIX/lib/x86_64-linux-gnu"
+    test -x "$QEMU_LD_PREFIX/lib64/ld-linux-x86-64.so.2"
+  fi
+  ulimit -n 256
+  cargo test -p relift --locked "${args[@]}"
+)
