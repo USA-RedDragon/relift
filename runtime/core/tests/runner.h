@@ -177,6 +177,11 @@ int t_run_staged_exe(const char *test);
         }                                                                       \
     } while (0)
 
+#if defined(__linux__) && !defined(__ANDROID__)
+/** @brief Read through EOF, returning zero or an errno. The caller frees even a partial buffer on failure. */
+int t_read_pipe(FILE *f, char **text, size_t *len);
+#endif
+
 /** @brief One test's run, for laying a GPU fault in the kernel log to it: its index, child and wall times (s). */
 typedef struct t_span {
     int test;

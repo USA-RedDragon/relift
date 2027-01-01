@@ -835,41 +835,90 @@ int t_xid_attribute(const char *log, const char *comm, const t_span *spans, int 
 }
 
 #if defined(__linux__) && !defined(__ANDROID__)
+int t_read_pipe(FILE *f, char **text, size_t *len)
+{
+    size_t cap = 65536;
+    *len = 0;
+    *text = malloc(cap);
+    if (!*text)
+        return ENOMEM;
+    for (;;) {
+        errno = 0;
+        *len += fread(*text + *len, 1, cap - *len - 1, f);
+        (*text)[*len] = 0;
+        if (ferror(f)) {
+            if (errno != EINTR)
+                return errno ? errno : EIO;
+            clearerr(f);
+        } else if (feof(f)) {
+            return 0;
+        }
+        if (*len + 1 == cap) {
+            if (cap > SIZE_MAX / 2)
+                return EOVERFLOW;
+            char *more = realloc(*text, cap *= 2);
+            if (!more)
+                return ENOMEM;
+            *text = more;
+        }
+    }
+}
+
+/** @brief An explicit log source is required; the host journal is best effort. */
+static int xid_incomplete(bool custom, int n, t_outcome *result, int *skipped, const char *reason)
+{
+    fprintf(stderr, "relift runtime tests: GPU fault check incomplete: %s %s\n",
+            custom ? "RELIFT_TEST_KLOG" : "journalctl", reason);
+    int errors = 0;
+    if (custom) {
+        for (int i = 0; i < n; i++) {
+            if (result[i] == T_PASSED || result[i] == T_SKIPPED) {
+                *skipped -= result[i] == T_SKIPPED;
+                result[i] = T_ERROR;
+                errors++;
+            }
+        }
+    }
+    return errors;
+}
+
 /**
  * @brief After a run: the kernel log since start (journalctl -k, or RELIFT_TEST_KLOG's command, which gets the start
  * time as its argument) for NVIDIA Xid errors, each laid to the test whose child it named or in whose time it fell.
  * A test that faulted the GPU fails though it passed its checks: the driver reports the fault and the test does not
- * see it. RELIFT_TEST_XID=0 turns the check off. Returns how many passed tests now fail.
+ * see it. RELIFT_TEST_XID=0 turns the check off. Returns the number of new failures and errors.
  */
 static int xid_check(const t_span *spans, int n, t_outcome *result, double start, int *skipped)
 {
     const char *off = getenv("RELIFT_TEST_XID");
     if ((off && *off == '0') || !n)
         return 0;
-    char cmd[512];
-    const char *custom = getenv("RELIFT_TEST_KLOG");
-    if (custom && *custom)
-        snprintf(cmd, sizeof cmd, "%s %.6f", custom, start);
-    else
-        snprintf(cmd, sizeof cmd, "journalctl -k -q --no-pager -o short-unix --since @%.6f 2>/dev/null", start);
+    char cmd[512], reason[256] = "";
+    const char *source = getenv("RELIFT_TEST_KLOG");
+    bool custom = source && *source;
+    int used = custom ? snprintf(cmd, sizeof cmd, "%s %.6f", source, start) :
+                        snprintf(cmd, sizeof cmd, "journalctl -k -q --no-pager -o short-unix --since @%.6f 2>/dev/null", start);
+    if (used < 0 || (size_t)used >= sizeof cmd)
+        return xid_incomplete(custom, n, result, skipped, "command too long");
     FILE *f = popen(cmd, "r");
-    if (!f)
-        return 0;
-    size_t cap = 1 << 16, len = 0;
-    char *log = malloc(cap);
-    for (size_t r; log && (r = fread(log + len, 1, cap - len - 1, f)) > 0;) {
-        len += r;
-        if (len + 1 == cap) {
-            char *g = realloc(log, cap *= 2);
-            if (!g)
-                break;
-            log = g;
-        }
+    if (!f) {
+        snprintf(reason, sizeof reason, "could not start: %s", strerror(errno));
+        return xid_incomplete(custom, n, result, skipped, reason);
     }
-    pclose(f);
-    if (!log)
-        return 0;
-    log[len] = 0;
+    char *log;
+    size_t len;
+    int err = t_read_pipe(f, &log, &len);
+    int st = pclose(f);
+    if (err)
+        snprintf(reason, sizeof reason, "read failed: %s", strerror(err));
+    else if (st == -1)
+        snprintf(reason, sizeof reason, "wait failed: %s", strerror(errno));
+    else if (WIFSIGNALED(st))
+        snprintf(reason, sizeof reason, "terminated by signal %d", WTERMSIG(st));
+    else if (st != 0)
+        snprintf(reason, sizeof reason, "exited with status %d", WEXITSTATUS(st));
+    else if (memchr(log, 0, len))
+        snprintf(reason, sizeof reason, "returned a NUL byte");
     char comm[32] = "";
     FILE *c = fopen("/proc/self/comm", "r");
     if (c) {
@@ -877,6 +926,8 @@ static int xid_check(const t_span *spans, int n, t_outcome *result, double start
             comm[strcspn(comm, "\n")] = 0;
         fclose(c);
     }
+    if (!*reason && !*comm && log && strstr(log, "NVRM: Xid"))
+        snprintf(reason, sizeof reason, "cannot match Xid names without /proc/self/comm");
     int newly = 0;
     for (const char *at = log; at && *at;) {
         char why[512];
@@ -892,6 +943,8 @@ static int xid_check(const t_span *spans, int n, t_outcome *result, double start
         at = next;
     }
     free(log);
+    if (*reason)
+        newly += xid_incomplete(custom, n, result, skipped, reason);
     return newly;
 }
 #endif

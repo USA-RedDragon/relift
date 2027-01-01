@@ -95,6 +95,15 @@ sort "$work/reused-pid/"*.result >"$work/finished"
 cmp "$work/want" "$work/finished"
 
 if [ "$(uname -s)" = Linux ] && [ -r /proc/self/comm ]; then
+    rc=0
+    RELIFT_TEST_KLOG='sh -c "exit 7"' RELIFT_TEST_RESULT_FILE="$work/bad-log" \
+        "$runner" runner_results_probe_pass 2>"$work/bad-log.err" || rc=$?
+    [ "$rc" -eq 1 ]
+    grep -F 'GPU fault check incomplete: RELIFT_TEST_KLOG exited with status 7' "$work/bad-log.err"
+    printf 'runner_results_probe_pass\terror\n' >"$work/want"
+    cmp "$work/want" "$work/bad-log"
+    PATH="$work/missing" "$runner" runner_results_probe_pass 2>"$work/no-journal.err"
+    grep -F 'GPU fault check incomplete: journalctl exited with status 127' "$work/no-journal.err"
     cat >"$work/klog" <<'EOF'
 awk -v t="$1" 'BEGIN { printf "%.6f k: NVRM: Xid (PCI:0000:01:00): 69, pid=1, name=%s,\n", t + 0.15, ENVIRON["RELIFT_RESULTS_TEST_COMM"] }'
 EOF
