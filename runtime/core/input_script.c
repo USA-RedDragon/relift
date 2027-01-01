@@ -583,7 +583,7 @@ static void menu_step(const char *control, uint64_t frame)
     } else if (!strcmp(control, "settings")) {
         rl_menu_open(RL_MENU_SETTINGS, false);
     } else if (!strcmp(control, "close")) {
-        rl_menu_close();
+        rl_menu_resume();
     } else if (!strcmp(control, "shot")) {
         const char *dir = rl_setting_str("debug.menu_shots");
         const uint8_t *px = rl_menu_pixels(&w, &h, d);

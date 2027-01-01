@@ -20,7 +20,7 @@ _Bool rl_mod_on(uint32_t index) { (void)index; return 0; }
 uint32_t rl_mods_frame(void) { return 0; }
 void rl_menu_view(uint32_t w, uint32_t h, float scale) { (void)w; (void)h; (void)scale; }
 void rl_menu_open(int what, _Bool launcher) { (void)what; (void)launcher; }
-void rl_menu_close(void) {}
+void rl_menu_resume(void) {}
 void rl_menu_nav(int nav) { (void)nav; }
 const uint8_t *rl_menu_pixels(uint32_t *w, uint32_t *h, int32_t dirty[4]) { *w = *h = 0; (void)dirty; return 0; }
 _Bool rl_menu_window_shot(const char *path, uint32_t ms) { (void)path; (void)ms; return 0; }

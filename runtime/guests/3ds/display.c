@@ -78,7 +78,7 @@ static void on_window(void *user, rl_window *w, int event)
     (void)w;
     if (event == RL_WINDOW_CLOSE && g_run) {
         __atomic_store_n(&g_run->quit, true, __ATOMIC_RELEASE);
-        rl_menu_close();
+        rl_menu_dismiss();
     }
 }
 

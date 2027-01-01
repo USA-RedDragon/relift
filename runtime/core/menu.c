@@ -1701,16 +1701,15 @@ static void leave_screen(void)
         pthread_mutex_unlock(&g.lock);
         if (restart)
             h->restart();
-        else if (h && h->closed)
+        if (h && h->closed)
             h->closed(RL_MENU_NEXT_START);
         pthread_mutex_lock(&g.lock);
         return;
     }
-    bool to_pause = g.from_pause;
     close_screen(RL_MENU_NEXT_RESUME);
     pthread_mutex_unlock(&g.lock);
     if (h && h->closed)
-        h->closed(to_pause ? RL_MENU_NEXT_RESUME : RL_MENU_NEXT_RESUME);
+        h->closed(RL_MENU_NEXT_RESUME);
     pthread_mutex_lock(&g.lock);
 }
 
@@ -1819,8 +1818,8 @@ static void activate(const row *r, int index)
             if (!h || (restart ? !h->restart : !h->leave))
                 break;
             queue(r->d->key, "press", false);
-            close_screen(RL_MENU_NEXT_RESUME);
             flush();
+            leave_screen();
             pthread_mutex_unlock(&g.lock);
             if (restart)
                 h->restart();
@@ -2061,7 +2060,7 @@ static void pause_choose(int id)
         if (to && to <= count && to != at && g_disks_insert) {
             void (*insert)(uint32_t) = g_disks_insert;
             g.disk_list = false;
-            close_screen(RL_MENU_NEXT_RESUME);
+            leave_screen();
             pthread_mutex_unlock(&g.lock);
             insert(to);
             pthread_mutex_lock(&g.lock);
@@ -2085,7 +2084,7 @@ static void pause_choose(int id)
         g.pause_focus = 2;
         break;
     case PI_RESUME:
-        close_screen(RL_MENU_NEXT_RESUME);
+        leave_screen();
         break;
     case PI_SETTINGS:
         set_screen(RL_MENU_SETTINGS);
@@ -2098,7 +2097,7 @@ static void pause_choose(int id)
         break;
     case PI_CONSOLE:
         queue("system.console_mode", rl_setting_enum("system.console_mode") == 1 ? "handheld" : "docked", false);
-        close_screen(RL_MENU_NEXT_RESUME);
+        leave_screen();
         break;
     case PI_FULL:
         queue("video.fullscreen", rl_setting_bool("video.fullscreen") ? "false" : "true", false);
@@ -2109,7 +2108,7 @@ static void pause_choose(int id)
             break;
         }
         const rl_menu_host *h = g.host;
-        close_screen(RL_MENU_NEXT_RESUME);
+        leave_screen();
         pthread_mutex_unlock(&g.lock);
         if (h && h->leave)
             h->leave();
@@ -2410,7 +2409,15 @@ void rl_menu_open(int what, bool launcher)
     after();
 }
 
-void rl_menu_close(void)
+void rl_menu_resume(void)
+{
+    pthread_mutex_lock(&g.lock);
+    if (g.state != RL_MENU_CLOSED)
+        leave_screen();
+    after();
+}
+
+void rl_menu_dismiss(void)
 {
     pthread_mutex_lock(&g.lock);
     close_screen(RL_MENU_NEXT_RESUME);
@@ -2850,7 +2857,7 @@ void rl_menu_nav(int nav)
         else if (nav == RL_MENU_BACK && g.disk_list)
             pause_choose(PI_BACK);
         else if (nav == RL_MENU_BACK)
-            close_screen(RL_MENU_NEXT_RESUME);
+            leave_screen();
         wake();
     } else if (license_page() && !g.dialog) {
         notice_nav(nav);

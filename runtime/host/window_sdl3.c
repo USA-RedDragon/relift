@@ -1961,13 +1961,13 @@ static void menu_action(const char *id)
 {
 #ifdef __ANDROID__
     if (!strcmp(id, "video.gpu_driver") || !strcmp(id, "game_data")) {
-        rl_menu_close();
+        rl_menu_dismiss();
         rl_android_call("reliftOpenPage", id);
         return;
     }
 #endif
     if (!strcmp(id, "touch_pad")) {
-        rl_menu_close();
+        rl_menu_dismiss();
         rl_touchpad_host_settings_done(RL_TOUCHPAD_HOST_CONTROLLER);
         return;
     }
@@ -2144,7 +2144,7 @@ static void menu_toggle(void)
         rl_menu_open(RL_MENU_PAUSE, false);
     else if (!rl_menu_launcher()) {
         g_menu_resumed = true;
-        rl_menu_close();
+        rl_menu_resume();
     }
 }
 

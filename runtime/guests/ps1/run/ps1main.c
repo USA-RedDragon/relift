@@ -179,7 +179,7 @@ static void on_window(void *user, rl_window *w, int event)
     if (event == RL_WINDOW_CLOSE) {
         atomic_store(&h->quit, true);
         /* The RGB presenter holds the frame while the pause menu is open. */
-        rl_menu_close();
+        rl_menu_dismiss();
     } else if (event == RL_WINDOW_BACKGROUND) {
         atomic_store(&h->save_now, true);
     }

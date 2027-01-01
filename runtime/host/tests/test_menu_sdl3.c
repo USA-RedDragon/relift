@@ -146,7 +146,7 @@ static void safe_defaults(void)
     assert(rl_menu_state() == RL_MENU_CLOSED);
     tick(2500);
     assert(rl_menu_state() == RL_MENU_PAUSE);
-    rl_menu_close();
+    rl_menu_dismiss();
     pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
     pad_button(SDL_GAMEPAD_BUTTON_START, false);
     assert(rl_settings_set("input.menu", "") == RL_SETTING_OK);
@@ -155,7 +155,7 @@ static void safe_defaults(void)
     assert(rl_menu_state() == RL_MENU_PAUSE);
     pad_button(SDL_GAMEPAD_BUTTON_GUIDE, false);
     tick(2700);
-    rl_menu_close();
+    rl_menu_dismiss();
     pad_button(SDL_GAMEPAD_BUTTON_TOUCHPAD, true);
     tick(2800);
     assert(rl_menu_state() == RL_MENU_PAUSE);
@@ -198,7 +198,7 @@ static void steam_owned_guide_uses_a_hold(void)
     pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
     pad_button(SDL_GAMEPAD_BUTTON_START, false);
     tick(8500);
-    rl_menu_close();
+    rl_menu_dismiss();
     assert(rl_settings_set("input.menu", "gamepad:back&gamepad:start@250ms") == RL_SETTING_OK);
     pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
     pad_button(SDL_GAMEPAD_BUTTON_START, true);
@@ -208,7 +208,7 @@ static void steam_owned_guide_uses_a_hold(void)
     pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
     pad_button(SDL_GAMEPAD_BUTTON_START, false);
     tick(8900);
-    rl_menu_close();
+    rl_menu_dismiss();
     assert(SDL_DetachVirtualJoystick(id));
     tick(9000);
 }
@@ -305,6 +305,8 @@ static void configured_binding_toggles_without_leaking_held_inputs(void)
     handle(&f1);
     tick(5500);
     assert(rl_menu_state() == RL_MENU_CLOSED);
+    rl_input_sample(&sample);
+    assert(!(sample.keys[SDL_SCANCODE_F1 / 64] & 1ull << (SDL_SCANCODE_F1 % 64)));
 }
 
 static void vertical_stick_capture_matches_gameplay(void)
@@ -343,7 +345,7 @@ static void vertical_stick_capture_matches_gameplay(void)
         tick(5530 + 100 * i);
         assert(!rl_menu_capturing());
         assert(!strcmp(rl_setting_binding("bind.p1.a"), cases[i].binding));
-        rl_menu_close();
+        rl_menu_dismiss();
         assert(SDL_SetJoystickVirtualAxis(joystick, cases[i].axis, 0));
         tick(5540 + 100 * i);
     }
@@ -383,7 +385,7 @@ static void fallback_draws_pause_menu(void)
     assert(in_bars > 0 && "SDL fallback clips the menu to the letterboxed game");
     SDL_DestroySurface(g_presented);
     g_presented = NULL;
-    rl_menu_close();
+    rl_menu_dismiss();
     SDL_DestroyRenderer(w.r);
     SDL_DestroyWindow(w.w);
 }
@@ -609,7 +611,7 @@ static bool feedback_next(void *user)
         return false;
     case 4:
         f->ok &= f->rumble == 0;
-        rl_menu_close();
+        rl_menu_dismiss();
         return false;
     case 5:
         f->ok &= f->rumble == 25700;
@@ -681,7 +683,7 @@ static bool power_steps(void *arg)
         break;
     case 3:
         assert(!power_held && power_clears == 1);
-        rl_menu_close();
+        rl_menu_dismiss();
         rl_warmup_begin(100, RL_WARMUP_BLOCKING);
         break;
     case 4:
@@ -849,7 +851,7 @@ int main(void)
     safe_defaults();
     pad_button(SDL_GAMEPAD_BUTTON_TOUCHPAD, false);
     tick(2900);
-    rl_menu_close();
+    rl_menu_dismiss();
     configured_binding_toggles_without_leaking_held_inputs();
     vertical_stick_capture_matches_gameplay();
     fallback_draws_pause_menu();

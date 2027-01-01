@@ -542,7 +542,7 @@ TEST(ps1_main_quit_during_close_commits_both_cards)
 TEST(ps1_main_closes_while_the_pause_menu_is_up)
 {
     int status = run_fixture(true, false);
-    rl_menu_close();
+    rl_menu_dismiss();
     CHECK_EQ(status, 0);
     CHECK_EQ(f.closes, 1u);
 }

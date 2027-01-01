@@ -191,7 +191,7 @@ TEST(orbis_ps5_pad_controls_page_rebinds_cross)
     CHECK(rl_menu_capturing());
     rl_menu_capture("gamepad:east");
     CHECK(!rl_menu_capturing());
-    rl_menu_close();
+    rl_menu_dismiss();
     CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
     CHECK_EQ(rl_orbis_ld64(OUT) & 0x6000, 0x4000);
     input.pads[0].buttons = 1u << RL_BTN_SOUTH;

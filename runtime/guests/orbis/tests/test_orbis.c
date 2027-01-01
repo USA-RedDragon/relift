@@ -22718,7 +22718,7 @@ TEST(orbis_audioout_stalled_queue_times_out_after_the_menu_resumes)
     rl_sleep_ns(UINT64_C(350000000));
     bool returned = atomic_load(&w.returned);
     CHECK_EQ(rl_menu_game_clock_ns(), frozen);
-    rl_menu_close();
+    rl_menu_dismiss();
     CHECK_EQ(pthread_join(thread, NULL), 0);
     CHECK(!returned);
     CHECK_EQ(w.result, 1024);
@@ -22750,7 +22750,7 @@ TEST(orbis_audioout_close_wakes_a_draining_thread_and_leaves_gain_accessible)
     CHECK_EQ(reopened, port);
     CHECK_EQ(pthread_join(thread, NULL), 0);
     CHECK_EQ((uint32_t)w.result, UINT32_C(0x80260003));
-    rl_menu_close();
+    rl_menu_dismiss();
     CHECK_EQ(H1("sceAudioOutClose", reopened), 0);
     rl_audio_set_backend(NULL);
 }

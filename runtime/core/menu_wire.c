@@ -55,7 +55,7 @@ static void toggle(void)
     if (rl_menu_state() == RL_MENU_CLOSED)
         rl_menu_open(RL_MENU_PAUSE, false);
     else if (!rl_menu_launcher())
-        rl_menu_close();
+        rl_menu_resume();
 }
 
 /* As on desktop, configured shortcuts own their inputs ahead of built-ins and pause navigation,
@@ -152,8 +152,8 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
     case RL_WIRE_SETTINGS:
         if (!a && !open)
             rl_menu_open(RL_MENU_SETTINGS, false);
-        else if (a == 1 && open && !rl_menu_launcher())
-            rl_menu_close();
+        else if (a == 1 && open)
+            toggle();
         break;
     case RL_WIRE_SECONDARY_PAD:
         g_secondary_pad = (rl_input_pad){ 0 };

@@ -2458,7 +2458,7 @@ RL_HOOK(rdram, SITE) {
         once = 2;
         return;
     }
-    rl_menu_close();
+    rl_menu_dismiss();
     for (uint32_t i = 0; i < count; i++)
         if (!strncmp(rows[i], "Change disk", 11)) return;
     if (rl_dd_insert(0) != -1 || rl_dd_insert(3) != -1 || rl_dd_insert(1) != 0) return;

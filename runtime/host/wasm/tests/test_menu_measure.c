@@ -58,6 +58,14 @@ static void quiet_frame(void)
     EXPECT(!p->buttons && !p->lx && !p->ly && !p->rx && !p->ry);
 }
 
+static int closes;
+static void count_close(int next)
+{
+    EXPECT(rl_menu_state() == RL_MENU_CLOSED);
+    ++closes;
+    menu_closed(next);
+}
+
 static int game;
 int rl_wasm_is_game(void);
 int rl_wasm_is_game(void) { return game; }
@@ -153,7 +161,7 @@ int main(void)
     frame_ns += RL_MENU_REPEAT_DELAY * 1000000ull;
     EXPECT(rl_wasm_menu_frame());
     EXPECT(rl_menu_test_focus() == focus + 1);
-    rl_menu_close();
+    rl_menu_resume();
     static const rl_touchpad_item items[] = { RL_TP_FACE("A", "jump", 1800, 520, 105) };
     static const rl_touchpad_group groups[] = { { "ab", 0, 1 } };
     static const rl_touchpad_guest controller = {
@@ -172,13 +180,50 @@ int main(void)
     EXPECT(last_overlay > 12);
     deliver(RL_WIRE_SETTINGS, 0, 0, 0);
     EXPECT(rl_wasm_menu_frame());
-    rl_menu_close();
+    rl_menu_resume();
     last_overlay = 0;
     EXPECT(!rl_wasm_menu_frame());
     EXPECT(last_overlay == 12 + 844 * 390 * 4);
     game = 1;
     rl_wasm_menu_start("test", "Test", 0, NULL);
     EXPECT(rl_app_is_game());
+    static const rl_menu_host host = { .closed = count_close };
+    rl_menu_set_host(&host);
+    for (int i = 0; i < 3; i++) {
+        rl_touchpad_back();
+        deliver(RL_WIRE_TOUCH, 4 | RL_TOUCHPAD_DOWN, 422, 247);
+        deliver(RL_WIRE_TOUCH, 4 | RL_TOUCHPAD_UP, 422, 247);
+        EXPECT(rl_menu_state() == RL_MENU_SETTINGS);
+        EXPECT(rl_touchpad_paused());
+        if (!i)
+            deliver(RL_WIRE_SETTINGS, 1, 0, 0);
+        else if (i == 1)
+            deliver(RL_WIRE_KEY, RL_WIRE_KEY_F1, 1, 0);
+        else {
+            rl_menu_nav(RL_MENU_BACK);
+            if (rl_menu_state() != RL_MENU_CLOSED)
+                rl_menu_nav(RL_MENU_BACK);
+        }
+        EXPECT(rl_menu_state() == RL_MENU_CLOSED);
+        EXPECT(!rl_wasm_menu_frame());
+        EXPECT(closes == i + 1);
+    }
+    static const rl_touchpad_host local = {0};
+    rl_touchpad_set_host(&local);
+    rl_touchpad_back();
+    deliver(RL_WIRE_TOUCH, 4 | RL_TOUCHPAD_DOWN, 422, 247);
+    deliver(RL_WIRE_TOUCH, 4 | RL_TOUCHPAD_UP, 422, 247);
+    EXPECT(rl_touchpad_paused());
+    EXPECT(rl_menu_state() == RL_MENU_CLOSED);
+    rl_touchpad_back();
+    rl_touchpad_back();
+    EXPECT(!rl_wasm_menu_frame());
+    EXPECT(closes == 3);
+    rl_touchpad_set_host(NULL);
+    deliver(RL_WIRE_SETTINGS, 0, 0, 0);
+    deliver(RL_WIRE_SETTINGS, 1, 0, 0);
+    EXPECT(!rl_wasm_menu_frame());
+    EXPECT(closes == 4);
     game = 0;
     rl_wasm_menu_start("test", "Test", 0, NULL);
     EXPECT(!rl_app_is_game());

@@ -148,8 +148,10 @@ RL_RUNTIME_API void rl_menu_view(uint32_t width, uint32_t height, float scale);
 
 /** @brief Opens what (enum rl_menu_state); launcher: the game has not started (Start game, no Next start pills). */
 RL_RUNTIME_API void rl_menu_open(int what, bool launcher);
-/** @brief Closes the menu: the game goes on. */
-RL_RUNTIME_API void rl_menu_close(void);
+/** @brief Resume the game and notify the host once, outside the menu lock. */
+RL_RUNTIME_API void rl_menu_resume(void);
+/** @brief Dismiss without resuming for a host page handoff or shutdown. */
+RL_RUNTIME_API void rl_menu_dismiss(void);
 /** @brief What shows (enum rl_menu_state). */
 RL_RUNTIME_API int rl_menu_state(void);
 RL_RUNTIME_API bool rl_menu_open_settings_page(const char *page);

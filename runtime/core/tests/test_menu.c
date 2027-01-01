@@ -51,9 +51,9 @@ static int find(const char *t)
     return -1;
 }
 
-static int g_closed = -1, g_restarts;
+static int g_closed = -1, g_restarts, g_closes;
 static char g_action[64];
-static void closed(int next) { g_closed = next; }
+static void closed(int next) { g_closed = next; g_closes++; }
 static void restart(void) { g_restarts++; }
 static void action(const char *id) { snprintf(g_action, sizeof g_action, "%s", id); }
 static const rl_menu_host k_host = { .closed = closed, .restart = restart, .action = action };
@@ -91,6 +91,7 @@ static void fresh(bool switch_guest, const char *home_tag)
     rl_menu_set_game("Pocket Hero Adventure", "Nintendo Switch, version 1.2.0", NULL, 0, 0);
     rl_menu_view(1920, 1080, 0);
     g_closed = -1;
+    g_closes = 0;
     g_restarts = 0;
     g_action[0] = 0;
 }
@@ -730,10 +731,28 @@ TEST(menu_an_action_row_presses_its_setting)
 static int g_quits;
 static void quit(void) { g_quits++; }
 
+TEST(menu_resuming_notifies_the_host_once)
+{
+    fresh(false, "resume");
+    rl_menu_open(RL_MENU_PAUSE, false);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(g_closes, 1);
+    CHECK_EQ(g_closed, RL_MENU_NEXT_RESUME);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    rl_menu_resume();
+    rl_menu_resume();
+    CHECK_EQ(g_closes, 2);
+    CHECK_EQ(g_closed, RL_MENU_NEXT_RESUME);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    rl_menu_dismiss();
+    CHECK_EQ(g_closes, 2);
+    cleanup();
+}
+
 TEST(menu_restart_and_quit_take_two_presses_and_navigation_disarms)
 {
     fresh(false, "confactions");
-    static const rl_menu_host host = { .restart = restart, .leave = quit };
+    static const rl_menu_host host = { .restart = restart, .leave = quit, .closed = closed };
     g_quits = 0;
     rl_menu_set_host(&host);
     const char *const labels[] = { "Restart", "Quit" };
@@ -761,6 +780,7 @@ TEST(menu_restart_and_quit_take_two_presses_and_navigation_disarms)
         CHECK_EQ(*calls, 0);
         rl_menu_nav(RL_MENU_ACCEPT);
         CHECK_EQ(*calls, 1);
+        CHECK_EQ(g_closes, j + 1);
         CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
     }
     cleanup();
@@ -1920,7 +1940,7 @@ TEST(menu_next_start_pill_is_muted_until_a_change_waits_and_again_when_it_is_und
     CHECK_EQ(rl_settings_save("gpu.math", "exact"), true);
     CHECK_EQ(rl_menu_test_next_start("Shader math"), 0);
     /* closing and opening again keeps what the game started with */
-    rl_menu_close();
+    rl_menu_resume();
     CHECK_EQ(rl_settings_save("gpu.math", "native"), true);
     rl_menu_open(RL_MENU_SETTINGS, false);
     CHECK_EQ(rl_menu_test_next_start("Shader math"), 1);
@@ -2268,7 +2288,7 @@ TEST(menu_shot_keeps_the_menus_alpha_and_a_headless_window_shot_composes_it_over
     CHECK(now && mw == 640 && mh == 540);
     if (now)
         memcpy(asked, now, sizeof asked);
-    rl_menu_close();
+    rl_menu_resume();
     static uint8_t game[320 * 180 * 4];
     for (size_t i = 0; i < sizeof game; i += 4)
         game[i] = 200, game[i + 1] = 10, game[i + 2] = 20, game[i + 3] = 255;
@@ -2309,7 +2329,7 @@ TEST(menu_compact_bar_shows_with_a_presenter_that_draws_it_and_back_closes_it)
     p = rl_menu_default_presenter;
     p.compact_bar = true;
     rl_menu_set_presenter(&p);
-    rl_menu_close();
+    rl_menu_resume();
     rl_menu_open(RL_MENU_SETTINGS, false);
     uint32_t w, h;
     int32_t d[4];
@@ -2341,7 +2361,7 @@ TEST(menu_controls_page_without_bind_head_starts_at_the_first_binding)
     p = rl_menu_default_presenter;
     p.no_bind_head = true;
     rl_menu_set_presenter(&p);
-    rl_menu_close();
+    rl_menu_resume();
     rl_menu_open(RL_MENU_SETTINGS, false);
     CHECK(rl_menu_show_page("Controls"));
     CHECK_EQ(find("A"), with - 2);
@@ -3034,7 +3054,7 @@ TEST(menu_graphics_cards_render_and_open_ordered_choices_at_both_sizes)
             shot(picker[2 * size + dark]);
             rl_menu_nav(RL_MENU_BACK);
             CHECK_EQ(rl_menu_test_focus(), 0);
-            rl_menu_close();
+            rl_menu_resume();
         }
     }
     rl_wu_reset_fonts();
@@ -3339,7 +3359,7 @@ TEST(menu_game_only_choice_is_absent_before_launch_but_present_in_game)
     rl_menu_open(RL_MENU_SETTINGS, false);
     CHECK(rl_menu_show_page("Graphics"));
     CHECK(find("Cartridge choice") >= 0);
-    rl_menu_close();
+    rl_menu_resume();
     rl_menu_open(RL_MENU_SETTINGS, true);
     CHECK(rl_menu_show_page("Graphics"));
     CHECK(find("Upscaling") >= 0);

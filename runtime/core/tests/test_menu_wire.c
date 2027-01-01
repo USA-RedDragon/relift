@@ -174,7 +174,7 @@ TEST(wire_secondary_pad_updates_only_the_guest_snapshot)
     CHECK_EQ(sample.pads[1].buttons, 0u);
     CHECK_EQ(sample.pads[1].ly, 0);
 
-    rl_menu_close();
+    rl_menu_dismiss();
     send(secondary_pad, 0, 0, 0, 1001);
     tick(1002);
     rl_input_sample(&sample);
@@ -332,7 +332,7 @@ TEST(wire_entering_settings_cancels_shortcut_hold_until_game_regains_input)
     send(RL_WIRE_PAD, 3, 1, 0, 10);
     rl_menu_open(RL_MENU_SETTINGS, false);
     tick(600);
-    rl_menu_close();
+    rl_menu_dismiss();
     tick(700);
     tick(1699);
     CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
@@ -536,7 +536,7 @@ TEST(wire_two_fingers_hold_two_buttons_at_once)
     CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
     send(RL_WIRE_TOUCH, 1 << 2 | 3, 0, 0, 4);
     send(RL_WIRE_TOUCH, 2 << 2 | 2, (int32_t)bx, (int32_t)by, 5);
-    rl_menu_close();
+    rl_menu_dismiss();
     rl_touchpad_set_clock(3000000000ull);
     rl_touchpad_tick(3000000000ull);
     CHECK_EQ(touch_value(0), 0.0f);
