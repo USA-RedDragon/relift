@@ -130,6 +130,8 @@ typedef struct sv_raster {
 /** @brief Host-only LCD state, never part of the guest's view or frame hashes. */
 typedef struct sv_panel {
     uint8_t scan[SV_LCD_H][SV_LCD_W], adjusted[SV_LCD_H][SV_LCD_W], shown[SV_LCD_H][SV_LCD_W];
+    uint8_t earlier[SV_LCD_H];
+    bool stable[SV_LCD_H];
     uint8_t old, erased[SV_VRAM_SIZE];
     uint64_t until[SV_VRAM_SIZE], restored[SV_VRAM_SIZE], last, trained, start;
     uint16_t pending[256], previous;

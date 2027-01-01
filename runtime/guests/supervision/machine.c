@@ -431,14 +431,82 @@ static void panel_store(sv_panel *p, uint16_t a, uint8_t old, uint8_t v, uint64_
     }
 }
 
+enum { ROW_SAME, ROW_ERASED, ROW_CHANGED };
+
+/**
+ * @brief A moving LCD scan can miss a stationary erase and repaint. Treat
+ * consecutive rows as a unit. Require two matching pictures first to
+ * exclude alternating images. Every change must be an erasure and
+ * live memory must already match the old image, or be restoring its prefix
+ * in order after an intact first field. Require two whole restored rows
+ * and quiet neighbors for a partial refill: an isolated matching dot can
+ * also be the edge of a moving object. Do not chain earlier-field holds.
+ */
+static bool restoring_rows(const sv_machine *m, unsigned top, unsigned end)
+{
+    const sv_panel *p = m->panel;
+    bool intact = true, missing = false;
+    for (unsigned y = top; y < end; y++) {
+        if (!p->stable[y] || p->earlier[y] == ROW_CHANGED)
+            return false;
+        intact &= p->earlier[y] == ROW_SAME;
+        const uint8_t *row = m->mem + SV_VRAM_BASE + (y + m->lcd.y_scroll) * 0x30u;
+        for (unsigned x = 0; x < SV_LCD_W; x++) {
+            unsigned u = x + m->lcd.x_scroll;
+            uint8_t live = (uint8_t)(row[u / 4] >> (2 * (u % 4)) & 3u);
+            uint8_t old = p->shown[y][x], scan = p->scan[y][x];
+            if (scan == old) {
+                if (live != old)
+                    return false;
+            } else if (scan || (live && live != old)) {
+                return false;
+            } else if (!live) {
+                if (y < top + 2)
+                    return false;
+                missing = true;
+            } else if (missing) {
+                return false;
+            }
+        }
+    }
+    if (!missing)
+        return true;
+    if (!intact)
+        return false;
+    unsigned height = end - top;
+    unsigned first = top > height ? top - height : 0;
+    unsigned last = end + height < SV_LCD_H ? end + height : SV_LCD_H;
+    return !memcmp(p->shown + first, p->scan + first, (top - first) * SV_LCD_W) &&
+           (last == end || !memcmp(p->shown + end, p->scan + end, (last - end) * SV_LCD_W));
+}
+
+static void panel_refill(sv_machine *m)
+{
+    sv_panel *p = m->panel;
+    const sv_lcd *l = &m->lcd;
+    if (!p->changed || p->discard || p->raster.repeat || p->first_until || l->next < p->trained ||
+        l->x_size != SV_LCD_W || l->y_size != SV_LCD_H || l->x_scroll + SV_LCD_W > 0x30 * 4 ||
+        (l->y_scroll + SV_LCD_H) * 0x30 > 0x1FE0 || memcmp(p->adjusted, p->scan, sizeof p->scan))
+        return;
+    unsigned top = 0;
+    for (unsigned y = 0; y <= SV_LCD_H; y++) {
+        if (y < SV_LCD_H && memcmp(p->shown[y], p->scan[y], SV_LCD_W))
+            continue;
+        if (y - top >= 4 && restoring_rows(m, top, y))
+            memcpy(p->adjusted + top, p->shown + top, (y - top) * sizeof p->shown[0]);
+        top = y + 1;
+    }
+}
+
 /**
  * @brief Check the width at presentation, not midway through a sweep.
  * Publish the later scan as soon as the wiped region has regained
  * its ink coverage, an entire picture passes without redraw progress, or
  * the original wipe deadline expires. None of these extends the deadline.
  */
-static void panel_finish(sv_panel *p, uint64_t now)
+static void panel_finish(sv_machine *m, uint64_t now)
 {
+    sv_panel *p = m->panel;
     if (!p->lit || p->changed > SV_LCD_W * SV_LCD_H / 3u)
         panel_reset(p);
     if (p->first_until) {
@@ -451,6 +519,9 @@ static void panel_finish(sv_panel *p, uint64_t now)
     }
     if (p->discard)
         memcpy(p->adjusted, p->scan, sizeof p->scan);
+    panel_refill(m);
+    for (unsigned y = 0; y < SV_LCD_H; y++)
+        p->stable[y] = !p->discard && !memcmp(p->shown[y], p->scan[y], SV_LCD_W);
     memcpy(p->shown, p->adjusted, sizeof p->shown);
     p->changed = 0;
     p->lit = 0;
@@ -515,12 +586,22 @@ static void lcd_slot(sv_machine *m)
             uint32_t x = 4u * (l->slot - 1u) + k;
             if (x < SV_LCD_W && l->line < SV_LCD_H) {
                 l->plane[l->field][l->line][x] = show ? (uint8_t)(out >> (2u * k + l->field) & 1u) : 0u;
+                uint8_t level = show ? (uint8_t)(out >> (2u * k) & 3u) : 0u;
                 if (p) {
-                    uint8_t level = show ? (uint8_t)(out >> (2u * k) & 3u) : 0u;
                     p->lit += level != 0;
                     p->changed += level != p->scan[l->line][x];
                     p->scan[l->line][x] = level;
                     p->adjusted[l->line][x] = show ? (uint8_t)(adjusted >> (2u * k) & 3u) : 0u;
+                } else if (m->panel) {
+                    sv_panel *panel = m->panel;
+                    uint8_t *state = &panel->earlier[l->line];
+                    uint8_t old_level = panel->shown[l->line][x];
+                    if (!x)
+                        *state = ROW_SAME;
+                    if (old_level != panel->scan[l->line][x] || (level && level != old_level))
+                        *state = ROW_CHANGED;
+                    else if (!level && old_level && *state == ROW_SAME)
+                        *state = ROW_ERASED;
                 }
             }
         }
@@ -540,7 +621,7 @@ static void lcd_slot(sv_machine *m)
             for (uint32_t x = 0; x < SV_LCD_W; x++)
                 l->picture[y][x] = (uint8_t)(l->plane[0][y][x] | l->plane[1][y][x] << 1);
         if (m->panel) {
-            panel_finish(m->panel, l->next);
+            panel_finish(m, l->next);
             raster_finish(m->panel, m->mem + SV_VRAM_BASE, l->next);
             scatter_finish(m);
         }

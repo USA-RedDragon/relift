@@ -161,6 +161,114 @@ TEST(sv_panel_pairs_the_later_fetch_without_changing_the_raw_picture)
     CHECK_EQ(sv_pixel(&m, 0, 0), 3);
 }
 
+static void stripe(unsigned x, unsigned rows, uint8_t value)
+{
+    for (unsigned y = 0; y < rows; y++)
+        for (unsigned i = 0; i < 4; i++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + (20 + y) * 0x30 + x + i), value, m.now);
+}
+
+static uint64_t stripe_picture(void)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, 0x2002, 5, 0);
+    sv_write(&m, 0x2003, 2, 0);
+    sv_write(&m, SV_VRAM_BASE + 100, 3, 0);
+    stripe(4, 12, 0xff);
+    run_frame();
+    return sv_field_clocks(&m);
+}
+
+TEST(sv_panel_shows_a_refill_that_missed_both_fields)
+{
+    uint64_t field = stripe_picture();
+    run_frame();
+    stripe(4, 12, 0);
+    sv_catch_up(&m, 5 * field + field / 2);
+    stripe(4, 12, 0xff);
+    sv_catch_up(&m, 6 * field);
+    CHECK_EQ(sv_pixel(&m, 11, 18), 0);
+    CHECK_EQ(panel.scan[18][11], 0);
+    CHECK_EQ(panel.shown[18][11], 3);
+    CHECK_EQ(panel.shown[29][26], 3);
+}
+
+TEST(sv_panel_keeps_an_earlier_field_only_during_a_matching_refill)
+{
+    uint64_t field = stripe_picture();
+    run_frame();
+    sv_catch_up(&m, 5 * field);
+    stripe(4, 12, 0);
+    sv_catch_up(&m, 5 * field + field / 2);
+    stripe(4, 4, 0xff);
+    sv_catch_up(&m, 6 * field);
+    CHECK_EQ(sv_pixel(&m, 11, 18), 1);
+    CHECK_EQ(panel.scan[18][11], 0);
+    CHECK_EQ(panel.shown[18][11], 3);
+    CHECK_EQ(panel.shown[29][26], 3);
+    run_frame();
+    CHECK_EQ(panel.shown[18][11], 3);
+    CHECK_EQ(panel.shown[29][26], 0);
+}
+
+TEST(sv_panel_rejects_a_single_matching_dot_during_motion)
+{
+    uint64_t field = stripe_picture();
+    run_frame();
+    sv_catch_up(&m, 5 * field);
+    stripe(4, 12, 0);
+    sv_catch_up(&m, 5 * field + field / 2);
+    sv_write(&m, SV_VRAM_BASE + 20 * 0x30 + 4, 3, m.now);
+    sv_catch_up(&m, 6 * field);
+    CHECK_EQ(panel.shown[29][26], 0);
+}
+
+TEST(sv_panel_rejects_a_refill_beside_displaced_rows)
+{
+    uint64_t field = stripe_picture();
+    run_frame();
+    sv_catch_up(&m, 5 * field);
+    stripe(4, 12, 0);
+    for (unsigned y = 34; y < 46; y++)
+        for (unsigned i = 0; i < 4; i++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 0x30 + 4 + i), 0xff, m.now);
+    sv_catch_up(&m, 5 * field + field / 2);
+    stripe(4, 4, 0xff);
+    sv_catch_up(&m, 6 * field);
+    CHECK_EQ(panel.shown[29][26], 0);
+    CHECK_EQ(panel.shown[32][11], 3);
+}
+
+TEST(sv_panel_does_not_cover_motion_or_deletion_between_fields)
+{
+    uint64_t field = stripe_picture();
+    run_frame();
+    sv_catch_up(&m, 5 * field);
+    stripe(4, 12, 0);
+    stripe(12, 12, 0xff);
+    sv_catch_up(&m, 5 * field + field / 2);
+    stripe(4, 4, 0xff);
+    sv_catch_up(&m, 6 * field);
+    CHECK_EQ(panel.shown[18][11], 0);
+    CHECK_EQ(panel.shown[18][43], 3);
+    sv_catch_up(&m, 7 * field);
+    stripe(12, 12, 0);
+    sv_catch_up(&m, 8 * field);
+    CHECK_EQ(panel.shown[18][43], 0);
+}
+
+TEST(sv_panel_leaves_an_alternating_band_alone)
+{
+    uint64_t field = stripe_picture();
+    stripe(4, 12, 0);
+    sv_catch_up(&m, 3 * field + field / 2);
+    stripe(4, 12, 0xff);
+    sv_catch_up(&m, 4 * field);
+    CHECK_EQ(panel.shown[18][11], 0);
+}
+
 static void sweep(uint8_t value, unsigned count)
 {
     for (unsigned i = 0; i < count; i++)
