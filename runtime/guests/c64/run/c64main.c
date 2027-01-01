@@ -441,7 +441,7 @@ static int run_body(void *arg)
     const rl_window_backend *b = rl_window_backend_current();
     unsigned win_h = h->p->ntsc ? RL_VIC2_FB_HEIGHT_NTSC : RL_VIC2_FB_HEIGHT_PAL;
     if (b && b->present_rgb && !h->headless)
-        h->win = b->open(h->p->title && *h->p->title ? h->p->title : "relift", RL_VIC2_FB_WIDTH * SCALE,
+        h->win = rl_window_open_rgb(b, h->p->title && *h->p->title ? h->p->title : "relift", RL_VIC2_FB_WIDTH * SCALE,
                          win_h * SCALE);
     if (start(h) != 0) {
         fprintf(stderr, "relift-c64: the machine did not start\n");

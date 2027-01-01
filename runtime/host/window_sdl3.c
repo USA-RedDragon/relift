@@ -2851,6 +2851,47 @@ static void do_open(void *p)
     r->out = w;
 }
 
+static bool pad_upload(sdl_win *w)
+{
+    uint32_t ow = 0, oh = 0;
+    int32_t dirty[4];
+    const uint8_t *px = rl_touchpad_pixels(&ow, &oh, dirty);
+    return overlay_upload(w, &w->ov, &w->ow, &w->oh, px, ow, oh, dirty);
+}
+
+#if defined(__APPLE__) || defined(RL_SDL_PREPARE_PRESENT)
+/** @brief Prepare Metal resources on SDL's thread without submitting a picture. */
+static void prepare_renderer(void *arg)
+{
+    (void)renderer_open(arg);
+}
+
+/** @brief Compile the texture and overlay paths offscreen while audio starts. The window may have closed. */
+static void prepare_textures(void *arg)
+{
+    sdl_win *w = find((SDL_WindowID)(uintptr_t)arg);
+    if (!w || !w->r)
+        return;
+    bool pad = rl_touchpad_wanted() && pad_upload(w);
+    SDL_Texture *target = SDL_CreateTexture(w->r, SDL_PIXELFORMAT_BGRA32, SDL_TEXTUREACCESS_TARGET, 1, 1);
+    SDL_Texture *rgb = SDL_CreateTexture(w->r, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, 1, 1);
+    if (target && rgb && SDL_SetRenderTarget(w->r, target)) {
+        const uint8_t pixel[3] = { 0, 0, 0 };
+        SDL_UpdateTexture(rgb, NULL, pixel, 3);
+        SDL_SetTextureScaleMode(rgb, SDL_SCALEMODE_NEAREST);
+        SDL_RenderTexture(w->r, rgb, NULL, NULL);
+        if (pad)
+            SDL_RenderTexture(w->r, w->ov, NULL, NULL);
+        SDL_FlushRenderer(w->r);
+        SDL_SetRenderTarget(w->r, NULL);
+    }
+    if (rgb)
+        SDL_DestroyTexture(rgb);
+    if (target)
+        SDL_DestroyTexture(target);
+}
+#endif
+
 static rl_window *sdl_open(const char *title, uint32_t width, uint32_t height)
 {
     open_req r = { .title = title, .width = width, .height = height };
@@ -3295,10 +3336,8 @@ static void do_present(void *p)
             render_overlay(w, ui, W, H);
         else
             SDL_RenderTexture(w->r, ui, NULL, NULL);
-    } else if (pad) {
-        const uint8_t *px = rl_touchpad_pixels(&ow, &oh, dirty);
-        if (overlay_upload(w, &w->ov, &w->ow, &w->oh, px, ow, oh, dirty))
-            SDL_RenderTexture(w->r, w->ov, NULL, NULL);
+    } else if (pad && pad_upload(w)) {
+        SDL_RenderTexture(w->r, w->ov, NULL, NULL);
     }
     SDL_RenderPresent(w->r);
     if (menu_drawn && w->logical)
@@ -3510,6 +3549,12 @@ static rl_present *sdl_presenter(rl_window *h)
                 __atomic_store_n(&w->pres_unavailable, true, __ATOMIC_RELEASE);
             }
         }
+#if defined(__APPLE__) || defined(RL_SDL_PREPARE_PRESENT)
+        if (!w->pres && h->prepare_rgb) {
+            on_loop(prepare_renderer, w);
+            SDL_RunOnMainThread(prepare_textures, (void *)(uintptr_t)w->id, false);
+        }
+#endif
     }
     return w->pres;
 }

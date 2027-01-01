@@ -3337,11 +3337,56 @@ static void ov_poll(rl_present *p)
 
 static void destroy_presenter(rl_present *p);
 
+#if defined(__APPLE__) || defined(RL_SDL_PREPARE_PRESENT)
+/** @brief Let MoltenVK build its scaled blit while the host opens audio, without acquiring a drawable. */
+static void prepare_blit(rl_present *p)
+{
+    const rlvk_dev *d = p->d;
+    image src = { 0 }, dst = { 0 };
+    rlvk_handle fence = 0;
+    rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
+    rlvk_command_buffer_begin_info bi = { .sType = RLVK_ST_COMMAND_BUFFER_BEGIN_INFO,
+                                          .flags = RLVK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
+    if (!image_make(p, &src, 1, 1, RLVK_FORMAT_R8G8B8A8_UNORM) ||
+        !image_make(p, &dst, 2, 2, RLVK_FORMAT_B8G8R8A8_UNORM) ||
+        d->vkCreateFence(d->device, &fi, NULL, &fence) != RLVK_SUCCESS ||
+        d->vkBeginCommandBuffer(p->cmd, &bi) != RLVK_SUCCESS)
+        goto done;
+    const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
+    const uint32_t wr = RLVK_ACCESS_TRANSFER_WRITE_BIT, rd = RLVK_ACCESS_TRANSFER_READ_BIT;
+    const int32_t to = RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, from = RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    rlvk_clear_color black = { .float32 = { 0, 0, 0, 1 } };
+    rlvk_image_subresource_range all = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    layout(p, src.image, RLVK_IMAGE_LAYOUT_UNDEFINED, to, 0, wr, xfer, xfer);
+    d->vkCmdClearColorImage(p->cmd, src.image, to, &black, 1, &all);
+    layout(p, src.image, to, from, wr, rd, xfer, xfer);
+    layout(p, dst.image, RLVK_IMAGE_LAYOUT_UNDEFINED, to, 0, wr, xfer, xfer);
+    blit(p, src.image, 1, 1, dst.image, 0, 0, 2, 2, RLVK_FILTER_NEAREST);
+    if (d->vkEndCommandBuffer(p->cmd) == RLVK_SUCCESS) {
+        rlvk_submit_info sub = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &p->cmd };
+        rl_vkdev_queue_lock();
+        rlvk_result result = rl_vkdev_result(d->checked_QueueSubmit(d->queue, 1, &sub, fence));
+        rl_vkdev_queue_unlock();
+        if (result == RLVK_SUCCESS)
+            rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &fence, 1, UINT64_MAX));
+    }
+done:
+    if (fence)
+        d->vkDestroyFence(d->device, fence, NULL);
+    image_free(p, &dst);
+    image_free(p, &src);
+}
+#endif
+
 static void *thread_main(void *arg)
 {
     rl_thread_name("relift-present");
     rl_place_role_enter(RL_PLACE_PRESENT);
     rl_present *p = arg;
+#if defined(__APPLE__) || defined(RL_SDL_PREPARE_PRESENT)
+    if (p->win->prepare_rgb)
+        prepare_blit(p);
+#endif
     pc_read(p);
     rl_flashwatch_open(&p->flash, rl_setting_str("present.flash"));
     pthread_mutex_lock(&p->lock);

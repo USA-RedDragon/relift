@@ -686,7 +686,7 @@ static int run_body(void *arg)
 #if !defined(__wasi__)
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb && !h->headless)
-        h->win = b->open(h->p->title && *h->p->title ? h->p->title : "relift", PIC_W, PIC_H);
+        h->win = rl_window_open_rgb(b, h->p->title && *h->p->title ? h->p->title : "relift", PIC_W, PIC_H);
 #endif
     if (h->segments_path)
         h->segments_file = fopen(h->segments_path, "w");

@@ -44,7 +44,7 @@ bool tg64_present_open(uint32_t *w, uint32_t *h, void **out)
     window->h = *h;
     window->rgb = malloc((size_t)*w * *h * 3);
     if (window->rgb && b->open)
-        window->native = b->open("relift", *w, *h);
+        window->native = rl_window_open_rgb(b, "relift", *w, *h);
     if (!window->native) {
         free(window->rgb);
         free(window);

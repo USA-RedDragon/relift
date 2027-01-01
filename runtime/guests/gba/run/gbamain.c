@@ -288,7 +288,7 @@ static int run_body(void *arg)
         return 1;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb) {
-        H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", W * 3, H_PX * 3);
+        H->win = rl_window_open_rgb(b, H->p->title && *H->p->title ? H->p->title : "relift", W * 3, H_PX * 3);
         H->live = H->win != NULL;
     }
     if (H->win && !H->no_audio) {

@@ -528,7 +528,7 @@ static int run_body(void *arg)
     rl_gbx_set_poll(poll, H);
     const rl_window_backend *b = rl_window_backend_current();
     if (b) {
-        H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", 160 * 4, 144 * 4);
+        H->win = rl_window_open_rgb(b, H->p->title && *H->p->title ? H->p->title : "relift", 160 * 4, 144 * 4);
         H->live = H->win != NULL;
         if (H->live)
             rl_menu_set_picture_preview(rl_gb_picture_preview());

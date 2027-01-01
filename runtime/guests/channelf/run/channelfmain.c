@@ -335,7 +335,7 @@ static int run_body(void *arg)
     host *h = arg;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb && !h->headless)
-        h->win = b->open(h->p->title && *h->p->title ? h->p->title : "relift", CHANNELF_SCREEN_W * SCALE,
+        h->win = rl_window_open_rgb(b, h->p->title && *h->p->title ? h->p->title : "relift", CHANNELF_SCREEN_W * SCALE,
                          CHANNELF_SCREEN_H * SCALE);
     if (start(h) != 0) {
         fprintf(stderr, "relift-channelf: the machine did not start\n");

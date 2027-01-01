@@ -342,7 +342,7 @@ static int run_body(void *arg)
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb) {
         uint32_t w = H->p->system == SMS_SYSTEM_GG ? 160 : 256, h = H->p->system == SMS_SYSTEM_GG ? 144 : 192;
-        H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", w * 3, h * 3);
+        H->win = rl_window_open_rgb(b, H->p->title && *H->p->title ? H->p->title : "relift", w * 3, h * 3);
     }
     if (H->audio && H->win) {
         H->out = rl_audio_open(SMS_AUDIO_RATE, 2);

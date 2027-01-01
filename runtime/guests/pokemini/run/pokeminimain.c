@@ -174,7 +174,7 @@ static int run(void *opaque)
     int code = 1;
     if (start(h) == 0) {
         if (backend && backend->present_rgb)
-            h->window = backend->open(h->program->title, PM_LCD_WIDTH * 4u, PM_LCD_HEIGHT * 4u);
+            h->window = rl_window_open_rgb(backend, h->program->title, PM_LCD_WIDTH * 4u, PM_LCD_HEIGHT * 4u);
         rl_thread_bind(h->thread);
         rl_set_mem_base(h->mem);
         rl_ctx *c = h->thread->ctx;

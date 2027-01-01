@@ -239,7 +239,7 @@ static int run_body(void *arg)
     host *h = arg;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb && !h->headless)
-        h->win = b->open(h->p->title && *h->p->title ? h->p->title : "relift", VIEW_W * SCALE, VIEW_H * SCALE);
+        h->win = rl_window_open_rgb(b, h->p->title && *h->p->title ? h->p->title : "relift", VIEW_W * SCALE, VIEW_H * SCALE);
     int code = 1;
     if (start(h) != 0) {
         fprintf(stderr, "relift-pce: the machine did not start\n");

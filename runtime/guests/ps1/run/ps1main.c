@@ -192,7 +192,7 @@ static int run_body(void *arg)
     int status = 1;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb) {
-        h->win = b->open(h->p->title && *h->p->title ? h->p->title : "relift PS1", 640, 480);
+        h->win = rl_window_open_rgb(b, h->p->title && *h->p->title ? h->p->title : "relift PS1", 640, 480);
         if (!h->win)
             goto done;
     }

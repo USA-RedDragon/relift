@@ -116,7 +116,7 @@ static int run(void *arg)
     if (mouse)
         rl_mouse_hid_request(true);
     if (b && b->present_rgb && !h->headless)
-        h->win = b->open(h->title, MD_VDP_W * 3, 224 * 3);
+        h->win = rl_window_open_rgb(b, h->title, MD_VDP_W * 3, 224 * 3);
     if (h->win && !h->muted)
         h->out = rl_audio_open(48000, 2);
     if (h->out)

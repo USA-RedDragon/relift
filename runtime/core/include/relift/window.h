@@ -44,6 +44,8 @@ typedef struct rl_window {
     /** @brief True for a window on a display besides the first (rl_window_open_display): no on-screen controller, no pause. */
     bool extra;
     bool close_requested;
+    /** @brief The window was opened for software pictures and can prepare their transfers during startup. */
+    bool prepare_rgb;
 } rl_window;
 
 /** @brief A finger on a window, at a pixel of the last frame shown there. */
@@ -151,6 +153,22 @@ struct rl_window_backend {
  * headless otherwise.
  */
 #define RL_WINDOW_ENV "RELIFT_VIDEO"
+
+/**
+ * @brief Open a software picture window. Apple hosts prepare the presenter before play starts.
+ * Clients that still need to register device requirements must use the backend's deferred open instead.
+ */
+static inline rl_window *rl_window_open_rgb(const rl_window_backend *b, const char *title, uint32_t width, uint32_t height)
+{
+    rl_window *w = b->open(title, width, height);
+#if defined(__APPLE__) || defined(RL_SDL_PREPARE_PRESENT)
+    if (w && b->presenter) {
+        w->prepare_rgb = true;
+        (void)b->presenter(w);
+    }
+#endif
+    return w;
+}
 
 /** @brief Sets the backend rl_window_main brings up; NULL selects the default. */
 RL_RUNTIME_API void rl_window_set_backend(const rl_window_backend *b);

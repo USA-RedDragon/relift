@@ -204,7 +204,7 @@ static int body(void *arg)
     run *r = arg;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb && !r->o->headless)
-        r->win = b->open(r->o->title && *r->o->title ? r->o->title : "relift", LCD_W, LCD_H);
+        r->win = rl_window_open_rgb(b, r->o->title && *r->o->title ? r->o->title : "relift", LCD_W, LCD_H);
     vita_lock();
     int started = vita_start_main(r->entry);
     vita_unlock();

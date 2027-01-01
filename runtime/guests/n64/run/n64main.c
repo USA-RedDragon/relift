@@ -515,7 +515,7 @@ static int run_body(void *arg)
     rl_thread_bind(H->run.t);
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb)
-        H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", 640, 480);
+        H->win = rl_window_open_rgb(b, H->p->title && *H->p->title ? H->p->title : "relift", 640, 480);
     if (H->win && b->screen) {
         uint32_t sw = 0, sh = 0;
         b->screen(H->win, &sw, &sh);

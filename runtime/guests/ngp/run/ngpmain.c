@@ -309,7 +309,7 @@ static int run_body(void *arg)
     const rl_ngp_program *p = H->p;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb)
-        H->win = b->open(p->title && *p->title ? p->title : "relift", NGP_KGE_WIDTH * 4, NGP_KGE_HEIGHT * 4);
+        H->win = rl_window_open_rgb(b, p->title && *p->title ? p->title : "relift", NGP_KGE_WIDTH * 4, NGP_KGE_HEIGHT * 4);
     if (rl_core_init(rl_ngp_guest(), rl_tlcs900h_cpu()) != 0) {
         fprintf(stderr, "relift-ngp: the runtime did not start\n");
         return 1;

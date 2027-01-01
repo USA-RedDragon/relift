@@ -775,7 +775,7 @@ static int run_body(void *arg)
         return 1;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb) {
-        H.win = b->open(p->title && *p->title ? p->title : "relift", RL_NDS_SCREEN_W * 2, RL_NDS_SCREEN_H * 4);
+        H.win = rl_window_open_rgb(b, p->title && *p->title ? p->title : "relift", RL_NDS_SCREEN_W * 2, RL_NDS_SCREEN_H * 4);
     }
     if (H.win) {
         static const uint32_t sizes[RL_SCREENS][2] = {{RL_NDS_SCREEN_W, RL_NDS_SCREEN_H}, {RL_NDS_SCREEN_W, RL_NDS_SCREEN_H}};
