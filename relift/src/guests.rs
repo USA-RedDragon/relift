@@ -114,6 +114,7 @@ enum ImportRouting {
     None,
     Probe(ImportRoute),
     Project(fn(&toml::Table) -> bool),
+    Headerless(relift_stage::InputCheck),
     Variant(&'static Stage),
 }
 
@@ -173,6 +174,13 @@ impl Guest {
         }
     }
 
+    const fn headerless((stage, validate): (&'static Stage, relift_stage::InputCheck)) -> Self {
+        Self {
+            import_routing: ImportRouting::Headerless(validate),
+            ..Self::stage(stage)
+        }
+    }
+
     const fn project_import((stage, accepts): (&'static Stage, fn(&toml::Table) -> bool)) -> Self {
         Self {
             import_routing: ImportRouting::Project(accepts),
@@ -198,7 +206,11 @@ impl Guest {
     #[must_use]
     pub fn is_input(&self, path: &Path) -> bool {
         match &self.ops {
-            Ops::Stage(s) => (s.is_input)(path),
+            Ops::Stage(s) => {
+                (s.is_input)(path)
+                    && (!matches!(self.import_routing, ImportRouting::Headerless(_))
+                        || !crate::import::has_package_header(path))
+            }
             Ops::Cli { is_input, .. } => is_input(path),
             Ops::Whole(_) => unclaimed(path),
         }
@@ -542,7 +554,6 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_odyssey2_stage::STAGE),
     Guest::stage(&relift_channelf_stage::STAGE),
     Guest::stage(&relift_vectrex_stage::STAGE),
-    Guest::stage(&relift_supervision_stage::STAGE),
     Guest::stage(&relift_c64_stage::STAGE),
     Guest::stage(&relift_pce_stage::STAGE),
     Guest::stage(&relift_vb_stage::STAGE),
@@ -582,6 +593,7 @@ pub const GUESTS: &[Guest] = &[
             program_check: None,
         },
     },
+    Guest::headerless(relift_supervision_stage::CARTRIDGE_IMPORT),
     Guest {
         key: "switch",
         label: "Switch",
@@ -687,7 +699,9 @@ pub fn for_import(path: &Path, explicit: Option<&str>) -> Result<Guest, BoxError
         None => Ok(*of_input(path)),
         Some(key) => {
             let guest = by_key(key).ok_or_else(|| format!("unknown guest `{key}`"))?;
-            if !guest.is_input(path) {
+            if let ImportRouting::Headerless(validate) = guest.import_routing {
+                validate(path)?;
+            } else if !guest.is_input(path) {
                 return Err(format!("source does not match guest `{key}`").into());
             }
             Ok(*guest)

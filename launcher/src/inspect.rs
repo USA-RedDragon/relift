@@ -308,7 +308,7 @@ pub fn inspect_in(files: &dyn Files, path: &Path) -> io::Result<SourceInspection
             name: None,
         });
     }
-    let header = prefix(files, path)?;
+    let (header, len) = sized_prefix(files, path)?;
     if crate::scan::is_library(path) {
         return Ok(SourceInspection {
             detected: Some("library"),
@@ -324,6 +324,15 @@ pub fn inspect_in(files: &dyn Files, path: &Path) -> io::Result<SourceInspection
         }
     }
     let mut info = identify(&header);
+    if info.detected.is_none() && relift_supervision_formats::Cartridge::matches(path, len) {
+        let size = if len < 1024 {
+            format!("{len} bytes")
+        } else {
+            format!("{} KiB", len / 1024)
+        };
+        info.detected = Some("supervision");
+        info.evidence = format!(".sv extension · {size} cartridge size");
+    }
     if info.detected == Some("nds") {
         if let Some(banner) = ds_banner(files, path, &header) {
             let language = ds_language(&crate::platform::locale().unwrap_or_default());
@@ -349,10 +358,14 @@ pub fn inspect_in(files: &dyn Files, path: &Path) -> io::Result<SourceInspection
 }
 
 fn prefix(files: &dyn Files, path: &Path) -> io::Result<Vec<u8>> {
-    files
+    sized_prefix(files, path).map(|(bytes, _)| bytes)
+}
+
+fn sized_prefix(files: &dyn Files, path: &Path) -> io::Result<(Vec<u8>, u64)> {
+    let len = files
         .len(path)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Select a regular file"))?;
-    files.read_at(path, 0, 0x8200)
+    Ok((files.read_at(path, 0, 0x8200)?, len))
 }
 
 /// Looks for the stanza written by `relift import`, not arbitrary TOML syntax.

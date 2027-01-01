@@ -1,5 +1,16 @@
 pub const SOURCE_GUESTS: &[&str] = &[
-    "switch", "gb", "gba", "nds", "n64", "gc", "sms", "linux", "macos", "windows", "wasm",
+    "switch",
+    "gb",
+    "gba",
+    "nds",
+    "n64",
+    "gc",
+    "sms",
+    "supervision",
+    "linux",
+    "macos",
+    "windows",
+    "wasm",
 ];
 
 pub const IMPORTED_ONLY_GUESTS: &[(&str, bool)] = &[
@@ -10,7 +21,6 @@ pub const IMPORTED_ONLY_GUESTS: &[(&str, bool)] = &[
     ("ngp", true),
     ("odyssey2", true),
     ("channelf", true),
-    ("supervision", true),
     ("genesis", true),
     ("segacd", true),
     ("c64", true),

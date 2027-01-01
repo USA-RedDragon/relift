@@ -54,6 +54,7 @@ png = "=0.18.1"
 base64.workspace = true
 relift-info = { path = "../core/info" }
 relift-nds-formats = { path = "../guests/nds/formats" }
+relift-supervision-formats = { path = "../guests/supervision/formats" }
 relift-objfile = { path = "../core/objfile" }
 relift-proc = { path = "../core/proc" }
 serde = { version = "=1.0.230", features = ["derive"] }

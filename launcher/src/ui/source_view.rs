@@ -5875,6 +5875,51 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
     }
 
     #[test]
+    fn supervision_source_selection_on_disk_and_in_browser() {
+        use crate::platform::{Disk, Files, MemFiles};
+        let dir = tempfile::tempdir().unwrap();
+        for files in [
+            std::sync::Arc::new(Disk::ambient()) as std::sync::Arc<dyn Files>,
+            std::sync::Arc::new(MemFiles::default()),
+        ] {
+            let mut view = SourceView::default();
+            view.services.files = files;
+            let mut pick = |name: &str, bytes: &[u8], expected| {
+                let path = dir.path().join(name);
+                view.services.files.write(&path, bytes).unwrap();
+                view.select(path);
+                assert_eq!(view.selected_guest(), expected, "{name} {}", bytes.len());
+                let info = &view.selection.as_ref().unwrap().1;
+                assert_eq!(info.detected, expected);
+                if expected == Some("supervision") && bytes.len() == 65536 {
+                    assert_eq!(info.evidence, ".sv extension · 64 KiB cartridge size");
+                }
+                view.manual = Some("gb");
+                assert_eq!(view.selected_guest(), Some("gb"));
+                view.manual = None;
+                assert_eq!(view.selected_guest(), expected);
+                view.manual = Some("supervision");
+                assert_eq!(view.selected_guest(), Some("supervision"));
+                view.reset_source();
+                assert_eq!(view.selected_guest(), None);
+                assert!(view.manual.is_none());
+            };
+            for len in (1..14).map(|n| 1 << n).chain((1..=32).map(|n| n * 16384)) {
+                let image = vec![0; len];
+                pick("Example.sv", &image, Some("supervision"));
+                pick("Example.bin", &image, None);
+            }
+            for len in [0, 1, 3, 8193, 16383, 16385, 65535, 65537, 524289, 540672] {
+                pick("Example.sv", &vec![0; len], None);
+            }
+            let mut image = vec![0; 65536];
+            pick("Example.SV", &image, Some("supervision"));
+            image[..8].copy_from_slice(b"\0asm\x01\0\0\0");
+            pick("Example.sv", &image, Some("wasm"));
+        }
+    }
+
+    #[test]
     fn a_picked_cartridge_is_selected_through_files_with_no_disk() {
         use crate::platform::{Files, MemFiles};
         let files = MemFiles::default();

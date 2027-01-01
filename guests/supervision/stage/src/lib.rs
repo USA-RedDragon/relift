@@ -20,7 +20,6 @@ use relift_stage::{
 };
 use relift_supervision::program;
 use relift_supervision_analyze::{self as analysis, Config, Image, Loc, MAX_BANKS};
-use relift_supervision_formats::cartridge::MAX_LEN;
 use relift_supervision_formats::{BANK, Cartridge};
 
 /// The stage of the guest table.
@@ -123,20 +122,21 @@ const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
     external_includes: &[],
 };
 
-/// The extension of the cartridge images the import takes on its own.
-const EXTENSION: &str = "sv";
+/// Automatic input recognition and explicit import validation for the guest table.
+pub const CARTRIDGE_IMPORT: (&Stage, relift_stage::InputCheck) = (&STAGE, check_image);
 
-/// Whether `path` is a Supervision cartridge image: a `.sv` file whose size
-/// the format takes.
+/// Whether `path` is a `.sv` file whose size the format takes.
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
-    let named = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION));
-    named
-        && std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX_LEN as u64)
-        && std::fs::read(path).is_ok_and(|rom| Cartridge::parse(&rom).is_ok())
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && Cartridge::matches(path, m.len()))
+}
+
+fn check_image(path: &Path) -> Result<(), BoxError> {
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(format!("{}: expected a cartridge file", path.display()).into());
+    }
+    Cartridge::check_size(metadata.len()).map_err(|e| format!("{}: {e}", path.display()).into())
 }
 
 fn runnable_cartridge(rom: &[u8]) -> Result<Cartridge, String> {

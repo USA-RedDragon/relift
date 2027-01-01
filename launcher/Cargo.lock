@@ -2375,6 +2375,7 @@ dependencies = [
  "relift-nds-formats",
  "relift-objfile",
  "relift-proc",
+ "relift-supervision-formats",
  "rustix 1.1.7",
  "semver",
  "serde",
@@ -2412,6 +2413,10 @@ version = "0.0.0"
 dependencies = [
  "nix 0.32.0",
 ]
+
+[[package]]
+name = "relift-supervision-formats"
+version = "0.0.0"
 
 [[package]]
 name = "renderdoc-sys"

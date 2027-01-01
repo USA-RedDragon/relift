@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use relift_manifest::{Game, ModuleRef};
 use relift_progress::{Line, Metrics, Paint, bytes, count, duration, noun};
 use relift_switch_formats::import::{Event, Options, import_with};
-use relift_switch_formats::nup::UpdateSelect;
+use relift_switch_formats::nup::{MAGIC, SUPERBLOCK_SIZE, UpdateSelect};
 
 use crate::settings::Settings;
 use crate::ui::Ui;
@@ -15,6 +15,11 @@ mod snapshot;
 
 /// The error type of a subcommand.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+pub(crate) fn has_package_header(path: &Path) -> bool {
+    relift_stage::header::<4>(path)
+        .is_some_and(|(magic, len)| magic == MAGIC && len >= SUPERBLOCK_SIZE)
+}
 
 /// The cache root: the `cache-dir` setting, or the user cache directory.
 ///

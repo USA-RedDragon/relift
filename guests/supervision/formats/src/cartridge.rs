@@ -35,14 +35,22 @@ pub struct Cartridge {
 }
 
 impl Cartridge {
-    /// Parse an image.
+    /// Whether a headerless file has both the cartridge extension and a valid size.
+    #[must_use]
+    pub fn matches(path: &std::path::Path, len: u64) -> bool {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("sv"))
+            && Self::check_size(len).is_ok()
+    }
+
+    /// Check a cartridge size without reading the image.
     ///
     /// # Errors
     ///
-    /// The image is too short for a vector, over 512 KiB, or neither whole banks nor a power
-    /// of two under 16 KiB.
-    pub fn parse(image: &[u8]) -> Result<Cartridge> {
-        let len = image.len();
+    /// The image cannot hold a vector, exceeds 512 KiB, or is neither whole
+    /// banks nor a smaller power of two.
+    pub fn check_size(bytes: u64) -> Result<()> {
+        let len = usize::try_from(bytes).unwrap_or(usize::MAX);
         if len == 0 {
             return Err(Error::Empty);
         }
@@ -53,6 +61,17 @@ impl Cartridge {
         if !whole && !((2..BANK).contains(&len) && len.is_power_of_two()) {
             return Err(Error::UnknownSize(len));
         }
+        Ok(())
+    }
+
+    /// Parse an image.
+    ///
+    /// # Errors
+    ///
+    /// The image fails [`Self::check_size`].
+    pub fn parse(image: &[u8]) -> Result<Cartridge> {
+        let len = image.len();
+        Self::check_size(len as u64)?;
         let banks = len.div_ceil(BANK);
         let word = |a: usize| {
             let off = if len >= BANK {

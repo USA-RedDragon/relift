@@ -999,6 +999,9 @@ pub trait Toolkit {
 pub type ImportFn =
     fn(&mut dyn Toolkit, &Path, (Option<&Path>, &[String]), &mut Ui) -> Result<(), BoxError>;
 
+/// Validates an explicitly chosen input without relying on its filename.
+pub type InputCheck = fn(&Path) -> Result<(), BoxError>;
+
 /// Selects an alternate import stage using the input and any explicit guest key.
 pub type ImportRoute = fn(&Path, Option<&str>) -> Result<Option<&'static str>, BoxError>;
 

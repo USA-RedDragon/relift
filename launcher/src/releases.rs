@@ -1238,7 +1238,8 @@ pub(crate) fn tag(text: &str) -> Option<Tag> {
     }
     if let Some(rest) = text.strip_prefix("runtime-") {
         let (guest, v) = rest.split_once("-v")?;
-        (guest != "wasm" && crate::SOURCE_GUESTS.contains(&guest)).then_some(())?;
+        (!matches!(guest, "wasm" | "supervision") && crate::SOURCE_GUESTS.contains(&guest))
+            .then_some(())?;
         return Some(Tag {
             kind: Kind::Runtime,
             name: Some(guest.into()),
