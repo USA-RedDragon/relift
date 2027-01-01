@@ -15,7 +15,9 @@ The machine layer is relift's own code from two public reverse engineering sourc
 
 Some programs erase a strip of scenery and draw it again while the LCD is scanning. A real unit shows the wipe, softened by its slow panel. The following is a presentation choice for modern displays, not a hardware accuracy correction.
 
-The window and browser take both tone bits from the later of the two fetches so that a changing byte cannot produce a third tone. During a repeated broad CPU clear, they can keep the old tone of a recently restored byte until a nonzero redraw or a 64 ms timeout. Zeroes in the same erase are not redraws. The first sweep teaches the display what gets redrawn, so it can still flash. The hold is not a blur or an extra queued picture. A moving edge inside a detected wipe can linger briefly.
+The window and browser take both tone bits from the later of the two fetches so that a changing byte cannot produce a third tone. During a repeated broad CPU clear, they can keep the old tone of a recently restored byte until a nonzero redraw or a 64 ms timeout. Zeroes in the same erase are not redraws. The hold is not a blur or an extra queued picture. A moving edge inside a detected wipe can linger briefly.
+
+On the first clear there is no redraw history yet. If the CPU erases a broad area of ink spanning the panel width and passes over at least a visible row's worth of the same addresses twice, the display keeps those cells together. This avoids showing a gap where a partly drawn byte meets the old picture. The later scan takes over when the program has redrawn as many distinct nonempty cells as it erased, a picture passes without progress, or 64 ms have elapsed since the clear started. A single pass can still flash.
 
 Blanking, LCD DMA, scroll or size changes, a blank picture and broad scene cuts discard the history. The machine still reads the original VRAM and scans the two fields separately. Raw pictures and their hashes still use the two original bits.
 

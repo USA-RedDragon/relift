@@ -167,6 +167,104 @@ static void sweep(uint8_t value, unsigned count)
         sv_write(&m, (uint16_t)(SV_VRAM_BASE + i), value, m.now + 10u);
 }
 
+static void first_paint(void)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE + 480, 3, 0);
+    sweep(0xff, 400);
+    uint64_t field = sv_field_clocks(&m);
+    sv_catch_up(&m, 2 * field);
+    check_screen(3);
+    sv_catch_up(&m, 2 * field + field / 2);
+    sweep(0, 80);
+    sweep(0, 400);
+    sv_catch_up(&m, 4 * field);
+    CHECK_EQ(sv_pixel(&m, 0, 0), 1);
+    CHECK_EQ(panel.scan[0][0], 0);
+    check_screen(3);
+    sweep(0x15, 200);
+    sv_catch_up(&m, 6 * field);
+    CHECK_EQ(sv_pixel(&m, 3, 0), 0);
+    CHECK_EQ(panel.shown[0][3], 3);
+}
+
+TEST(sv_panel_preserves_first_paint_across_a_sweep_between_fields)
+{
+    first_paint();
+    uint64_t field = sv_field_clocks(&m);
+    sweep(0x15, 400);
+    sv_catch_up(&m, 8 * field);
+    check_screen(1);
+    CHECK_EQ(panel.shown[0][3], 0);
+}
+
+TEST(sv_panel_releases_an_abandoned_first_paint)
+{
+    first_paint();
+    run_frame();
+    check_screen(1);
+    CHECK_EQ(panel.shown[0][3], 0);
+    CHECK_EQ(panel.shown[6][0], 0);
+}
+
+TEST(sv_panel_does_not_extend_first_paint_for_slow_progress)
+{
+    first_paint();
+    uint64_t field = sv_field_clocks(&m);
+    sv_write(&m, SV_VRAM_BASE + 200, 1, m.now);
+    sv_catch_up(&m, 8 * field);
+    check_screen(3);
+    sv_write(&m, SV_VRAM_BASE + 201, 1, m.now);
+    sv_catch_up(&m, 10 * field);
+    check_screen(1);
+    CHECK_EQ(panel.shown[6][0], 0);
+}
+
+TEST(sv_panel_does_not_hold_a_single_clear_or_a_cut)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE + 480, 3, 0);
+    sweep(0xff, 400);
+    run_frame();
+    sweep(0, 400);
+    run_frame();
+    check_screen(0);
+    first_paint();
+    sv_write(&m, 0x2026, 0, m.now);
+    run_frame();
+    check_screen(0);
+}
+
+TEST(sv_panel_does_not_hold_a_local_overlapping_object)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE + 1440, 3, 0);
+    for (unsigned pass = 0; pass < 2; pass++) {
+        for (unsigned i = 0; i < (pass ? 440u : 400u); i++) {
+            unsigned cell = i % 400;
+            uint16_t a = (uint16_t)(SV_VRAM_BASE + cell / 20 * 48 + cell % 20);
+            sv_write(&m, a, pass ? 0 : 0xff, m.now + 10u);
+        }
+        if (pass) {
+            uint64_t field = sv_field_clocks(&m);
+            sv_catch_up(&m, 3 * field + field / 2);
+            sv_write(&m, SV_VRAM_BASE + 1440, 3, m.now);
+            for (unsigned i = 0; i < 256; i++)
+                sv_write(&m, (uint16_t)(SV_VRAM_BASE + 1500 + i), 0, m.now + 10u);
+            sv_catch_up(&m, 4 * field);
+        } else {
+            run_frame();
+        }
+        check_screen(pass ? 0 : 3);
+    }
+}
+
 static void repeated_wipe(void)
 {
     boot(2);

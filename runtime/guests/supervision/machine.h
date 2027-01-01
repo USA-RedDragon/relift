@@ -125,7 +125,13 @@ typedef struct sv_panel {
     uint8_t old, erased[SV_VRAM_SIZE];
     uint64_t until[SV_VRAM_SIZE], restored[SV_VRAM_SIZE], last, trained, start;
     uint16_t pending[256], previous;
+    uint8_t before[256];
     uint32_t run, adjacent, repeats, redrawn, changed, lit;
+    /** @brief First overlapping wipe: original bytes, coverage and redraw progress. */
+    uint16_t first[SV_VRAM_SIZE];
+    uint64_t first_until;
+    bool columns[0x30];
+    uint32_t width, covered, overlap, painted, progress;
     bool discard;
 } sv_panel;
 

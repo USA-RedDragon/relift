@@ -84,6 +84,7 @@ static void panel_reset(sv_panel *p)
     p->run = 0;
     p->redrawn = 0;
     p->trained = 0;
+    p->first_until = 0;
     p->discard = true;
 }
 
@@ -93,14 +94,48 @@ static bool panel_recent(const sv_panel *p, uint16_t a, uint64_t now)
     return p->restored[a] && now - p->restored[a] < SV_CLOCK_HZ * 3u / 10u;
 }
 
+enum { FIRST_SAVED = 0x100, FIRST_REPEATED = 0x200, FIRST_PAINTED = 0x400 };
+
+/**
+ * @brief A second pass over a row's worth of the same cells can establish
+ * a repeated wipe within a single burst. Only count distinct overlaps and
+ * require both a panel-wide sweep and as much ink as the usual detector.
+ * A local moving object can also erase many cells twice. Keep whole cells,
+ * including their zero dots, until the region is repainted: publishing the
+ * first nonzero write of a partially drawn cell can leave a vertical seam.
+ */
+static void panel_first(sv_panel *p, uint16_t a, uint8_t old, uint64_t limit)
+{
+    uint16_t cell = p->first[a];
+    if (!cell) {
+        p->first[a] = FIRST_SAVED | old;
+        p->covered += old != 0;
+        unsigned column = a % 0x30u;
+        if (!p->columns[column]) {
+            p->columns[column] = true;
+            p->width++;
+        }
+    } else if (!(cell & FIRST_REPEATED)) {
+        p->first[a] |= FIRST_REPEATED;
+        p->overlap++;
+    }
+    if (!p->first_until && p->overlap >= SV_LCD_W / 4u && p->covered >= SV_LCD_W * SV_LCD_H / 64u) {
+        p->first_until = p->start + limit;
+        p->progress = UINT32_MAX;
+        p->painted = 0;
+    }
+}
+
 /**
  * @brief Overlapping rows of one sweep can clear a byte twice. A later
  * sweep cannot extend the hold. The 64 ms limit covers a measured 62.5 ms
  * clear and redraw, not a whole update interval.
  */
-static void panel_mark(sv_panel *p, uint16_t a, uint64_t now)
+static void panel_mark(sv_panel *p, uint16_t a, uint8_t old, uint64_t now)
 {
     const uint64_t limit = SV_CLOCK_HZ / 1000u * 64u;
+    if (p->run >= sizeof p->pending / sizeof p->pending[0] && p->start >= p->trained)
+        panel_first(p, a, old, limit);
     if (p->until[a] <= p->start || p->until[a] >= p->start + limit)
         p->until[a] = now + limit;
 }
@@ -120,6 +155,10 @@ static void panel_store(sv_panel *p, uint16_t a, uint8_t old, uint8_t v, uint64_
     if (v) {
         p->run = 0;
         if (now < p->until[a]) {
+            if (p->first_until && p->first[a] && !(p->first[a] & FIRST_PAINTED)) {
+                p->first[a] |= FIRST_PAINTED;
+                p->painted++;
+            }
             p->restored[a] = now;
             if (++p->redrawn == SV_LCD_W * SV_LCD_H / 64u)
                 p->trained = now + SV_CLOCK_HZ * 3u / 10u;
@@ -142,8 +181,10 @@ static void panel_store(sv_panel *p, uint16_t a, uint8_t old, uint8_t v, uint64_
     p->previous = a;
     if (now >= p->until[a])
         p->erased[a] = old;
-    if (p->run < large)
+    if (p->run < large) {
         p->pending[p->run] = a;
+        p->before[p->run] = old;
+    }
     if (++p->run == cut) {
         panel_reset(p);
         p->run = cut;
@@ -151,6 +192,18 @@ static void panel_store(sv_panel *p, uint16_t a, uint8_t old, uint8_t v, uint64_
     }
     if (panel_recent(p, a, now))
         p->repeats++;
+    if (p->run == large) {
+        if (p->first_until)
+            p->discard = true;
+        p->first_until = 0;
+        if (p->start >= p->trained) {
+            memset(p->first, 0, sizeof p->first);
+            memset(p->columns, 0, sizeof p->columns);
+            p->width = 0;
+            p->covered = 0;
+            p->overlap = 0;
+        }
+    }
     if (p->adjacent < p->run * 3u / 4u)
         return;
     if (p->run == large)
@@ -158,16 +211,30 @@ static void panel_store(sv_panel *p, uint16_t a, uint8_t old, uint8_t v, uint64_
     bool repeat = p->repeats >= SV_LCD_W / 4u;
     if (p->run == large || (p->run == early && repeat)) {
         for (uint32_t i = 0; i < p->run; i++)
-            panel_mark(p, p->pending[i], now);
+            panel_mark(p, p->pending[i], p->before[i], now);
     } else if (p->run > large || (p->run > early && repeat)) {
-        panel_mark(p, a, now);
+        panel_mark(p, a, old, now);
     }
 }
 
-static void panel_finish(sv_panel *p)
+/**
+ * @brief Check the width at presentation, not midway through a sweep.
+ * Publish the later scan as soon as the wiped region has regained
+ * its ink coverage, an entire picture passes without redraw progress, or
+ * the original wipe deadline expires. None of these extends the deadline.
+ */
+static void panel_finish(sv_panel *p, uint64_t now)
 {
     if (!p->lit || p->changed > SV_LCD_W * SV_LCD_H / 3u)
         panel_reset(p);
+    if (p->first_until) {
+        if (p->width < SV_LCD_W / 4u || now >= p->first_until || p->painted >= p->covered ||
+            p->painted == p->progress) {
+            p->first_until = 0;
+            p->discard = true;
+        }
+        p->progress = p->painted;
+    }
     if (p->discard)
         memcpy(p->adjusted, p->scan, sizeof p->scan);
     memcpy(p->shown, p->adjusted, sizeof p->shown);
@@ -186,6 +253,8 @@ static uint8_t lcd_fetch(sv_machine *m)
         p->old = l->next < p->trained && l->next < p->until[a] && panel_recent(p, a, l->next)
                      ? p->erased[a]
                      : v;
+        if (p->first_until && p->first[a])
+            p->old = (uint8_t)p->first[a];
     }
     l->vtemp = (uint16_t)((l->vtemp + 1u) & 0x1FFFu);
     if (l->vtemp == 0x1FE0u) {
@@ -257,7 +326,7 @@ static void lcd_slot(sv_machine *m)
             for (uint32_t x = 0; x < SV_LCD_W; x++)
                 l->picture[y][x] = (uint8_t)(l->plane[0][y][x] | l->plane[1][y][x] << 1);
         if (m->panel)
-            panel_finish(m->panel);
+            panel_finish(m->panel, l->next);
         l->frames++;
     }
 }
