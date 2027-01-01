@@ -152,8 +152,9 @@ fn run(name: &str) -> Outcome {
 /// limit, writes its stdout (and a failing exit status) to `got_path`, and
 /// whether it printed exactly `want`.
 fn execute(name: &str, bin: &Path, args: &[&str], got_path: &Path, want: &[u8]) -> bool {
-    let mut child = relift_proc::command("prlimit")
-        .arg("--as=1073741824")
+    let mut child = relift_proc::command("python3")
+        .arg("-I")
+        .arg(manifest().join("../../java/guest/tests/fixtures/run.py"))
         .arg(bin)
         .args(args)
         .stdout(std::process::Stdio::piped())
