@@ -36,6 +36,11 @@ fn small_images_mirror() {
 }
 
 #[test]
+fn one_byte_cannot_hold_a_vector() {
+    assert_eq!(Cartridge::parse(&[0x42]), Err(Error::UnknownSize(1)));
+}
+
+#[test]
 fn errors() {
     assert_eq!(Cartridge::parse(&[]), Err(Error::Empty));
     assert_eq!(

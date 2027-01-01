@@ -10,7 +10,7 @@ pub enum Error {
     Empty,
     /// The image exceeds the largest known cartridge layout.
     TooLarge(usize),
-    /// The image is neither a power of two under 16 KiB nor whole banks.
+    /// The image is too small for a vector or has an unsupported bank layout.
     UnknownSize(usize),
 }
 
@@ -26,6 +26,7 @@ impl fmt::Display for Error {
                 "unsupported: {n} bytes is more than {} KiB",
                 crate::cartridge::MAX_LEN / 1024
             ),
+            Error::UnknownSize(1) => write!(f, "malformed: one byte cannot hold a reset vector"),
             Error::UnknownSize(n) => write!(
                 f,
                 "unsupported: {n} bytes is neither whole 16 KiB banks nor a smaller power of two"

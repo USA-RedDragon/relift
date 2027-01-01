@@ -39,7 +39,7 @@ impl Cartridge {
     ///
     /// # Errors
     ///
-    /// The image is empty, over 512 KiB, or neither whole banks nor a power
+    /// The image is too short for a vector, over 512 KiB, or neither whole banks nor a power
     /// of two under 16 KiB.
     pub fn parse(image: &[u8]) -> Result<Cartridge> {
         let len = image.len();
@@ -50,7 +50,7 @@ impl Cartridge {
             return Err(Error::TooLarge(len));
         }
         let whole = len.is_multiple_of(BANK);
-        if !whole && !(len < BANK && len.is_power_of_two()) {
+        if !whole && !((2..BANK).contains(&len) && len.is_power_of_two()) {
             return Err(Error::UnknownSize(len));
         }
         let banks = len.div_ceil(BANK);
