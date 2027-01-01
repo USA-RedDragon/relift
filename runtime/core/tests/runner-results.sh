@@ -104,11 +104,8 @@ if [ "$(uname -s)" = Linux ] && [ -r /proc/self/comm ]; then
     cmp "$work/want" "$work/bad-log"
     PATH="$work/missing" "$runner" runner_results_probe_pass 2>"$work/no-journal.err"
     grep -F 'GPU fault check incomplete: journalctl exited with status 127' "$work/no-journal.err"
-    cat >"$work/klog" <<'EOF'
-awk -v t="$1" 'BEGIN { printf "%.6f k: NVRM: Xid (PCI:0000:01:00): 69, pid=1, name=%s,\n", t + 0.15, ENVIRON["RELIFT_RESULTS_TEST_COMM"] }'
-EOF
     rc=0
-    RELIFT_RESULTS_TEST_COMM="$(basename "$runner" | cut -c1-15)" RELIFT_TEST_KLOG="sh '$work/klog'" \
+    RELIFT_XID_TEST_LOG="$work/log" RELIFT_TEST_KLOG='IFS= read -r xid < "$RELIFT_XID_TEST_LOG" && printf "%s\n" "$xid" && :' \
         RELIFT_TEST_RESULT_FILE="$work/xid" "$runner" runner_xid_probe_passes_slowly || rc=$?
     [ "$rc" -eq 1 ]
     printf 'runner_xid_probe_passes_slowly\tfail\n' >"$work/want"

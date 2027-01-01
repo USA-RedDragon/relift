@@ -7,7 +7,10 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/stat.h>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <sys/prctl.h>
+#include <time.h>
+#endif
 #include <unistd.h>
 
 #define XID_LINE(t, pid, name)                                                                                        \
@@ -33,14 +36,35 @@ TEST(runner_lays_an_xid_to_the_test_by_its_pid_or_its_time)
     CHECK_EQ(t_xid_attribute(c, "vulkan_native", spans, 3, why, sizeof why, &next), -1);
 }
 
+static bool record_probe_xid(void)
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+    const char *path = getenv("RELIFT_XID_TEST_LOG");
+    if (path) {
+        struct timespec at;
+        char comm[16];
+        if (clock_gettime(CLOCK_REALTIME, &at) || prctl(PR_GET_NAME, comm))
+            return false;
+        FILE *log = fopen(path, "wx");
+        if (!log)
+            return false;
+        int n = fprintf(log, XID_LINE("%lld.%09ld", "1", "%s"), (long long)at.tv_sec, at.tv_nsec, comm);
+        return fclose(log) == 0 && n > 0;
+    }
+#endif
+    return true;
+}
+
 /** @brief A test that passes after a short while, for the runner's own run below. */
 TEST(runner_xid_probe_passes_slowly)
 {
+    CHECK(record_probe_xid());
     usleep(300000);
 }
 
 TEST(runner_xid_probe_skips_slowly)
 {
+    CHECK(record_probe_xid());
     usleep(300000);
     t_skip("synthetic prerequisite");
 }
@@ -48,48 +72,45 @@ TEST(runner_xid_probe_skips_slowly)
 TEST(runner_fails_a_test_that_faulted_the_gpu_even_if_it_skipped)
 {
 #if defined(__linux__) && !defined(__ANDROID__)
-    if (getenv("RELIFT_TEST_KLOG"))
-        return; /* this run is the child below */
-    char self[PATH_MAX], script[PATH_MAX];
-    ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1);
-    CHECK(sl > 0);
-    self[sl] = 0;
-    const char *base = strrchr(self, '/') ? strrchr(self, '/') + 1 : self;
-    /* The kernel log the child's runner reads: one Xid 0.15 s into the run, from a process of this program's name. */
-    int fd = t_mkstemp(script, sizeof script, "xid-klog-XXXXXX");
-    CHECK(fd >= 0);
-    FILE *k = fdopen(fd, "w");
-    CHECK(k != NULL);
-    fprintf(k,
-            "#!/bin/sh\nawk -v t=\"$1\" 'BEGIN { printf \"%%.6f k: NVRM: Xid (PCI:0000:01:00): 69, pid=1, name=%s, "
-            "Class Error: channel 0x2e, Class 0000c797, Offset 00000274, Data 00000006, ErrorCode 00000132\\n\", "
-            "t + 0.15 }'\n",
-            base);
-    fclose(k);
-    CHECK_EQ(chmod(script, 0700), 0);
-    CHECK_EQ(setenv("RELIFT_XID_TEST_SCRIPT", script, 1), 0);
+    char self[PATH_MAX];
+    CHECK(rl_exe_path(self, sizeof self));
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "xid-klog-XXXXXX"));
     CHECK_EQ(setenv("RELIFT_XID_TEST_SELF", self, 1), 0);
     for (unsigned skip = 0; skip < 2; skip++) {
         const char *probe = skip ? "runner_xid_probe_skips_slowly" : "runner_xid_probe_passes_slowly";
+        char path[PATH_MAX], fault[160], initial[160];
+        int n = snprintf(path, sizeof path, "%s/%s", dir.path, probe);
+        CHECK(n > 0 && (size_t)n < sizeof path);
+        CHECK_EQ(setenv("RELIFT_XID_TEST_LOG", path, 1), 0);
         CHECK_EQ(setenv("RELIFT_XID_TEST_PROBE", probe, 1), 0);
-        FILE *f = popen("RELIFT_TEST_KLOG='\"$RELIFT_XID_TEST_SCRIPT\"' "
+        FILE *f = popen("unset RELIFT_TEST_NOFORK RELIFT_TEST_ONE; "
+                        "RELIFT_TEST_XID=1 RELIFT_TEST_KLOG='IFS= read -r xid < \"$RELIFT_XID_TEST_LOG\" && "
+                        "printf \"%s\\n\" \"$xid\" && :' "
                         "\"$RELIFT_XID_TEST_SELF\" \"$RELIFT_XID_TEST_PROBE\" 2>&1", "r");
         CHECK(f != NULL);
-        char out[8192], fault[160];
-        size_t n = fread(out, 1, sizeof out - 1, f);
-        out[n] = 0;
+        char *out;
+        size_t len;
+        int err = t_read_pipe(f, &out, &len);
         int st = pclose(f);
+        int code = st >= 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+        snprintf(initial, sizeof initial, "%s %s (", skip ? "SKIP" : "ok  ", probe);
         snprintf(fault, sizeof fault, "FAIL %s faulted the GPU: NVIDIA Xid 69", probe);
-        CHECK(strstr(out, fault) != NULL);
-        CHECK(strstr(out, "1 tests, 1 failed (filters:") != NULL);
-        CHECK(strstr(out, "ALL TESTS SKIPPED") == NULL);
-        CHECK(WIFEXITED(st));
-        CHECK_EQ(WEXITSTATUS(st), 1);
+        bool ok = !err && code == 1 && !memchr(out, 0, len) && strstr(out, initial) && strstr(out, fault) &&
+                  strstr(out, "1 tests, 1 failed (filters:") && !strstr(out, "ALL TESTS SKIPPED") &&
+                  !strstr(out, "GPU fault check incomplete");
+        if (!ok) {
+            fprintf(stderr, "%s: exit %d, wait status %d, read error %d, %zu bytes:\n", probe, code, st, err, len);
+            if (len)
+                fwrite(out, 1, len, stderr);
+            fputc('\n', stderr);
+        }
+        free(out);
+        CHECK(ok);
     }
     unsetenv("RELIFT_XID_TEST_PROBE");
     unsetenv("RELIFT_XID_TEST_SELF");
-    unsetenv("RELIFT_XID_TEST_SCRIPT");
-    remove(script);
+    unsetenv("RELIFT_XID_TEST_LOG");
 #else
     t_skip("requires Linux kernel log attribution");
 #endif
