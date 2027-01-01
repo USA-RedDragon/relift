@@ -680,19 +680,25 @@ rl_wav_result rl_wav_record_append(rl_wav_record *record, const int16_t *pcm, ui
     return RL_WAV_OK;
 }
 
-rl_wav_result rl_wav_record_checkpoint(rl_wav_record *record)
+static rl_wav_result record_checkpoint(rl_wav_record *record, uint64_t reserve)
 {
     uint64_t bytes = record->frames * record->channels * 2u;
-    if (bytes < record->checkpoint_bytes)
+    bool publish = bytes >= record->checkpoint_bytes;
+    if (!publish && record->frames - record->committed + reserve < (uint64_t)record->rate * WAV_JOURNAL_SECONDS)
         return RL_WAV_OK;
     rl_wav_result result = record_commit(record);
     if (result == RL_WAV_OK && record->published != record->frames)
-        result = record_snapshot(record, true, true);
+        result = record_snapshot(record, publish, true);
     if (result != RL_WAV_OK)
         rl_file_save_end(&record->stage, false);
-    else
+    else if (publish)
         record->checkpoint_bytes = bytes * WAV_CHECKPOINT_GROWTH;
     return result;
+}
+
+rl_wav_result rl_wav_record_checkpoint(rl_wav_record *record)
+{
+    return record_checkpoint(record, 0);
 }
 
 static rl_wav_result record_close(rl_wav_record *record, uint64_t *retained)
@@ -818,6 +824,9 @@ static void *record_main(void *arg)
     if (record)
         rl_log(RL_LOG_INFO, "audio", "stream %u: recording to %s", worker->index, worker->path);
     uint64_t recovered = record ? record->committed : 0;
+    uint64_t budget = (uint64_t)worker->rate * WAV_JOURNAL_SECONDS;
+    /** @brief Start the journal commit one queue ahead of the crash limit, at most halfway early for low rates. */
+    uint64_t reserve = worker->capacity < budget / 2 ? worker->capacity : budget / 2;
     uint32_t read_at = 0;
     while (result == RL_WAV_OK) {
         bool stop = atomic_load_explicit(&worker->stop, memory_order_acquire);
@@ -837,7 +846,7 @@ static void *record_main(void *arg)
         read_at += count;
         atomic_store_explicit(&worker->read, read_at, memory_order_release);
         if (!stop && result == RL_WAV_OK)
-            result = rl_wav_record_checkpoint(record);
+            result = record_checkpoint(record, reserve);
         if (result == RL_WAV_OK && record->committed != before_commit)
             atomic_store_explicit(&worker->committed, (uint32_t)(record->committed - recovered), memory_order_release);
     }

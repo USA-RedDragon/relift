@@ -2962,8 +2962,8 @@ wav-tap-test: $(BUILD)/wav_tap_test $(BUILD)/wav_clone_test
 		"$(abspath $(BUILD))/wav_clone_test"; \
 		for t in header_failure short_45 short_47 short_48 short_51 short_63 sigxfsz riff_limit playback_limit \
 			checkpoint_crash checkpoint_cost checkpoint_recovery warning_io slow_recorder one_shot_crash \
-			one_shot_before_replace one_shot_after_replace replaced_recording worker_recovery_budget \
-			worker_checkpoint_failure worker_first_checkpoint_failure publication_sync_failure; do \
+			one_shot_before_replace one_shot_after_replace replaced_recording worker_44100 worker_48000 \
+			worker_recovery_budget worker_checkpoint_failure worker_first_checkpoint_failure publication_sync_failure; do \
 			mkdir "$$t"; (cd "$$t"; "$(abspath $<)" "$$t"); \
 		done
 test: wav-tap-test

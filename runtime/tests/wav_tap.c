@@ -109,8 +109,12 @@ int __wrap_rename(const char *src, const char *dst)
 
 int __wrap_sem_wait(sem_t *sem)
 {
-    if (pause_journal)
-        assert(write(journal_events[1], "R", 1) == 1);
+    if (pause_journal) {
+        int pending;
+        assert(sem_getvalue(sem, &pending) == 0);
+        if (!pending)
+            assert(write(journal_events[1], "R", 1) == 1);
+    }
     return __real_sem_wait(sem);
 }
 
@@ -564,28 +568,93 @@ static void expect_recovery(uint32_t expected, uint32_t first)
 
 enum { budget_seconds = 60, offered_frames = (budget_seconds + 1) * recovery_rate };
 
-static rl_audio_out *open_journal_tap(void)
+static rl_audio_out *open_journal_tap(uint32_t rate)
 {
     assert(pipe(journal_events) == 0 && pipe(release_journal) == 0);
     pause_journal = true;
     alarm(10);
-    return open_tap_at(recovery_rate);
+    return open_tap_at(rate);
+}
+
+static char journal_event(void)
+{
+    char event;
+    assert(read(journal_events[0], &event, 1) == 1);
+    return event;
 }
 
 static void expect_journal_event(char expected)
 {
-    char event;
-    assert(read(journal_events[0], &event, 1) == 1 && event == expected);
+    assert(journal_event() == expected);
+}
+
+static void queue_pattern(rl_audio_out *out, uint32_t first, uint32_t count)
+{
+    int16_t pcm[903 * 2];
+    assert(count <= 903);
+    for (uint32_t i = 0; i < count; i++) {
+        pcm[2 * i] = (int16_t)(first + i);
+        pcm[2 * i + 1] = (int16_t)((first + i) >> 16);
+    }
+    rl_audio_write(out, pcm, count);
+}
+
+static void worker_continuity(uint32_t rate)
+{
+    rl_audio_out *out = open_journal_tap(rate);
+    alarm(90);
+    uint32_t offered = 0, commits = 0, packet = 0;
+    expect_journal_event('R');
+    while (offered < 600 * rate) {
+        uint32_t count = packet++ % 2 ? 858 : 903;
+        queue_pattern(out, offered, count);
+        offered += count;
+        char event = journal_event();
+        if (event == 'C') {
+            commits++;
+            queue_pattern(out, offered, 903);
+            offered += 903;
+            assert(write(release_journal[1], "R", 1) == 1);
+            event = journal_event();
+        }
+        assert(event == 'R');
+    }
+    rl_audio_close(out);
+    alarm(0);
+    uint32_t saved = check_wav();
+    fprintf(stderr, "rate=%u commits=%u offered=%u saved=%u dropped=%llu\n",
+            rate, commits, offered, saved, (unsigned long long)dropped_frames);
+    assert(commits >= 10 && saved == offered && warnings == 0);
+    FILE *f = fopen(path, "rb");
+    uint8_t header[44];
+    assert(f && fread(header, 1, sizeof header, f) == sizeof header);
+    assert(le32(header + 24) == rate && header[22] == 2 && header[34] == 16);
+    for (uint32_t i = 0; i < saved;) {
+        uint8_t bytes[4096];
+        size_t n = fread(bytes, 4, sizeof bytes / 4, f);
+        assert(n && n <= saved - i);
+        for (size_t j = 0; j < n; j++)
+            assert(le32(bytes + 4 * j) == i + j);
+        i += (uint32_t)n;
+    }
+    assert(fclose(f) == 0);
+    check_clean();
 }
 
 static rl_audio_out *fill_crash_budget(void)
 {
-    rl_audio_out *out = open_journal_tap();
+    rl_audio_out *out = open_journal_tap(recovery_rate);
     const int16_t pcm[recovery_rate * 2] = {7, 8};
-    for (unsigned sec = 0; sec <= budget_seconds; sec++) {
-        expect_journal_event(sec == budget_seconds ? 'C' : 'R');
+    unsigned sec = 0;
+    char event;
+    while ((event = journal_event()) == 'R') {
+        assert(sec < budget_seconds);
         rl_audio_write(out, pcm, recovery_rate);
+        sec++;
     }
+    assert(event == 'C');
+    for (; sec <= budget_seconds; sec++)
+        rl_audio_write(out, pcm, recovery_rate);
     assert(rl_audio_queued(out) == offered_frames);
     return out;
 }
@@ -652,7 +721,7 @@ static void worker_checkpoint_failure(bool seeded)
         leave_committed_recording();
         out = fill_crash_budget();
     } else {
-        out = open_journal_tap();
+        out = open_journal_tap(recovery_rate);
         expect_journal_event('R');
         rl_audio_write(out, pcm, snapshot_frames);
         expect_journal_event('C');
@@ -687,7 +756,7 @@ static void publication_sync_failure(void)
     enum { checkpoint_frames = 8192, checkpoint_size = 44 + 4 * checkpoint_frames + 24 };
     const int16_t pcm[2 * checkpoint_frames] = {0x1234, -2};
     uint8_t before[checkpoint_size + 1], after[checkpoint_size + 1];
-    rl_audio_out *out = open_journal_tap();
+    rl_audio_out *out = open_journal_tap(recovery_rate);
     expect_journal_event('R');
     rl_audio_write(out, pcm, checkpoint_frames);
     expect_journal_event('C');
@@ -769,6 +838,10 @@ int main(int argc, char **argv)
         one_shot_handoff(true);
     else if (strcmp(argv[1], "replaced_recording") == 0)
         replaced_recording();
+    else if (strcmp(argv[1], "worker_44100") == 0)
+        worker_continuity(44100);
+    else if (strcmp(argv[1], "worker_48000") == 0)
+        worker_continuity(48000);
     else if (strcmp(argv[1], "worker_recovery_budget") == 0)
         worker_recovery_budget();
     else if (strcmp(argv[1], "worker_checkpoint_failure") == 0)

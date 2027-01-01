@@ -17,9 +17,10 @@
  * bounded queue; it may drop recording frames but does not back-pressure
  * playback. The WAV path contains the last complete checkpoint until close.
  * The writer checkpoints at increasing intervals to bound copying. After a
- * crash, uncommitted audio can be lost but the published WAV remains valid.
- * Adjacent .relift-*.part files are unpublished and removed on the next open;
- * the adjacent .relift-wav.lock coordinates recorders targeting the same path.
+ * crash the published WAV remains valid. Reopening the same recording with
+ * its adjacent staging file and journal recovers all but at most 60 seconds
+ * of accepted audio, including frames still in the queue. The adjacent
+ * .relift-wav.lock coordinates recorders targeting the same path.
  */
 #ifndef RELIFT_AUDIO_H
 #define RELIFT_AUDIO_H
