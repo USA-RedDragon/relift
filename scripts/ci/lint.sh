@@ -10,6 +10,7 @@ bash scripts/ci/lavapipe-fetch-test.sh
 bash scripts/ci/apt-sources-test.sh
 bash scripts/ci/glx-check-test.sh
 bash scripts/ci/meta-jq-test.sh
+bash scripts/ci/cpu-test-targets.sh
 bash scripts/ci/ps4-sources-test.sh
 bash scripts/ci/zig-shims-test.sh
 bash scripts/ci/all-lock-test.sh

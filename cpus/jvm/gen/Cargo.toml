@@ -21,3 +21,13 @@ relift-proc = { workspace = true }
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "relift-cpu-jvm-gen"
+path = "src/main.rs"
+test = false
+
+[[bin]]
+name = "relift-jvm-natives"
+path = "src/bin/relift-jvm-natives.rs"
+test = false

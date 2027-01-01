@@ -19,3 +19,8 @@ relift-proc = { workspace = true }
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "relift-cpu-dalvik-gen"
+path = "src/main.rs"
+test = false

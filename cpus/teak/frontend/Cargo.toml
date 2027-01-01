@@ -17,3 +17,7 @@ workspace = true
 relift-cpu-teak = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
+
+[lib]
+doctest = false
+test = false
