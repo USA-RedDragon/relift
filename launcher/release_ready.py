@@ -14,9 +14,10 @@ BASELINE = (
     *(f"runtime-{guest}-v0.0.0" for guest in (
         "gb", "gba", "gc", "linux", "macos", "n64", "nds", "sms", "switch", "windows")),
 )
+OPTIONAL_KITS = ("supervision",)
 
 
-def check(mirror, tags, fetch, verify):
+def check(mirror, tags, fetch, verify, optional_kits=()):
     mirror = mirror.rstrip("/")
     address = urlsplit(mirror)
     if (address.scheme != "https" or not address.hostname or address.username is not None
@@ -29,7 +30,22 @@ def check(mirror, tags, fetch, verify):
     except ValueError as error:
         raise ValueError("invalid root index signature; verify the root index bundle") from error
     rows = json.loads(index)
-    for tag in tags:
+    selected = list(tags)
+    for guest in optional_kits:
+        prefix = f"runtime-{guest}-v"
+        versions = []
+        for row in rows:
+            tag = row["tag_name"]
+            if not tag.startswith(prefix) or row["draft"] is not False or row["prerelease"] is not False:
+                continue
+            version = tag[len(prefix):]
+            if re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+                versions.append((tuple(map(int, version.split("."))), tag))
+        if versions:
+            selected.append(max(versions)[1])
+        else:
+            print(f"No stable runtime-{guest} kit in the signed mirror index; continuing without it.", file=sys.stderr)
+    for tag in selected:
         matches = [row for row in rows if row["tag_name"] == tag]
         if len(matches) != 1 or matches[0]["draft"] is not False or matches[0]["prerelease"] is not False:
             raise ValueError(f"mirror must index the public stable {tag} release exactly once")
@@ -62,6 +78,7 @@ def check(mirror, tags, fetch, verify):
                     or indexed[0]["size"] != item["size"] or item["size"] <= 0
                     or item.get("urls", [])[:2] != [primary, fallback]):
                 raise ValueError(f"mirror payload does not match signed addresses and size: {tag}/{name}")
+    return len(selected)
 
 
 def download(url):
@@ -95,11 +112,11 @@ def main():
                 ], capture_output=True).returncode:
                     raise ValueError("component manifest signature does not verify")
 
-            check(mirror, BASELINE, download, verify)
+            count = check(mirror, BASELINE, download, verify, OPTIONAL_KITS)
     except (OSError, TypeError, ValueError, KeyError) as error:
         print(f"launcher release blocked: {error}", file=sys.stderr)
         return 1
-    print(f"verified {len(BASELINE)} public component releases and matching mirror metadata")
+    print(f"verified {count} public component releases and matching mirror metadata")
     return 0
 
 

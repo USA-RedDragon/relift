@@ -1,4 +1,6 @@
 """Offline positive and negative controls for the launcher release gate."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import runpy
@@ -14,12 +16,17 @@ TAG = "cli-v0.0.0"
 class Readiness(unittest.TestCase):
     def setUp(self):
         self.assertTrue(FILE.is_file(), "the launcher has no component readiness gate")
-        self.check = runpy.run_path(str(FILE))["check"]
+        module = runpy.run_path(str(FILE))
+        self.check = module["check"]
+        self.optional = module["OPTIONAL_KITS"]
         self.tags = [TAG, "runtime-gb-v0.0.0"]
+        self.stage(self.tags)
+
+    def stage(self, tags):
         self.response = {}
         rows = []
-        for tag in self.tags:
-            name = "relift-linux-x64" if tag == TAG else "runtime-gb.tar.zst"
+        for tag in tags:
+            name = "relift-linux-x64" if tag == TAG else tag.split("-v")[0] + ".tar.zst"
             entries = [{"name": n, "size": 17, "urls": [f"{PRIMARY}/{tag}/{n}", f"{MIRROR}/{tag}/{n}"]}
                        for n in ([name, "relift-cli-LICENSE.txt"] if tag == TAG else [name])]
             body = json.dumps({"tag": tag, "assets": entries[:1], "sidecars": entries[1:]}).encode()
@@ -54,6 +61,24 @@ class Readiness(unittest.TestCase):
         tag = parsed["tag"]
         if signature != f"signature over {tag}".encode():
             raise ValueError(f"invalid signature: {tag}")
+
+    def test_missing_optional_kit_names_the_guest_without_blocking_baseline(self):
+        self.stage([*self.tags, "runtime-supervision-v2.0.0-rc.1"])
+        warning = io.StringIO()
+        with contextlib.redirect_stderr(warning):
+            count = self.check(MIRROR, self.tags, self.download, self.verify, self.optional)
+        self.assertIn("runtime-supervision", warning.getvalue())
+        self.assertEqual(count, len(self.tags))
+
+    def test_latest_stable_optional_kit_must_verify_once_released(self):
+        tag = "runtime-supervision-v1.10.0"
+        self.stage([*self.tags, "runtime-supervision-v1.9.0", tag])
+        count = self.check(MIRROR, self.tags, self.download, self.verify, self.optional)
+        self.assertEqual(count, len(self.tags) + 1)
+        self.assertIn(f"{PRIMARY}/{tag}/manifest.json.sig", self.calls)
+        del self.response[f"{PRIMARY}/{tag}/manifest.json"]
+        with self.assertRaisesRegex(ValueError, tag):
+            self.check(MIRROR, self.tags, self.download, self.verify, self.optional)
 
     def test_requires_detached_root_signature_before_checking_components(self):
         del self.response[f"{MIRROR}/index.json.sig"]
