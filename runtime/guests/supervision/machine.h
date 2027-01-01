@@ -119,6 +119,14 @@ typedef struct sv_lcd {
     uint64_t frames;
 } sv_lcd;
 
+/** @brief Host-only history of full-width CPU passes over an unscrolled display. */
+typedef struct sv_raster {
+    uint64_t start, last, wipe, paint, row[SV_LCD_H];
+    uint16_t next, origin, count, top, end, ink;
+    bool empty, repeat, complete;
+    uint8_t pending[SV_VRAM_SIZE], saved[SV_VRAM_SIZE], overlay[SV_VRAM_SIZE];
+} sv_raster;
+
 /** @brief Host-only LCD state, never part of the guest's view or frame hashes. */
 typedef struct sv_panel {
     uint8_t scan[SV_LCD_H][SV_LCD_W], adjusted[SV_LCD_H][SV_LCD_W], shown[SV_LCD_H][SV_LCD_W];
@@ -133,6 +141,11 @@ typedef struct sv_panel {
     bool columns[0x30];
     uint32_t width, covered, overlap, painted, progress;
     bool discard;
+    sv_raster raster;
+    uint8_t scatter[SV_VRAM_SIZE];
+    uint64_t scatter_start, scatter_last, sparse_until;
+    unsigned removed, filled;
+    bool scattered;
 } sv_panel;
 
 /** @brief The machine. */

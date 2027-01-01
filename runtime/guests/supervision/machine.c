@@ -75,10 +75,8 @@ static void field_start(sv_lcd *l)
  * later fetch and briefly cover repeated broad clears with the erased byte.
  * Never write back to the bus, either raw field or the completed picture.
  */
-static void panel_reset(sv_panel *p)
+static void panel_forget(sv_panel *p)
 {
-    if (!p)
-        return;
     memset(p->until, 0, sizeof p->until);
     memset(p->restored, 0, sizeof p->restored);
     p->run = 0;
@@ -86,6 +84,219 @@ static void panel_reset(sv_panel *p)
     p->trained = 0;
     p->first_until = 0;
     p->discard = true;
+}
+
+static void panel_reset(sv_panel *p)
+{
+    if (p) {
+        panel_forget(p);
+        memset(&p->raster, 0, sizeof p->raster);
+        p->scatter_start = 0;
+        p->sparse_until = 0;
+        p->scattered = false;
+    }
+}
+
+enum { ROW_BYTES = SV_LCD_W / 4, HALF_VIEW = ROW_BYTES * SV_LCD_H / 2 };
+enum { GAP = 1, FILLED = 2, LEARNED = 4, INK = 8 };
+
+/**
+ * @brief A full-width raster can outlast a burst and contain very little
+ * ink. Follow its row stride instead of splitting on elapsed burst time.
+ * Learn only after a half-panel clear and a row's worth of repaint. A
+ * second pass must start at the same row, not just overlap the old view.
+ */
+static void raster_store(sv_raster *r, uint16_t a, uint8_t old, uint8_t v, uint64_t now)
+{
+    unsigned x = a % 0x30u, y = a / 0x30u;
+    if (a != r->next || now - r->last > 2048u || y >= SV_LCD_H)
+        r->count = 0;
+    if (y >= SV_LCD_H)
+        return;
+    if (!r->count && !x) {
+        r->start = now;
+        r->origin = a;
+        r->empty = true;
+    }
+    if (r->count || !x) {
+        r->last = now;
+        r->next = (uint16_t)(a + (x + 1 == ROW_BYTES ? 0x30u - ROW_BYTES + 1 : 1));
+        r->count++;
+        r->empty &= !v;
+        if (r->empty) {
+            r->pending[a] = old;
+            if (r->count == HALF_VIEW) {
+                memcpy(r->saved, r->pending, sizeof r->saved);
+                r->repeat = r->ink >= ROW_BYTES && r->origin == r->top &&
+                            now - r->wipe < SV_CLOCK_HZ * 3u / 10u;
+                r->wipe = r->start;
+                r->top = r->origin;
+                r->ink = 0;
+                r->paint = 0;
+                r->complete = false;
+                for (unsigned i = 0; i < SV_VRAM_SIZE; i++)
+                    r->overlay[i] = r->overlay[i] & FILLED ? LEARNED : 0;
+            }
+            if (r->count >= HALF_VIEW) {
+                r->saved[a] = old;
+                r->end = a + 1;
+            }
+            return;
+        }
+    }
+    if (!r->end || now - r->wipe >= SV_CLOCK_HZ * 3u / 10u)
+        return;
+    if (a >= r->top && a < r->end) {
+        if (v && !r->complete) {
+            r->paint = now;
+            if (!(r->overlay[a] & INK)) {
+                r->overlay[a] = INK;
+                r->ink++;
+            }
+        }
+        if (r->count && r->origin == r->top && a + 1u == r->end)
+            r->complete = true;
+    } else if (r->paint) {
+        if (r->count && r->origin >= r->top && r->origin < r->end)
+            r->paint = now;
+        else if (r->count >= ROW_BYTES)
+            r->complete = true;
+        if (!v && old && r->count && !(r->overlay[a] & GAP)) {
+            if (r->row[y] < r->wipe)
+                r->row[y] = now;
+            r->saved[a] = old;
+            r->overlay[a] |= GAP;
+        } else if (v && (r->overlay[a] & GAP)) {
+            r->overlay[a] |= FILLED;
+        }
+    }
+}
+
+/**
+ * @brief Publish the view as a unit, never a union of old and moving ink.
+ * Use the completed redraw immediately, even if it missed the scan. A
+ * copied background can also punch small holes in stationary overlays;
+ * guard only cells actually refilled in the previous pass. An independent
+ * row copy, a complete replacement or four idle milliseconds ends repaint.
+ * At expiry bypass any older per-byte holds, which started later in the
+ * same wipe and could otherwise bring a missing object back.
+ */
+static void raster_finish(sv_panel *p, const uint8_t *vram, uint64_t now)
+{
+    sv_raster *r = &p->raster;
+    if (!r->repeat || now - r->wipe >= SV_CLOCK_HZ * 3u / 10u)
+        return;
+    const uint64_t limit = SV_CLOCK_HZ / 1000u * 64u;
+    if (r->paint && now - r->paint >= SV_CLOCK_HZ / 250u)
+        r->complete = true;
+    for (unsigned y = 0; y < SV_LCD_H; y++) {
+        bool view = y * 0x30u >= r->top && y * 0x30u < r->end;
+        if (view && now - r->wipe >= limit) {
+            memcpy(p->shown[y], p->scan[y], SV_LCD_W);
+            continue;
+        }
+        if (!view && (!r->complete || now - r->row[y] >= limit))
+            continue;
+        for (unsigned x = 0; x < ROW_BYTES; x++) {
+            unsigned a = y * 0x30u + x;
+            if (view && a >= r->end)
+                break;
+            if (!view && (r->overlay[a] & (LEARNED | GAP)) != (LEARNED | GAP))
+                continue;
+            uint8_t cell = (view ? r->complete : (r->overlay[a] & FILLED)) ? vram[a] : r->saved[a];
+            for (unsigned i = 0; i < 4; i++)
+                p->shown[y][4 * x + i] = (uint8_t)(cell >> (2 * i) & 3u);
+        }
+    }
+}
+
+/**
+ * @brief Follow a repeated, non-contiguous erase of multiple short rows.
+ * Require one balanced erase and refill to distinguish an established
+ * layer from new scenery still growing around an initial object.
+ */
+static void scatter_store(sv_panel *p, const uint8_t *vram, uint16_t a, uint8_t v, uint64_t now)
+{
+    if (p->run && p->run <= 256 && !(p->run % 16) && p->scatter_start != p->start) {
+        unsigned ink = 0, rows = 0;
+        uint16_t lo = a, hi = a;
+        for (unsigned i = 0; i < p->run; i++) {
+            uint16_t addr = p->pending[i];
+            if (addr < lo)
+                lo = addr;
+            if (addr > hi)
+                hi = addr;
+            ink += p->before[i] != 0;
+            if (i) {
+                int step = addr - p->pending[i - 1];
+                rows += step > 0x30 - 8 && step < 0x30 + 8;
+            }
+        }
+        if (ink >= 16 && hi - lo >= 8 * 0x30 && rows >= 8) {
+            unsigned pending = ink - (vram[a] != 0);
+            bool balanced = p->filled + pending == p->removed;
+            p->scattered = p->scatter_start && now - p->scatter_start < SV_CLOCK_HZ * 3 / 10 &&
+                           p->filled >= 16 && (now < p->sparse_until || balanced);
+            p->scatter_start = p->start;
+            p->removed = pending;
+            p->filled = 0;
+            memcpy(p->scatter, vram, sizeof p->scatter);
+            for (unsigned i = p->run; i; i--)
+                p->scatter[p->pending[i - 1]] = p->before[i - 1];
+        }
+    }
+    if (p->scatter_start) {
+        p->scatter_last = now;
+        p->removed += !v && vram[a];
+        p->filled += v && !vram[a];
+    }
+}
+
+/**
+ * @brief Use one complete layer, never a union of moving positions. Only
+ * do so on a sparse display: a small repeated sprite erase is not a cue
+ * to replace a dense background that is being updated independently.
+ * Exclude isolated text bands. Learn at most a sixteenth of the visible
+ * cells. Keep the policy across busier passes until a quarter is exceeded
+ * or the cadence stops. Only the choice survives; a saved picture still
+ * expires after two pairs.
+ */
+static void scatter_finish(sv_machine *m)
+{
+    sv_panel *p = m->panel;
+    uint64_t now = m->lcd.next;
+    if (!p->scattered || now - p->scatter_start >= 4 * sv_field_clocks(m) ||
+        p->raster.repeat || m->lcd.x_scroll > 32 || m->lcd.y_scroll ||
+        m->lcd.x_size != SV_LCD_W || m->lcd.y_size != SV_LCD_H)
+        return;
+    unsigned occupied = 0, top = SV_LCD_H, bottom = 0;
+    for (unsigned y = 0; y < SV_LCD_H; y++) {
+        unsigned start = y * 0x30u + m->lcd.x_scroll / 4;
+        for (unsigned x = 0; x < ROW_BYTES; x++) {
+            if (!p->scatter[start + x])
+                continue;
+            if (top == SV_LCD_H)
+                top = y;
+            bottom = y + 1;
+            occupied++;
+        }
+    }
+    if (bottom < top + SV_LCD_H / 4)
+        return;
+    if (occupied > HALF_VIEW / 2)
+        p->sparse_until = 0;
+    if (occupied > HALF_VIEW / 8 && now >= p->sparse_until)
+        return;
+    p->sparse_until = now + SV_CLOCK_HZ * 3u / 10u;
+    bool ready = p->filled >= p->removed ||
+                 (p->filled >= p->removed / 2 && now - p->scatter_last > SV_CLOCK_HZ / 200u);
+    const uint8_t *data = ready ? m->mem + SV_VRAM_BASE : p->scatter;
+    for (unsigned y = 0; y < SV_LCD_H; y++) {
+        for (unsigned x = 0; x < SV_LCD_W; x++) {
+            unsigned u = x + m->lcd.x_scroll;
+            p->shown[y][x] = (uint8_t)(data[y * 0x30u + u / 4] >> (2 * (u % 4)) & 3u);
+        }
+    }
 }
 
 /** @brief Only bytes actually redrawn after a recent sweep can be held. */
@@ -186,7 +397,10 @@ static void panel_store(sv_panel *p, uint16_t a, uint8_t old, uint8_t v, uint64_
         p->before[p->run] = old;
     }
     if (++p->run == cut) {
-        panel_reset(p);
+        if (p->raster.count >= HALF_VIEW && p->raster.empty)
+            panel_forget(p);
+        else
+            panel_reset(p);
         p->run = cut;
         return;
     }
@@ -325,8 +539,11 @@ static void lcd_slot(sv_machine *m)
         for (uint32_t y = 0; y < SV_LCD_H; y++)
             for (uint32_t x = 0; x < SV_LCD_W; x++)
                 l->picture[y][x] = (uint8_t)(l->plane[0][y][x] | l->plane[1][y][x] << 1);
-        if (m->panel)
+        if (m->panel) {
             panel_finish(m->panel, l->next);
+            raster_finish(m->panel, m->mem + SV_VRAM_BASE, l->next);
+            scatter_finish(m);
+        }
         l->frames++;
     }
 }
@@ -557,8 +774,14 @@ uint32_t sv_write(sv_machine *m, uint16_t addr, uint8_t v, uint64_t now)
         return 0;
     }
     if (addr >= SV_VRAM_BASE && addr < 0x6000u) {
-        if (m->panel)
-            panel_store(m->panel, (uint16_t)(addr - SV_VRAM_BASE), m->mem[addr], v, now);
+        if (m->panel) {
+            uint16_t a = (uint16_t)(addr - SV_VRAM_BASE);
+            if (!m->lcd.x_scroll && !m->lcd.y_scroll && m->lcd.x_size == SV_LCD_W &&
+                m->lcd.y_size == SV_LCD_H)
+                raster_store(&m->panel->raster, a, m->mem[addr], v, now);
+            panel_store(m->panel, a, m->mem[addr], v, now);
+            scatter_store(m->panel, m->mem + SV_VRAM_BASE, a, v, now);
+        }
         m->mem[addr] = v;
         return 0;
     }
@@ -568,8 +791,13 @@ uint32_t sv_write(sv_machine *m, uint16_t addr, uint8_t v, uint64_t now)
     if (addr < 0x2008u) {
         m->regs[addr & 3u] = v;
         uint8_t *r[4] = {&m->lcd.x_size, &m->lcd.y_size, &m->lcd.x_scroll, &m->lcd.y_scroll};
-        if (*r[addr & 3u] != v)
+        if (*r[addr & 3u] != v && m->panel) {
+            uint64_t cadence = (addr & 3u) == 2 ? m->panel->scatter_start : 0;
+            uint64_t sparse = (addr & 3u) == 2 ? m->panel->sparse_until : 0;
             panel_reset(m->panel);
+            m->panel->scatter_start = cadence;
+            m->panel->sparse_until = sparse;
+        }
         *r[addr & 3u] = v;
         return 0;
     }

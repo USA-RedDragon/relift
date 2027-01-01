@@ -380,6 +380,274 @@ TEST(sv_panel_repeated_zeros_cannot_pin_a_missing_object)
     check_screen(0);
 }
 
+static void clear_view(unsigned clocks)
+{
+    for (unsigned y = 8; y < 96; y++)
+        for (unsigned x = 0; x < 40; x++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), 0, m.now + clocks);
+}
+
+static void draw_view(unsigned column)
+{
+    for (unsigned y = 32; y < 96; y++) {
+        for (unsigned x = 0; x < 3; x++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), 0x55, m.now + 20);
+        sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + column), 0xff, m.now + 20);
+    }
+}
+
+static void instruments(uint8_t digit)
+{
+    for (unsigned y = 112; y < 120; y++)
+        for (unsigned x = 0; x < 40; x++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), x == 20 ? digit : 0xaa, m.now + 40);
+}
+
+static void learned_view(unsigned clocks)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    instruments(0x55);
+    run_frame();
+    clear_view(clocks);
+    draw_view(12);
+    instruments(0);
+    instruments(0x55);
+    sv_catch_up(&m, 6 * sv_field_clocks(&m));
+    CHECK_EQ(panel.shown[80][48], 3);
+}
+
+TEST(sv_panel_covers_a_sparse_view_across_the_burst_window)
+{
+    learned_view(15);
+    clear_view(15);
+    sv_catch_up(&m, 8 * sv_field_clocks(&m));
+    CHECK_EQ(panel.scan[80][0], 0);
+    CHECK_EQ(sv_read(&m, SV_VRAM_BASE + 80 * 48, m.now), 0);
+    CHECK_EQ(panel.shown[80][0], 1);
+    run_frame();
+    run_frame();
+    run_frame();
+    CHECK_EQ(panel.shown[80][0], 0);
+}
+
+TEST(sv_panel_releases_a_repainted_view_without_a_trail)
+{
+    learned_view(8);
+    clear_view(8);
+    sv_catch_up(&m, 8 * sv_field_clocks(&m));
+    CHECK_EQ(panel.shown[80][48], 3);
+    draw_view(24);
+    run_frame();
+    CHECK_EQ(panel.shown[80][48], 0);
+    CHECK_EQ(panel.shown[80][96], 3);
+}
+
+TEST(sv_panel_publishes_a_different_scene_in_the_same_view)
+{
+    learned_view(8);
+    clear_view(8);
+    sv_catch_up(&m, 8 * sv_field_clocks(&m) - 7200);
+    for (unsigned y = 8; y < 96; y++)
+        for (unsigned x = 0; x < 40; x++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), x < 2 ? 0xaa : 0, m.now + 2);
+    sv_catch_up(&m, 8 * sv_field_clocks(&m));
+    CHECK_EQ(panel.shown[80][0], 2);
+    CHECK_EQ(panel.shown[80][48], 0);
+}
+
+TEST(sv_panel_covers_short_gaps_in_a_recurring_background_copy)
+{
+    learned_view(15);
+    clear_view(15);
+    draw_view(12);
+    sv_catch_up(&m, 8 * sv_field_clocks(&m));
+    instruments(0);
+    sv_catch_up(&m, 10 * sv_field_clocks(&m));
+    CHECK_EQ(panel.scan[112][80], 0);
+    CHECK_EQ(panel.shown[112][80], 1);
+    instruments(0xff);
+    run_frame();
+    CHECK_EQ(panel.shown[112][80], 3);
+}
+
+TEST(sv_panel_keeps_the_original_view_during_a_partial_edge_repaint)
+{
+    learned_view(15);
+    clear_view(15);
+    sv_write(&m, SV_VRAM_BASE + 96 * 48 + 2, 1, m.now);
+    sv_write(&m, SV_VRAM_BASE + 80 * 48, 0, m.now + 1);
+    sv_write(&m, SV_VRAM_BASE + 80 * 48 + 1, 0, m.now + 2);
+    sv_catch_up(&m, 8 * sv_field_clocks(&m));
+    CHECK_EQ(panel.shown[80][0], 1);
+    CHECK_EQ(panel.shown[80][4], 1);
+}
+
+TEST(sv_panel_does_not_return_to_an_older_burst_after_a_raster)
+{
+    learned_view(15);
+    for (unsigned pass = 0; pass < 2; pass++) {
+        uint64_t start = m.now;
+        clear_view(15);
+        for (unsigned y = 80; y < 96; y++)
+            for (unsigned x = 0; x < 32; x++)
+                sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), 0xff, m.now + 10);
+        if (!pass)
+            sv_catch_up(&m, start + 8 * sv_field_clocks(&m));
+    }
+    uint64_t cycle = 2 * sv_field_clocks(&m);
+    sv_catch_up(&m, 9 * cycle - 36000);
+    clear_view(15);
+    draw_view(20);
+    sv_catch_up(&m, 11 * cycle);
+    CHECK_EQ(panel.shown[90][48], 0);
+    sv_catch_up(&m, 12 * cycle);
+    CHECK_EQ(panel.shown[90][48], 0);
+}
+
+TEST(sv_panel_keeps_a_view_when_the_terrain_crosses_its_edge)
+{
+    learned_view(15);
+    clear_view(15);
+    for (unsigned y = 94; y <= 96; y++)
+        for (unsigned x = 0; x < 40; x++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), 0x55, m.now + 100);
+    sv_catch_up(&m, 8 * sv_field_clocks(&m));
+    CHECK_EQ(panel.shown[80][48], 3);
+    draw_view(24);
+    instruments(0x55);
+    run_frame();
+    CHECK_EQ(panel.shown[80][48], 0);
+    CHECK_EQ(panel.shown[80][96], 3);
+}
+
+static void scatter(uint8_t value, unsigned column)
+{
+    for (unsigned y = 16; y < 144; y++)
+        sv_write(&m, (uint16_t)(SV_VRAM_BASE + 48 * y + column), value, m.now + 20);
+}
+
+TEST(sv_panel_does_not_lose_a_scattered_repaint_between_scans)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE, 1, 0);
+    scatter(0xff, 8);
+    run_frame();
+    scatter(0, 8);
+    scatter(0xff, 10);
+    uint64_t field = sv_field_clocks(&m);
+    sv_catch_up(&m, 4 * field);
+    scatter(0, 10);
+    sv_catch_up(&m, 6 * field);
+    CHECK_EQ(panel.scan[140][40], 0);
+    CHECK_EQ(panel.shown[140][40], 3);
+    scatter(0xff, 12);
+    sv_catch_up(&m, 8 * field);
+    CHECK_EQ(panel.shown[140][40], 0);
+    CHECK_EQ(panel.shown[140][48], 3);
+    sv_catch_up(&m, 9 * field);
+    scatter(0, 12);
+    sv_catch_up(&m, 10 * field);
+    CHECK_EQ(panel.shown[140][48], 3);
+    run_frame();
+    run_frame();
+    CHECK_EQ(panel.shown[140][48], 0);
+}
+
+TEST(sv_panel_does_not_switch_policy_midway_through_a_scattered_animation)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE, 1, 0);
+    scatter(0xff, 8);
+    run_frame();
+    scatter(0, 8);
+    scatter(0xff, 10);
+    run_frame();
+    scatter(0, 10);
+    scatter(0xff, 8);
+    run_frame();
+    for (unsigned y = 0; y < 96; y++)
+        for (unsigned x = 20; x < 30; x++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + 48 * y + x), 0x55, m.now + 5);
+    scatter(0, 8);
+    run_frame();
+    CHECK_EQ(panel.shown[140][32], 3);
+}
+
+TEST(sv_panel_does_not_learn_scattered_motion_from_an_expanding_scene)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE, 1, 0);
+    scatter(0xff, 8);
+    run_frame();
+    scatter(0, 8);
+    scatter(0xff, 10);
+    scatter(0xff, 12);
+    run_frame();
+    scatter(0, 10);
+    run_frame();
+    CHECK_EQ(panel.shown[140][40], 0);
+    CHECK_EQ(panel.shown[140][48], 3);
+}
+
+TEST(sv_panel_does_not_stabilize_a_single_scattered_text_band)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE + 64 * 48, 1, 0);
+    for (unsigned step = 0; step < 4; step++) {
+        for (unsigned y = 64; y < 80; y++)
+            for (unsigned x = 8; x < 12; x++)
+                sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), step % 2 ? 0 : 0x55, m.now + 20);
+        run_frame();
+    }
+    CHECK_EQ(panel.shown[70][32], 0);
+}
+
+TEST(sv_panel_does_not_freeze_a_dense_background_for_one_erased_column)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    for (unsigned y = 0; y < 160; y++)
+        for (unsigned x = 20; x < 36; x++)
+            sv_write(&m, (uint16_t)(SV_VRAM_BASE + 48 * y + x), 0x55, m.now + 5);
+    scatter(0xff, 8);
+    run_frame();
+    scatter(0, 8);
+    scatter(0xff, 10);
+    run_frame();
+    scatter(0, 10);
+    sv_write(&m, SV_VRAM_BASE + 24, 0xaa, m.now + 5);
+    run_frame();
+    CHECK_EQ(panel.shown[0][96], 2);
+    CHECK_EQ(panel.shown[140][40], 0);
+}
+
+TEST(sv_panel_recognizes_repeated_short_rows_during_a_long_repaint)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE, 1, 0);
+    for (unsigned step = 0; step < 4; step++) {
+        for (unsigned y = 84; y < 144; y++)
+            for (unsigned x = 0; x < 4; x++)
+                sv_write(&m, (uint16_t)(SV_VRAM_BASE + y * 48 + x), step % 2 ? 0 : 0x55, m.now + 20);
+        run_frame();
+    }
+    CHECK_EQ(panel.shown[140][0], 1);
+    CHECK_EQ(panel.scan[140][0], 0);
+}
+
 TEST(sv_scroll_moves_the_picture)
 {
     boot(2);
