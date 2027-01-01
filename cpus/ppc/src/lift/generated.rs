@@ -4274,22 +4274,22 @@ pub(super) fn Rlwinm(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v8 = b.extract(v7, 0, Width::new(32));
     let s9: i128 = s3 as i128;
     let v10 = b.concat(v8, v8);
-    let s11: bool = s9 == (0i128);
+    let s11: bool = s9 == 0i128;
     let v13 = b.konst(Width::new(128), (s9) as u128);
     let v14 = b.extract(v13, 0, Width::new(64));
     let v15 = b.bin(BinOp::Shl, v10, v14);
-    let s16: i128 = (64i128).wrapping_sub(s9);
+    let s16: i128 = 64i128.wrapping_sub(s9);
     let v17 = b.konst(Width::new(128), (s16) as u128);
     let v18 = b.extract(v17, 0, Width::new(64));
     let v19 = b.bin(BinOp::LShr, v10, v18);
     let v20 = b.bin(BinOp::Or, v15, v19);
     let v21 = if s11 { v10 } else { v20 };
     let s22: i128 = s4 as i128;
-    let s23: i128 = s22.wrapping_add((32i128));
+    let s23: i128 = s22.wrapping_add(32i128);
     let s24: i128 = s5 as i128;
-    let s25: i128 = s24.wrapping_add((32i128));
+    let s25: i128 = s24.wrapping_add(32i128);
     let s26: u128 = rt::lshr(0xffffffffffffffffu128, s23);
-    let s27: i128 = (63i128).wrapping_sub(s25);
+    let s27: i128 = 63i128.wrapping_sub(s25);
     let s28: u128 = rt::shl(0xffffffffffffffffu128, s27, 64);
     let s29: bool = s23 <= s25;
     let s30: u128 = s26 & s28;
@@ -4362,22 +4362,22 @@ pub(super) fn Rlwimi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v8 = b.extract(v7, 0, Width::new(32));
     let s9: i128 = s3 as i128;
     let v10 = b.concat(v8, v8);
-    let s11: bool = s9 == (0i128);
+    let s11: bool = s9 == 0i128;
     let v13 = b.konst(Width::new(128), (s9) as u128);
     let v14 = b.extract(v13, 0, Width::new(64));
     let v15 = b.bin(BinOp::Shl, v10, v14);
-    let s16: i128 = (64i128).wrapping_sub(s9);
+    let s16: i128 = 64i128.wrapping_sub(s9);
     let v17 = b.konst(Width::new(128), (s16) as u128);
     let v18 = b.extract(v17, 0, Width::new(64));
     let v19 = b.bin(BinOp::LShr, v10, v18);
     let v20 = b.bin(BinOp::Or, v15, v19);
     let v21 = if s11 { v10 } else { v20 };
     let s22: i128 = s4 as i128;
-    let s23: i128 = s22.wrapping_add((32i128));
+    let s23: i128 = s22.wrapping_add(32i128);
     let s24: i128 = s5 as i128;
-    let s25: i128 = s24.wrapping_add((32i128));
+    let s25: i128 = s24.wrapping_add(32i128);
     let s26: u128 = rt::lshr(0xffffffffffffffffu128, s23);
-    let s27: i128 = (63i128).wrapping_sub(s25);
+    let s27: i128 = 63i128.wrapping_sub(s25);
     let s28: u128 = rt::shl(0xffffffffffffffffu128, s27, 64);
     let s29: bool = s23 <= s25;
     let s30: u128 = s26 & s28;
@@ -4469,11 +4469,11 @@ pub(super) fn Rlwnm(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v23 = b.select(v20, v8, v22);
     let v24 = b.concat(v23, v23);
     let s25: i128 = s4 as i128;
-    let s26: i128 = s25.wrapping_add((32i128));
+    let s26: i128 = s25.wrapping_add(32i128);
     let s27: i128 = s5 as i128;
-    let s28: i128 = s27.wrapping_add((32i128));
+    let s28: i128 = s27.wrapping_add(32i128);
     let s29: u128 = rt::lshr(0xffffffffffffffffu128, s26);
-    let s30: i128 = (63i128).wrapping_sub(s28);
+    let s30: i128 = 63i128.wrapping_sub(s28);
     let s31: u128 = rt::shl(0xffffffffffffffffu128, s30, 64);
     let s32: bool = s26 <= s28;
     let s33: u128 = s29 & s31;
@@ -4544,11 +4544,11 @@ pub(super) fn Rldicl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (s5 << 5) | s3;
     let v8 = st.gpr(b, (s1) as u8);
     let s9: i128 = s7 as i128;
-    let s10: bool = s9 == (0i128);
+    let s10: bool = s9 == 0i128;
     let v12 = b.konst(Width::new(128), (s9) as u128);
     let v13 = b.extract(v12, 0, Width::new(64));
     let v14 = b.bin(BinOp::Shl, v8, v13);
-    let s15: i128 = (64i128).wrapping_sub(s9);
+    let s15: i128 = 64i128.wrapping_sub(s9);
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.extract(v16, 0, Width::new(64));
     let v18 = b.bin(BinOp::LShr, v8, v17);
@@ -4559,7 +4559,7 @@ pub(super) fn Rldicl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (s21 << 5) | s22;
     let s24: i128 = s23 as i128;
     let s25: u128 = rt::lshr(0xffffffffffffffffu128, s24);
-    let s26: bool = s24 <= (63i128);
+    let s26: bool = s24 <= 63i128;
     let s27: u128 = s25 & 0xffffffffffffffffu128;
     let s29: u128 = s25 | 0xffffffffffffffffu128;
     let s30: u128 = if s26 { s27 } else { s29 };
@@ -4628,11 +4628,11 @@ pub(super) fn Rldicr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (s5 << 5) | s3;
     let v8 = st.gpr(b, (s1) as u8);
     let s9: i128 = s7 as i128;
-    let s10: bool = s9 == (0i128);
+    let s10: bool = s9 == 0i128;
     let v12 = b.konst(Width::new(128), (s9) as u128);
     let v13 = b.extract(v12, 0, Width::new(64));
     let v14 = b.bin(BinOp::Shl, v8, v13);
-    let s15: i128 = (64i128).wrapping_sub(s9);
+    let s15: i128 = 64i128.wrapping_sub(s9);
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.extract(v16, 0, Width::new(64));
     let v18 = b.bin(BinOp::LShr, v8, v17);
@@ -4642,9 +4642,9 @@ pub(super) fn Rldicr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s22: u128 = (w >> 6) & 0x1f;
     let s23: u128 = (s21 << 5) | s22;
     let s24: i128 = s23 as i128;
-    let s25: i128 = (63i128).wrapping_sub(s24);
+    let s25: i128 = 63i128.wrapping_sub(s24);
     let s26: u128 = rt::shl(0xffffffffffffffffu128, s25, 64);
-    let s27: bool = (0i128) <= s24;
+    let s27: bool = 0i128 <= s24;
     let s28: u128 = 0xffffffffffffffffu128 & s26;
     let s30: u128 = 0xffffffffffffffffu128 | s26;
     let s31: u128 = if s27 { s28 } else { s30 };
@@ -4713,11 +4713,11 @@ pub(super) fn Rldic(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (s5 << 5) | s3;
     let v8 = st.gpr(b, (s1) as u8);
     let s9: i128 = s7 as i128;
-    let s10: bool = s9 == (0i128);
+    let s10: bool = s9 == 0i128;
     let v12 = b.konst(Width::new(128), (s9) as u128);
     let v13 = b.extract(v12, 0, Width::new(64));
     let v14 = b.bin(BinOp::Shl, v8, v13);
-    let s15: i128 = (64i128).wrapping_sub(s9);
+    let s15: i128 = 64i128.wrapping_sub(s9);
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.extract(v16, 0, Width::new(64));
     let v18 = b.bin(BinOp::LShr, v8, v17);
@@ -4728,9 +4728,9 @@ pub(super) fn Rldic(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s23: u128 = (s21 << 5) | s22;
     let s24: i128 = s23 as i128;
     let s25: i128 = s7 as i128;
-    let s26: i128 = (63i128).wrapping_sub(s25);
+    let s26: i128 = 63i128.wrapping_sub(s25);
     let s27: u128 = rt::lshr(0xffffffffffffffffu128, s24);
-    let s28: i128 = (63i128).wrapping_sub(s26);
+    let s28: i128 = 63i128.wrapping_sub(s26);
     let s29: u128 = rt::shl(0xffffffffffffffffu128, s28, 64);
     let s30: bool = s24 <= s26;
     let s31: u128 = s27 & s29;
@@ -4801,11 +4801,11 @@ pub(super) fn Rldimi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (s5 << 5) | s3;
     let v8 = st.gpr(b, (s1) as u8);
     let s9: i128 = s7 as i128;
-    let s10: bool = s9 == (0i128);
+    let s10: bool = s9 == 0i128;
     let v12 = b.konst(Width::new(128), (s9) as u128);
     let v13 = b.extract(v12, 0, Width::new(64));
     let v14 = b.bin(BinOp::Shl, v8, v13);
-    let s15: i128 = (64i128).wrapping_sub(s9);
+    let s15: i128 = 64i128.wrapping_sub(s9);
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.extract(v16, 0, Width::new(64));
     let v18 = b.bin(BinOp::LShr, v8, v17);
@@ -4816,9 +4816,9 @@ pub(super) fn Rldimi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (s21 << 5) | s22;
     let s24: i128 = s23 as i128;
     let s25: i128 = s7 as i128;
-    let s26: i128 = (63i128).wrapping_sub(s25);
+    let s26: i128 = 63i128.wrapping_sub(s25);
     let s27: u128 = rt::lshr(0xffffffffffffffffu128, s24);
-    let s28: i128 = (63i128).wrapping_sub(s26);
+    let s28: i128 = 63i128.wrapping_sub(s26);
     let s29: u128 = rt::shl(0xffffffffffffffffu128, s28, 64);
     let s30: bool = s24 <= s26;
     let s31: u128 = s27 & s29;
@@ -5039,21 +5039,21 @@ pub(super) fn Srawi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s5: i128 = s3 as i128;
     let v6 = st.gpr(b, (s1) as u8);
     let v7 = b.extract(v6, 0, Width::new(32));
-    let s8: i128 = (64i128).wrapping_sub(s5);
+    let s8: i128 = 64i128.wrapping_sub(s5);
     let v9 = b.concat(v7, v7);
-    let s10: bool = s8 == (0i128);
+    let s10: bool = s8 == 0i128;
     let v12 = b.konst(Width::new(128), (s8) as u128);
     let v13 = b.extract(v12, 0, Width::new(64));
     let v14 = b.bin(BinOp::Shl, v9, v13);
-    let s15: i128 = (64i128).wrapping_sub(s8);
+    let s15: i128 = 64i128.wrapping_sub(s8);
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.extract(v16, 0, Width::new(64));
     let v18 = b.bin(BinOp::LShr, v9, v17);
     let v19 = b.bin(BinOp::Or, v14, v18);
     let v20 = if s10 { v9 } else { v19 };
-    let s21: i128 = s5.wrapping_add((32i128));
+    let s21: i128 = s5.wrapping_add(32i128);
     let s22: u128 = rt::lshr(0xffffffffffffffffu128, s21);
-    let s23: bool = s21 <= (63i128);
+    let s23: bool = s21 <= 63i128;
     let s24: u128 = s22 & 0xffffffffffffffffu128;
     let s26: u128 = s22 | 0xffffffffffffffffu128;
     let s27: u128 = if s23 { s24 } else { s26 };
@@ -5111,7 +5111,7 @@ pub(super) fn Srawi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     if s37 {
         st.set_cr(b, (0x3u128) as u8, v38, None);
     }
-    let s79: bool = s5 > (0i128);
+    let s79: bool = s5 > 0i128;
     let s80: u128 = !s27 & 0xffffffffffffffff;
     let v81 = b.konst(Width::new(64), s80);
     let v82 = b.bin(BinOp::And, v20, v81);
@@ -5466,19 +5466,19 @@ pub(super) fn Sradi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s6: u128 = (s4 << 5) | s3;
     let s7: i128 = s6 as i128;
     let v8 = st.gpr(b, (s1) as u8);
-    let s9: i128 = (64i128).wrapping_sub(s7);
-    let s10: bool = s9 == (0i128);
+    let s9: i128 = 64i128.wrapping_sub(s7);
+    let s10: bool = s9 == 0i128;
     let v12 = b.konst(Width::new(128), (s9) as u128);
     let v13 = b.extract(v12, 0, Width::new(64));
     let v14 = b.bin(BinOp::Shl, v8, v13);
-    let s15: i128 = (64i128).wrapping_sub(s9);
+    let s15: i128 = 64i128.wrapping_sub(s9);
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.extract(v16, 0, Width::new(64));
     let v18 = b.bin(BinOp::LShr, v8, v17);
     let v19 = b.bin(BinOp::Or, v14, v18);
     let v20 = if s10 { v8 } else { v19 };
     let s21: u128 = rt::lshr(0xffffffffffffffffu128, s7);
-    let s22: bool = s7 <= (63i128);
+    let s22: bool = s7 <= 63i128;
     let s23: u128 = s21 & 0xffffffffffffffffu128;
     let s25: u128 = s21 | 0xffffffffffffffffu128;
     let s26: u128 = if s22 { s23 } else { s25 };
@@ -5536,7 +5536,7 @@ pub(super) fn Sradi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     if s36 {
         st.set_cr(b, (0x3u128) as u8, v37, None);
     }
-    let s78: bool = s7 > (0i128);
+    let s78: bool = s7 > 0i128;
     let s79: u128 = !s26 & 0xffffffffffffffff;
     let v80 = b.konst(Width::new(64), s79);
     let v81 = b.bin(BinOp::And, v20, v80);
@@ -21101,7 +21101,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21137,7 +21137,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -21173,7 +21173,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -21209,7 +21209,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -21245,7 +21245,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -21281,7 +21281,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -21317,7 +21317,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v273 = if s269 { v268 } else { v272 };
             let v274 = st.load(b, v273, 1, None);
             let s275: i128 = s1 as i128;
-            let s276: i128 = s275.wrapping_add((6i128));
+            let s276: i128 = s275.wrapping_add(6i128);
             let s277: u128 = ((s276 >> 0) as u128) & 0x1f;
             let v278 = b.concat(v266, v274);
             let v279 = b.concat(v258, v278);
@@ -21353,7 +21353,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v312 = if s308 { v307 } else { v311 };
             let v313 = st.load(b, v312, 1, None);
             let s314: i128 = s1 as i128;
-            let s315: i128 = s314.wrapping_add((7i128));
+            let s315: i128 = s314.wrapping_add(7i128);
             let s316: u128 = ((s315 >> 0) as u128) & 0x1f;
             let v317 = b.concat(v305, v313);
             let v318 = b.concat(v297, v317);
@@ -21377,7 +21377,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v15 = if s11 { v10 } else { v14 };
             let v16 = st.load(b, v15, 1, None);
             let s17: i128 = s1 as i128;
-            let s18: i128 = s17.wrapping_add((0i128));
+            let s18: i128 = s17.wrapping_add(0i128);
             let s19: u128 = ((s18 >> 0) as u128) & 0x1f;
             let v20 = b.konst(Width::new(24), 0x0);
             let v21 = b.concat(v16, v20);
@@ -21407,7 +21407,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v23 = if s19 { v18 } else { v22 };
             let v24 = st.load(b, v23, 1, None);
             let s25: i128 = s1 as i128;
-            let s26: i128 = s25.wrapping_add((0i128));
+            let s26: i128 = s25.wrapping_add(0i128);
             let s27: u128 = ((s26 >> 0) as u128) & 0x1f;
             let v28 = b.konst(Width::new(16), 0x0);
             let v29 = b.concat(v24, v28);
@@ -21445,7 +21445,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v31 = if s27 { v26 } else { v30 };
             let v32 = st.load(b, v31, 1, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = b.konst(Width::new(8), 0x0);
             let v37 = b.concat(v32, v36);
@@ -21491,7 +21491,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21536,7 +21536,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21551,7 +21551,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v54 = if s50 { v49 } else { v53 };
             let v55 = st.load(b, v54, 1, None);
             let s56: i128 = s1 as i128;
-            let s57: i128 = s56.wrapping_add((1i128));
+            let s57: i128 = s56.wrapping_add(1i128);
             let s58: u128 = ((s57 >> 0) as u128) & 0x1f;
             let v59 = b.konst(Width::new(24), 0x0);
             let v60 = b.concat(v55, v59);
@@ -21595,7 +21595,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21617,7 +21617,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v62 = if s58 { v57 } else { v61 };
             let v63 = st.load(b, v62, 1, None);
             let s64: i128 = s1 as i128;
-            let s65: i128 = s64.wrapping_add((1i128));
+            let s65: i128 = s64.wrapping_add(1i128);
             let s66: u128 = ((s65 >> 0) as u128) & 0x1f;
             let v67 = b.konst(Width::new(16), 0x0);
             let v68 = b.concat(v63, v67);
@@ -21662,7 +21662,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21691,7 +21691,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v70 = if s66 { v65 } else { v69 };
             let v71 = st.load(b, v70, 1, None);
             let s72: i128 = s1 as i128;
-            let s73: i128 = s72.wrapping_add((1i128));
+            let s73: i128 = s72.wrapping_add(1i128);
             let s74: u128 = ((s73 >> 0) as u128) & 0x1f;
             let v75 = b.konst(Width::new(8), 0x0);
             let v76 = b.concat(v71, v75);
@@ -21737,7 +21737,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21773,7 +21773,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -21818,7 +21818,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21854,7 +21854,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -21869,7 +21869,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v93 = if s89 { v88 } else { v92 };
             let v94 = st.load(b, v93, 1, None);
             let s95: i128 = s1 as i128;
-            let s96: i128 = s95.wrapping_add((2i128));
+            let s96: i128 = s95.wrapping_add(2i128);
             let s97: u128 = ((s96 >> 0) as u128) & 0x1f;
             let v98 = b.konst(Width::new(24), 0x0);
             let v99 = b.concat(v94, v98);
@@ -21913,7 +21913,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -21949,7 +21949,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -21971,7 +21971,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v101 = if s97 { v96 } else { v100 };
             let v102 = st.load(b, v101, 1, None);
             let s103: i128 = s1 as i128;
-            let s104: i128 = s103.wrapping_add((2i128));
+            let s104: i128 = s103.wrapping_add(2i128);
             let s105: u128 = ((s104 >> 0) as u128) & 0x1f;
             let v106 = b.konst(Width::new(16), 0x0);
             let v107 = b.concat(v102, v106);
@@ -22016,7 +22016,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -22052,7 +22052,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -22081,7 +22081,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v109 = if s105 { v104 } else { v108 };
             let v110 = st.load(b, v109, 1, None);
             let s111: i128 = s1 as i128;
-            let s112: i128 = s111.wrapping_add((2i128));
+            let s112: i128 = s111.wrapping_add(2i128);
             let s113: u128 = ((s112 >> 0) as u128) & 0x1f;
             let v114 = b.konst(Width::new(8), 0x0);
             let v115 = b.concat(v110, v114);
@@ -22127,7 +22127,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -22163,7 +22163,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -22199,7 +22199,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -22244,7 +22244,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -22280,7 +22280,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -22316,7 +22316,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -22331,7 +22331,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v132 = if s128 { v127 } else { v131 };
             let v133 = st.load(b, v132, 1, None);
             let s134: i128 = s1 as i128;
-            let s135: i128 = s134.wrapping_add((3i128));
+            let s135: i128 = s134.wrapping_add(3i128);
             let s136: u128 = ((s135 >> 0) as u128) & 0x1f;
             let v137 = b.konst(Width::new(24), 0x0);
             let v138 = b.concat(v133, v137);
@@ -22375,7 +22375,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -22411,7 +22411,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -22447,7 +22447,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -22469,7 +22469,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v140 = if s136 { v135 } else { v139 };
             let v141 = st.load(b, v140, 1, None);
             let s142: i128 = s1 as i128;
-            let s143: i128 = s142.wrapping_add((3i128));
+            let s143: i128 = s142.wrapping_add(3i128);
             let s144: u128 = ((s143 >> 0) as u128) & 0x1f;
             let v145 = b.konst(Width::new(16), 0x0);
             let v146 = b.concat(v141, v145);
@@ -22514,7 +22514,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -22550,7 +22550,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -22586,7 +22586,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -22615,7 +22615,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v148 = if s144 { v143 } else { v147 };
             let v149 = st.load(b, v148, 1, None);
             let s150: i128 = s1 as i128;
-            let s151: i128 = s150.wrapping_add((3i128));
+            let s151: i128 = s150.wrapping_add(3i128);
             let s152: u128 = ((s151 >> 0) as u128) & 0x1f;
             let v153 = b.konst(Width::new(8), 0x0);
             let v154 = b.concat(v149, v153);
@@ -22661,7 +22661,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -22697,7 +22697,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -22733,7 +22733,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -22769,7 +22769,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -22814,7 +22814,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -22850,7 +22850,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -22886,7 +22886,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -22922,7 +22922,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -22937,7 +22937,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v171 = if s167 { v166 } else { v170 };
             let v172 = st.load(b, v171, 1, None);
             let s173: i128 = s1 as i128;
-            let s174: i128 = s173.wrapping_add((4i128));
+            let s174: i128 = s173.wrapping_add(4i128);
             let s175: u128 = ((s174 >> 0) as u128) & 0x1f;
             let v176 = b.konst(Width::new(24), 0x0);
             let v177 = b.concat(v172, v176);
@@ -22981,7 +22981,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -23017,7 +23017,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -23053,7 +23053,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -23089,7 +23089,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -23111,7 +23111,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v179 = if s175 { v174 } else { v178 };
             let v180 = st.load(b, v179, 1, None);
             let s181: i128 = s1 as i128;
-            let s182: i128 = s181.wrapping_add((4i128));
+            let s182: i128 = s181.wrapping_add(4i128);
             let s183: u128 = ((s182 >> 0) as u128) & 0x1f;
             let v184 = b.konst(Width::new(16), 0x0);
             let v185 = b.concat(v180, v184);
@@ -23156,7 +23156,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -23192,7 +23192,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -23228,7 +23228,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -23264,7 +23264,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -23293,7 +23293,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v187 = if s183 { v182 } else { v186 };
             let v188 = st.load(b, v187, 1, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((4i128));
+            let s190: i128 = s189.wrapping_add(4i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = b.konst(Width::new(8), 0x0);
             let v193 = b.concat(v188, v192);
@@ -23339,7 +23339,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -23375,7 +23375,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -23411,7 +23411,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -23447,7 +23447,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -23483,7 +23483,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -23528,7 +23528,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -23564,7 +23564,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -23600,7 +23600,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -23636,7 +23636,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -23672,7 +23672,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -23687,7 +23687,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v210 = if s206 { v205 } else { v209 };
             let v211 = st.load(b, v210, 1, None);
             let s212: i128 = s1 as i128;
-            let s213: i128 = s212.wrapping_add((5i128));
+            let s213: i128 = s212.wrapping_add(5i128);
             let s214: u128 = ((s213 >> 0) as u128) & 0x1f;
             let v215 = b.konst(Width::new(24), 0x0);
             let v216 = b.concat(v211, v215);
@@ -23731,7 +23731,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -23767,7 +23767,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -23803,7 +23803,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -23839,7 +23839,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -23875,7 +23875,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -23897,7 +23897,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v218 = if s214 { v213 } else { v217 };
             let v219 = st.load(b, v218, 1, None);
             let s220: i128 = s1 as i128;
-            let s221: i128 = s220.wrapping_add((5i128));
+            let s221: i128 = s220.wrapping_add(5i128);
             let s222: u128 = ((s221 >> 0) as u128) & 0x1f;
             let v223 = b.konst(Width::new(16), 0x0);
             let v224 = b.concat(v219, v223);
@@ -23942,7 +23942,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -23978,7 +23978,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -24014,7 +24014,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -24050,7 +24050,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -24086,7 +24086,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -24115,7 +24115,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v226 = if s222 { v221 } else { v225 };
             let v227 = st.load(b, v226, 1, None);
             let s228: i128 = s1 as i128;
-            let s229: i128 = s228.wrapping_add((5i128));
+            let s229: i128 = s228.wrapping_add(5i128);
             let s230: u128 = ((s229 >> 0) as u128) & 0x1f;
             let v231 = b.konst(Width::new(8), 0x0);
             let v232 = b.concat(v227, v231);
@@ -24161,7 +24161,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -24197,7 +24197,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -24233,7 +24233,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -24269,7 +24269,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -24305,7 +24305,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -24341,7 +24341,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -24386,7 +24386,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -24422,7 +24422,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -24458,7 +24458,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -24494,7 +24494,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -24530,7 +24530,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -24566,7 +24566,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -24581,7 +24581,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v249 = if s245 { v244 } else { v248 };
             let v250 = st.load(b, v249, 1, None);
             let s251: i128 = s1 as i128;
-            let s252: i128 = s251.wrapping_add((6i128));
+            let s252: i128 = s251.wrapping_add(6i128);
             let s253: u128 = ((s252 >> 0) as u128) & 0x1f;
             let v254 = b.konst(Width::new(24), 0x0);
             let v255 = b.concat(v250, v254);
@@ -24625,7 +24625,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -24661,7 +24661,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -24697,7 +24697,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -24733,7 +24733,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -24769,7 +24769,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -24805,7 +24805,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -24827,7 +24827,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v257 = if s253 { v252 } else { v256 };
             let v258 = st.load(b, v257, 1, None);
             let s259: i128 = s1 as i128;
-            let s260: i128 = s259.wrapping_add((6i128));
+            let s260: i128 = s259.wrapping_add(6i128);
             let s261: u128 = ((s260 >> 0) as u128) & 0x1f;
             let v262 = b.konst(Width::new(16), 0x0);
             let v263 = b.concat(v258, v262);
@@ -24872,7 +24872,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -24908,7 +24908,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -24944,7 +24944,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -24980,7 +24980,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -25016,7 +25016,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -25052,7 +25052,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -25081,7 +25081,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v265 = if s261 { v260 } else { v264 };
             let v266 = st.load(b, v265, 1, None);
             let s267: i128 = s1 as i128;
-            let s268: i128 = s267.wrapping_add((6i128));
+            let s268: i128 = s267.wrapping_add(6i128);
             let s269: u128 = ((s268 >> 0) as u128) & 0x1f;
             let v270 = b.konst(Width::new(8), 0x0);
             let v271 = b.concat(v266, v270);
@@ -25127,7 +25127,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -25163,7 +25163,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -25199,7 +25199,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -25235,7 +25235,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -25271,7 +25271,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -25307,7 +25307,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -25343,7 +25343,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v273 = if s269 { v268 } else { v272 };
             let v274 = st.load(b, v273, 1, None);
             let s275: i128 = s1 as i128;
-            let s276: i128 = s275.wrapping_add((6i128));
+            let s276: i128 = s275.wrapping_add(6i128);
             let s277: u128 = ((s276 >> 0) as u128) & 0x1f;
             let v278 = b.concat(v266, v274);
             let v279 = b.concat(v258, v278);
@@ -25388,7 +25388,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -25424,7 +25424,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -25460,7 +25460,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -25496,7 +25496,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -25532,7 +25532,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -25568,7 +25568,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -25604,7 +25604,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v273 = if s269 { v268 } else { v272 };
             let v274 = st.load(b, v273, 1, None);
             let s275: i128 = s1 as i128;
-            let s276: i128 = s275.wrapping_add((6i128));
+            let s276: i128 = s275.wrapping_add(6i128);
             let s277: u128 = ((s276 >> 0) as u128) & 0x1f;
             let v278 = b.concat(v266, v274);
             let v279 = b.concat(v258, v278);
@@ -25619,7 +25619,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v288 = if s284 { v283 } else { v287 };
             let v289 = st.load(b, v288, 1, None);
             let s290: i128 = s1 as i128;
-            let s291: i128 = s290.wrapping_add((7i128));
+            let s291: i128 = s290.wrapping_add(7i128);
             let s292: u128 = ((s291 >> 0) as u128) & 0x1f;
             let v293 = b.konst(Width::new(24), 0x0);
             let v294 = b.concat(v289, v293);
@@ -25663,7 +25663,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -25699,7 +25699,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -25735,7 +25735,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -25771,7 +25771,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -25807,7 +25807,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -25843,7 +25843,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -25879,7 +25879,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v273 = if s269 { v268 } else { v272 };
             let v274 = st.load(b, v273, 1, None);
             let s275: i128 = s1 as i128;
-            let s276: i128 = s275.wrapping_add((6i128));
+            let s276: i128 = s275.wrapping_add(6i128);
             let s277: u128 = ((s276 >> 0) as u128) & 0x1f;
             let v278 = b.concat(v266, v274);
             let v279 = b.concat(v258, v278);
@@ -25901,7 +25901,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v296 = if s292 { v291 } else { v295 };
             let v297 = st.load(b, v296, 1, None);
             let s298: i128 = s1 as i128;
-            let s299: i128 = s298.wrapping_add((7i128));
+            let s299: i128 = s298.wrapping_add(7i128);
             let s300: u128 = ((s299 >> 0) as u128) & 0x1f;
             let v301 = b.konst(Width::new(16), 0x0);
             let v302 = b.concat(v297, v301);
@@ -25946,7 +25946,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v39 = if s35 { v34 } else { v38 };
             let v40 = st.load(b, v39, 1, None);
             let s41: i128 = s1 as i128;
-            let s42: i128 = s41.wrapping_add((0i128));
+            let s42: i128 = s41.wrapping_add(0i128);
             let s43: u128 = ((s42 >> 0) as u128) & 0x1f;
             let v44 = b.concat(v32, v40);
             let v45 = b.concat(v24, v44);
@@ -25982,7 +25982,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v78 = if s74 { v73 } else { v77 };
             let v79 = st.load(b, v78, 1, None);
             let s80: i128 = s1 as i128;
-            let s81: i128 = s80.wrapping_add((1i128));
+            let s81: i128 = s80.wrapping_add(1i128);
             let s82: u128 = ((s81 >> 0) as u128) & 0x1f;
             let v83 = b.concat(v71, v79);
             let v84 = b.concat(v63, v83);
@@ -26018,7 +26018,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v117 = if s113 { v112 } else { v116 };
             let v118 = st.load(b, v117, 1, None);
             let s119: i128 = s1 as i128;
-            let s120: i128 = s119.wrapping_add((2i128));
+            let s120: i128 = s119.wrapping_add(2i128);
             let s121: u128 = ((s120 >> 0) as u128) & 0x1f;
             let v122 = b.concat(v110, v118);
             let v123 = b.concat(v102, v122);
@@ -26054,7 +26054,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v156 = if s152 { v151 } else { v155 };
             let v157 = st.load(b, v156, 1, None);
             let s158: i128 = s1 as i128;
-            let s159: i128 = s158.wrapping_add((3i128));
+            let s159: i128 = s158.wrapping_add(3i128);
             let s160: u128 = ((s159 >> 0) as u128) & 0x1f;
             let v161 = b.concat(v149, v157);
             let v162 = b.concat(v141, v161);
@@ -26090,7 +26090,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v195 = if s191 { v190 } else { v194 };
             let v196 = st.load(b, v195, 1, None);
             let s197: i128 = s1 as i128;
-            let s198: i128 = s197.wrapping_add((4i128));
+            let s198: i128 = s197.wrapping_add(4i128);
             let s199: u128 = ((s198 >> 0) as u128) & 0x1f;
             let v200 = b.concat(v188, v196);
             let v201 = b.concat(v180, v200);
@@ -26126,7 +26126,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v234 = if s230 { v229 } else { v233 };
             let v235 = st.load(b, v234, 1, None);
             let s236: i128 = s1 as i128;
-            let s237: i128 = s236.wrapping_add((5i128));
+            let s237: i128 = s236.wrapping_add(5i128);
             let s238: u128 = ((s237 >> 0) as u128) & 0x1f;
             let v239 = b.concat(v227, v235);
             let v240 = b.concat(v219, v239);
@@ -26162,7 +26162,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v273 = if s269 { v268 } else { v272 };
             let v274 = st.load(b, v273, 1, None);
             let s275: i128 = s1 as i128;
-            let s276: i128 = s275.wrapping_add((6i128));
+            let s276: i128 = s275.wrapping_add(6i128);
             let s277: u128 = ((s276 >> 0) as u128) & 0x1f;
             let v278 = b.concat(v266, v274);
             let v279 = b.concat(v258, v278);
@@ -26191,7 +26191,7 @@ pub(super) fn Lswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let v304 = if s300 { v299 } else { v303 };
             let v305 = st.load(b, v304, 1, None);
             let s306: i128 = s1 as i128;
-            let s307: i128 = s306.wrapping_add((7i128));
+            let s307: i128 = s306.wrapping_add(7i128);
             let s308: u128 = ((s307 >> 0) as u128) & 0x1f;
             let v309 = b.konst(Width::new(8), 0x0);
             let v310 = b.concat(v305, v309);
@@ -26223,7 +26223,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26235,7 +26235,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -26247,7 +26247,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -26259,7 +26259,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -26271,7 +26271,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -26283,7 +26283,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -26295,7 +26295,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -26307,7 +26307,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -26319,7 +26319,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -26331,7 +26331,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -26343,7 +26343,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -26355,7 +26355,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -26367,7 +26367,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -26379,7 +26379,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -26391,7 +26391,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -26403,7 +26403,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -26415,7 +26415,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -26427,7 +26427,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -26439,7 +26439,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -26451,7 +26451,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -26463,7 +26463,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -26475,7 +26475,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -26487,7 +26487,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -26499,7 +26499,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -26511,7 +26511,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -26523,7 +26523,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v308 = b.extract(v300, 24, Width::new(8));
             st.store(b, v307, 1, v308, None);
             let s309: i128 = s1 as i128;
-            let s310: i128 = s309.wrapping_add((6i128));
+            let s310: i128 = s309.wrapping_add(6i128);
             let s311: u128 = ((s310 >> 0) as u128) & 0x1f;
             let v312 = st.gpr(b, (s311) as u8);
             let v313 = b.konst(Width::new(64), 0x19);
@@ -26535,7 +26535,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v320 = b.extract(v312, 16, Width::new(8));
             st.store(b, v319, 1, v320, None);
             let s321: i128 = s1 as i128;
-            let s322: i128 = s321.wrapping_add((6i128));
+            let s322: i128 = s321.wrapping_add(6i128);
             let s323: u128 = ((s322 >> 0) as u128) & 0x1f;
             let v324 = st.gpr(b, (s323) as u8);
             let v325 = b.konst(Width::new(64), 0x1a);
@@ -26547,7 +26547,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v332 = b.extract(v324, 8, Width::new(8));
             st.store(b, v331, 1, v332, None);
             let s333: i128 = s1 as i128;
-            let s334: i128 = s333.wrapping_add((6i128));
+            let s334: i128 = s333.wrapping_add(6i128);
             let s335: u128 = ((s334 >> 0) as u128) & 0x1f;
             let v336 = st.gpr(b, (s335) as u8);
             let v337 = b.konst(Width::new(64), 0x1b);
@@ -26559,7 +26559,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v344 = b.extract(v336, 0, Width::new(8));
             st.store(b, v343, 1, v344, None);
             let s345: i128 = s1 as i128;
-            let s346: i128 = s345.wrapping_add((7i128));
+            let s346: i128 = s345.wrapping_add(7i128);
             let s347: u128 = ((s346 >> 0) as u128) & 0x1f;
             let v348 = st.gpr(b, (s347) as u8);
             let v349 = b.konst(Width::new(64), 0x1c);
@@ -26571,7 +26571,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v356 = b.extract(v348, 24, Width::new(8));
             st.store(b, v355, 1, v356, None);
             let s357: i128 = s1 as i128;
-            let s358: i128 = s357.wrapping_add((7i128));
+            let s358: i128 = s357.wrapping_add(7i128);
             let s359: u128 = ((s358 >> 0) as u128) & 0x1f;
             let v360 = st.gpr(b, (s359) as u8);
             let v361 = b.konst(Width::new(64), 0x1d);
@@ -26583,7 +26583,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v368 = b.extract(v360, 16, Width::new(8));
             st.store(b, v367, 1, v368, None);
             let s369: i128 = s1 as i128;
-            let s370: i128 = s369.wrapping_add((7i128));
+            let s370: i128 = s369.wrapping_add(7i128);
             let s371: u128 = ((s370 >> 0) as u128) & 0x1f;
             let v372 = st.gpr(b, (s371) as u8);
             let v373 = b.konst(Width::new(64), 0x1e);
@@ -26595,7 +26595,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v380 = b.extract(v372, 8, Width::new(8));
             st.store(b, v379, 1, v380, None);
             let s381: i128 = s1 as i128;
-            let s382: i128 = s381.wrapping_add((7i128));
+            let s382: i128 = s381.wrapping_add(7i128);
             let s383: u128 = ((s382 >> 0) as u128) & 0x1f;
             let v384 = st.gpr(b, (s383) as u8);
             let v385 = b.konst(Width::new(64), 0x1f);
@@ -26616,7 +26616,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26637,7 +26637,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26649,7 +26649,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -26670,7 +26670,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26682,7 +26682,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -26694,7 +26694,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -26715,7 +26715,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26727,7 +26727,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -26739,7 +26739,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -26751,7 +26751,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -26772,7 +26772,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26784,7 +26784,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -26796,7 +26796,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -26808,7 +26808,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -26820,7 +26820,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -26841,7 +26841,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26853,7 +26853,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -26865,7 +26865,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -26877,7 +26877,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -26889,7 +26889,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -26901,7 +26901,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -26922,7 +26922,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -26934,7 +26934,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -26946,7 +26946,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -26958,7 +26958,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -26970,7 +26970,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -26982,7 +26982,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -26994,7 +26994,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27015,7 +27015,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -27027,7 +27027,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -27039,7 +27039,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -27051,7 +27051,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -27063,7 +27063,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -27075,7 +27075,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -27087,7 +27087,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27099,7 +27099,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -27120,7 +27120,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -27132,7 +27132,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -27144,7 +27144,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -27156,7 +27156,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -27168,7 +27168,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -27180,7 +27180,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -27192,7 +27192,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27204,7 +27204,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -27216,7 +27216,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -27237,7 +27237,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -27249,7 +27249,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -27261,7 +27261,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -27273,7 +27273,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -27285,7 +27285,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -27297,7 +27297,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -27309,7 +27309,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27321,7 +27321,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -27333,7 +27333,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -27345,7 +27345,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -27366,7 +27366,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -27378,7 +27378,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -27390,7 +27390,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -27402,7 +27402,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -27414,7 +27414,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -27426,7 +27426,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -27438,7 +27438,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27450,7 +27450,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -27462,7 +27462,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -27474,7 +27474,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -27486,7 +27486,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -27507,7 +27507,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -27519,7 +27519,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -27531,7 +27531,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -27543,7 +27543,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -27555,7 +27555,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -27567,7 +27567,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -27579,7 +27579,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27591,7 +27591,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -27603,7 +27603,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -27615,7 +27615,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -27627,7 +27627,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -27639,7 +27639,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -27660,7 +27660,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -27672,7 +27672,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -27684,7 +27684,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -27696,7 +27696,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -27708,7 +27708,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -27720,7 +27720,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -27732,7 +27732,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27744,7 +27744,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -27756,7 +27756,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -27768,7 +27768,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -27780,7 +27780,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -27792,7 +27792,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -27804,7 +27804,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -27825,7 +27825,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -27837,7 +27837,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -27849,7 +27849,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -27861,7 +27861,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -27873,7 +27873,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -27885,7 +27885,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -27897,7 +27897,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -27909,7 +27909,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -27921,7 +27921,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -27933,7 +27933,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -27945,7 +27945,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -27957,7 +27957,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -27969,7 +27969,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -27981,7 +27981,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -28002,7 +28002,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -28014,7 +28014,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -28026,7 +28026,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -28038,7 +28038,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -28050,7 +28050,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -28062,7 +28062,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -28074,7 +28074,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -28086,7 +28086,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -28098,7 +28098,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -28110,7 +28110,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -28122,7 +28122,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -28134,7 +28134,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -28146,7 +28146,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -28158,7 +28158,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -28170,7 +28170,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -28191,7 +28191,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -28203,7 +28203,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -28215,7 +28215,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -28227,7 +28227,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -28239,7 +28239,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -28251,7 +28251,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -28263,7 +28263,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -28275,7 +28275,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -28287,7 +28287,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -28299,7 +28299,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -28311,7 +28311,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -28323,7 +28323,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -28335,7 +28335,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -28347,7 +28347,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -28359,7 +28359,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -28371,7 +28371,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -28392,7 +28392,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -28404,7 +28404,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -28416,7 +28416,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -28428,7 +28428,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -28440,7 +28440,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -28452,7 +28452,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -28464,7 +28464,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -28476,7 +28476,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -28488,7 +28488,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -28500,7 +28500,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -28512,7 +28512,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -28524,7 +28524,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -28536,7 +28536,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -28548,7 +28548,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -28560,7 +28560,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -28572,7 +28572,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -28584,7 +28584,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -28605,7 +28605,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -28617,7 +28617,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -28629,7 +28629,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -28641,7 +28641,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -28653,7 +28653,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -28665,7 +28665,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -28677,7 +28677,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -28689,7 +28689,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -28701,7 +28701,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -28713,7 +28713,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -28725,7 +28725,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -28737,7 +28737,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -28749,7 +28749,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -28761,7 +28761,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -28773,7 +28773,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -28785,7 +28785,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -28797,7 +28797,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -28809,7 +28809,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -28830,7 +28830,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -28842,7 +28842,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -28854,7 +28854,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -28866,7 +28866,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -28878,7 +28878,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -28890,7 +28890,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -28902,7 +28902,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -28914,7 +28914,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -28926,7 +28926,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -28938,7 +28938,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -28950,7 +28950,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -28962,7 +28962,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -28974,7 +28974,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -28986,7 +28986,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -28998,7 +28998,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -29010,7 +29010,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -29022,7 +29022,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -29034,7 +29034,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -29046,7 +29046,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -29067,7 +29067,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -29079,7 +29079,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -29091,7 +29091,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -29103,7 +29103,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -29115,7 +29115,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -29127,7 +29127,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -29139,7 +29139,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -29151,7 +29151,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -29163,7 +29163,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -29175,7 +29175,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -29187,7 +29187,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -29199,7 +29199,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -29211,7 +29211,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -29223,7 +29223,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -29235,7 +29235,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -29247,7 +29247,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -29259,7 +29259,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -29271,7 +29271,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -29283,7 +29283,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -29295,7 +29295,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -29316,7 +29316,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -29328,7 +29328,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -29340,7 +29340,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -29352,7 +29352,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -29364,7 +29364,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -29376,7 +29376,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -29388,7 +29388,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -29400,7 +29400,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -29412,7 +29412,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -29424,7 +29424,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -29436,7 +29436,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -29448,7 +29448,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -29460,7 +29460,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -29472,7 +29472,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -29484,7 +29484,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -29496,7 +29496,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -29508,7 +29508,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -29520,7 +29520,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -29532,7 +29532,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -29544,7 +29544,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -29556,7 +29556,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -29577,7 +29577,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -29589,7 +29589,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -29601,7 +29601,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -29613,7 +29613,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -29625,7 +29625,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -29637,7 +29637,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -29649,7 +29649,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -29661,7 +29661,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -29673,7 +29673,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -29685,7 +29685,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -29697,7 +29697,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -29709,7 +29709,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -29721,7 +29721,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -29733,7 +29733,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -29745,7 +29745,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -29757,7 +29757,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -29769,7 +29769,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -29781,7 +29781,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -29793,7 +29793,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -29805,7 +29805,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -29817,7 +29817,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -29829,7 +29829,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -29850,7 +29850,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -29862,7 +29862,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -29874,7 +29874,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -29886,7 +29886,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -29898,7 +29898,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -29910,7 +29910,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -29922,7 +29922,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -29934,7 +29934,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -29946,7 +29946,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -29958,7 +29958,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -29970,7 +29970,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -29982,7 +29982,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -29994,7 +29994,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -30006,7 +30006,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -30018,7 +30018,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -30030,7 +30030,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -30042,7 +30042,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -30054,7 +30054,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -30066,7 +30066,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -30078,7 +30078,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -30090,7 +30090,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -30102,7 +30102,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -30114,7 +30114,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -30135,7 +30135,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -30147,7 +30147,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -30159,7 +30159,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -30171,7 +30171,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -30183,7 +30183,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -30195,7 +30195,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -30207,7 +30207,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -30219,7 +30219,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -30231,7 +30231,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -30243,7 +30243,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -30255,7 +30255,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -30267,7 +30267,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -30279,7 +30279,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -30291,7 +30291,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -30303,7 +30303,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -30315,7 +30315,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -30327,7 +30327,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -30339,7 +30339,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -30351,7 +30351,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -30363,7 +30363,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -30375,7 +30375,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -30387,7 +30387,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -30399,7 +30399,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -30411,7 +30411,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -30432,7 +30432,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -30444,7 +30444,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -30456,7 +30456,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -30468,7 +30468,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -30480,7 +30480,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -30492,7 +30492,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -30504,7 +30504,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -30516,7 +30516,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -30528,7 +30528,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -30540,7 +30540,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -30552,7 +30552,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -30564,7 +30564,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -30576,7 +30576,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -30588,7 +30588,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -30600,7 +30600,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -30612,7 +30612,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -30624,7 +30624,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -30636,7 +30636,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -30648,7 +30648,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -30660,7 +30660,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -30672,7 +30672,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -30684,7 +30684,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -30696,7 +30696,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -30708,7 +30708,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -30720,7 +30720,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -30741,7 +30741,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -30753,7 +30753,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -30765,7 +30765,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -30777,7 +30777,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -30789,7 +30789,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -30801,7 +30801,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -30813,7 +30813,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -30825,7 +30825,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -30837,7 +30837,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -30849,7 +30849,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -30861,7 +30861,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -30873,7 +30873,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -30885,7 +30885,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -30897,7 +30897,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -30909,7 +30909,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -30921,7 +30921,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -30933,7 +30933,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -30945,7 +30945,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -30957,7 +30957,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -30969,7 +30969,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -30981,7 +30981,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -30993,7 +30993,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -31005,7 +31005,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -31017,7 +31017,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -31029,7 +31029,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -31041,7 +31041,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v308 = b.extract(v300, 24, Width::new(8));
             st.store(b, v307, 1, v308, None);
             let s309: i128 = s1 as i128;
-            let s310: i128 = s309.wrapping_add((6i128));
+            let s310: i128 = s309.wrapping_add(6i128);
             let s311: u128 = ((s310 >> 0) as u128) & 0x1f;
             let v312 = st.gpr(b, (s311) as u8);
             let v313 = b.konst(Width::new(64), 0x19);
@@ -31062,7 +31062,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -31074,7 +31074,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -31086,7 +31086,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -31098,7 +31098,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -31110,7 +31110,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -31122,7 +31122,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -31134,7 +31134,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -31146,7 +31146,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -31158,7 +31158,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -31170,7 +31170,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -31182,7 +31182,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -31194,7 +31194,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -31206,7 +31206,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -31218,7 +31218,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -31230,7 +31230,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -31242,7 +31242,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -31254,7 +31254,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -31266,7 +31266,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -31278,7 +31278,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -31290,7 +31290,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -31302,7 +31302,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -31314,7 +31314,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -31326,7 +31326,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -31338,7 +31338,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -31350,7 +31350,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -31362,7 +31362,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v308 = b.extract(v300, 24, Width::new(8));
             st.store(b, v307, 1, v308, None);
             let s309: i128 = s1 as i128;
-            let s310: i128 = s309.wrapping_add((6i128));
+            let s310: i128 = s309.wrapping_add(6i128);
             let s311: u128 = ((s310 >> 0) as u128) & 0x1f;
             let v312 = st.gpr(b, (s311) as u8);
             let v313 = b.konst(Width::new(64), 0x19);
@@ -31374,7 +31374,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v320 = b.extract(v312, 16, Width::new(8));
             st.store(b, v319, 1, v320, None);
             let s321: i128 = s1 as i128;
-            let s322: i128 = s321.wrapping_add((6i128));
+            let s322: i128 = s321.wrapping_add(6i128);
             let s323: u128 = ((s322 >> 0) as u128) & 0x1f;
             let v324 = st.gpr(b, (s323) as u8);
             let v325 = b.konst(Width::new(64), 0x1a);
@@ -31395,7 +31395,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -31407,7 +31407,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -31419,7 +31419,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -31431,7 +31431,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -31443,7 +31443,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -31455,7 +31455,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -31467,7 +31467,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -31479,7 +31479,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -31491,7 +31491,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -31503,7 +31503,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -31515,7 +31515,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -31527,7 +31527,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -31539,7 +31539,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -31551,7 +31551,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -31563,7 +31563,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -31575,7 +31575,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -31587,7 +31587,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -31599,7 +31599,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -31611,7 +31611,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -31623,7 +31623,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -31635,7 +31635,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -31647,7 +31647,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -31659,7 +31659,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -31671,7 +31671,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -31683,7 +31683,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -31695,7 +31695,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v308 = b.extract(v300, 24, Width::new(8));
             st.store(b, v307, 1, v308, None);
             let s309: i128 = s1 as i128;
-            let s310: i128 = s309.wrapping_add((6i128));
+            let s310: i128 = s309.wrapping_add(6i128);
             let s311: u128 = ((s310 >> 0) as u128) & 0x1f;
             let v312 = st.gpr(b, (s311) as u8);
             let v313 = b.konst(Width::new(64), 0x19);
@@ -31707,7 +31707,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v320 = b.extract(v312, 16, Width::new(8));
             st.store(b, v319, 1, v320, None);
             let s321: i128 = s1 as i128;
-            let s322: i128 = s321.wrapping_add((6i128));
+            let s322: i128 = s321.wrapping_add(6i128);
             let s323: u128 = ((s322 >> 0) as u128) & 0x1f;
             let v324 = st.gpr(b, (s323) as u8);
             let v325 = b.konst(Width::new(64), 0x1a);
@@ -31719,7 +31719,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v332 = b.extract(v324, 8, Width::new(8));
             st.store(b, v331, 1, v332, None);
             let s333: i128 = s1 as i128;
-            let s334: i128 = s333.wrapping_add((6i128));
+            let s334: i128 = s333.wrapping_add(6i128);
             let s335: u128 = ((s334 >> 0) as u128) & 0x1f;
             let v336 = st.gpr(b, (s335) as u8);
             let v337 = b.konst(Width::new(64), 0x1b);
@@ -31740,7 +31740,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -31752,7 +31752,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -31764,7 +31764,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -31776,7 +31776,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -31788,7 +31788,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -31800,7 +31800,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -31812,7 +31812,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -31824,7 +31824,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -31836,7 +31836,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -31848,7 +31848,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -31860,7 +31860,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -31872,7 +31872,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -31884,7 +31884,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -31896,7 +31896,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -31908,7 +31908,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -31920,7 +31920,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -31932,7 +31932,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -31944,7 +31944,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -31956,7 +31956,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -31968,7 +31968,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -31980,7 +31980,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -31992,7 +31992,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -32004,7 +32004,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -32016,7 +32016,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -32028,7 +32028,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -32040,7 +32040,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v308 = b.extract(v300, 24, Width::new(8));
             st.store(b, v307, 1, v308, None);
             let s309: i128 = s1 as i128;
-            let s310: i128 = s309.wrapping_add((6i128));
+            let s310: i128 = s309.wrapping_add(6i128);
             let s311: u128 = ((s310 >> 0) as u128) & 0x1f;
             let v312 = st.gpr(b, (s311) as u8);
             let v313 = b.konst(Width::new(64), 0x19);
@@ -32052,7 +32052,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v320 = b.extract(v312, 16, Width::new(8));
             st.store(b, v319, 1, v320, None);
             let s321: i128 = s1 as i128;
-            let s322: i128 = s321.wrapping_add((6i128));
+            let s322: i128 = s321.wrapping_add(6i128);
             let s323: u128 = ((s322 >> 0) as u128) & 0x1f;
             let v324 = st.gpr(b, (s323) as u8);
             let v325 = b.konst(Width::new(64), 0x1a);
@@ -32064,7 +32064,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v332 = b.extract(v324, 8, Width::new(8));
             st.store(b, v331, 1, v332, None);
             let s333: i128 = s1 as i128;
-            let s334: i128 = s333.wrapping_add((6i128));
+            let s334: i128 = s333.wrapping_add(6i128);
             let s335: u128 = ((s334 >> 0) as u128) & 0x1f;
             let v336 = st.gpr(b, (s335) as u8);
             let v337 = b.konst(Width::new(64), 0x1b);
@@ -32076,7 +32076,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v344 = b.extract(v336, 0, Width::new(8));
             st.store(b, v343, 1, v344, None);
             let s345: i128 = s1 as i128;
-            let s346: i128 = s345.wrapping_add((7i128));
+            let s346: i128 = s345.wrapping_add(7i128);
             let s347: u128 = ((s346 >> 0) as u128) & 0x1f;
             let v348 = st.gpr(b, (s347) as u8);
             let v349 = b.konst(Width::new(64), 0x1c);
@@ -32097,7 +32097,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -32109,7 +32109,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -32121,7 +32121,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -32133,7 +32133,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -32145,7 +32145,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -32157,7 +32157,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -32169,7 +32169,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -32181,7 +32181,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -32193,7 +32193,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -32205,7 +32205,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -32217,7 +32217,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -32229,7 +32229,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -32241,7 +32241,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -32253,7 +32253,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -32265,7 +32265,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -32277,7 +32277,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -32289,7 +32289,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -32301,7 +32301,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -32313,7 +32313,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -32325,7 +32325,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -32337,7 +32337,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -32349,7 +32349,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -32361,7 +32361,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -32373,7 +32373,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -32385,7 +32385,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -32397,7 +32397,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v308 = b.extract(v300, 24, Width::new(8));
             st.store(b, v307, 1, v308, None);
             let s309: i128 = s1 as i128;
-            let s310: i128 = s309.wrapping_add((6i128));
+            let s310: i128 = s309.wrapping_add(6i128);
             let s311: u128 = ((s310 >> 0) as u128) & 0x1f;
             let v312 = st.gpr(b, (s311) as u8);
             let v313 = b.konst(Width::new(64), 0x19);
@@ -32409,7 +32409,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v320 = b.extract(v312, 16, Width::new(8));
             st.store(b, v319, 1, v320, None);
             let s321: i128 = s1 as i128;
-            let s322: i128 = s321.wrapping_add((6i128));
+            let s322: i128 = s321.wrapping_add(6i128);
             let s323: u128 = ((s322 >> 0) as u128) & 0x1f;
             let v324 = st.gpr(b, (s323) as u8);
             let v325 = b.konst(Width::new(64), 0x1a);
@@ -32421,7 +32421,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v332 = b.extract(v324, 8, Width::new(8));
             st.store(b, v331, 1, v332, None);
             let s333: i128 = s1 as i128;
-            let s334: i128 = s333.wrapping_add((6i128));
+            let s334: i128 = s333.wrapping_add(6i128);
             let s335: u128 = ((s334 >> 0) as u128) & 0x1f;
             let v336 = st.gpr(b, (s335) as u8);
             let v337 = b.konst(Width::new(64), 0x1b);
@@ -32433,7 +32433,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v344 = b.extract(v336, 0, Width::new(8));
             st.store(b, v343, 1, v344, None);
             let s345: i128 = s1 as i128;
-            let s346: i128 = s345.wrapping_add((7i128));
+            let s346: i128 = s345.wrapping_add(7i128);
             let s347: u128 = ((s346 >> 0) as u128) & 0x1f;
             let v348 = st.gpr(b, (s347) as u8);
             let v349 = b.konst(Width::new(64), 0x1c);
@@ -32445,7 +32445,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v356 = b.extract(v348, 24, Width::new(8));
             st.store(b, v355, 1, v356, None);
             let s357: i128 = s1 as i128;
-            let s358: i128 = s357.wrapping_add((7i128));
+            let s358: i128 = s357.wrapping_add(7i128);
             let s359: u128 = ((s358 >> 0) as u128) & 0x1f;
             let v360 = st.gpr(b, (s359) as u8);
             let v361 = b.konst(Width::new(64), 0x1d);
@@ -32466,7 +32466,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v7 = b.konst(Width::new(64), 0x0);
             let v8 = if s4 { v7 } else { v6 };
             let s9: i128 = s1 as i128;
-            let s10: i128 = s9.wrapping_add((0i128));
+            let s10: i128 = s9.wrapping_add(0i128);
             let s11: u128 = ((s10 >> 0) as u128) & 0x1f;
             let v12 = st.gpr(b, (s11) as u8);
             let v13 = b.konst(Width::new(64), 0x0);
@@ -32478,7 +32478,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v20 = b.extract(v12, 24, Width::new(8));
             st.store(b, v19, 1, v20, None);
             let s21: i128 = s1 as i128;
-            let s22: i128 = s21.wrapping_add((0i128));
+            let s22: i128 = s21.wrapping_add(0i128);
             let s23: u128 = ((s22 >> 0) as u128) & 0x1f;
             let v24 = st.gpr(b, (s23) as u8);
             let v25 = b.konst(Width::new(64), 0x1);
@@ -32490,7 +32490,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v32 = b.extract(v24, 16, Width::new(8));
             st.store(b, v31, 1, v32, None);
             let s33: i128 = s1 as i128;
-            let s34: i128 = s33.wrapping_add((0i128));
+            let s34: i128 = s33.wrapping_add(0i128);
             let s35: u128 = ((s34 >> 0) as u128) & 0x1f;
             let v36 = st.gpr(b, (s35) as u8);
             let v37 = b.konst(Width::new(64), 0x2);
@@ -32502,7 +32502,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v44 = b.extract(v36, 8, Width::new(8));
             st.store(b, v43, 1, v44, None);
             let s45: i128 = s1 as i128;
-            let s46: i128 = s45.wrapping_add((0i128));
+            let s46: i128 = s45.wrapping_add(0i128);
             let s47: u128 = ((s46 >> 0) as u128) & 0x1f;
             let v48 = st.gpr(b, (s47) as u8);
             let v49 = b.konst(Width::new(64), 0x3);
@@ -32514,7 +32514,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v56 = b.extract(v48, 0, Width::new(8));
             st.store(b, v55, 1, v56, None);
             let s57: i128 = s1 as i128;
-            let s58: i128 = s57.wrapping_add((1i128));
+            let s58: i128 = s57.wrapping_add(1i128);
             let s59: u128 = ((s58 >> 0) as u128) & 0x1f;
             let v60 = st.gpr(b, (s59) as u8);
             let v61 = b.konst(Width::new(64), 0x4);
@@ -32526,7 +32526,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v68 = b.extract(v60, 24, Width::new(8));
             st.store(b, v67, 1, v68, None);
             let s69: i128 = s1 as i128;
-            let s70: i128 = s69.wrapping_add((1i128));
+            let s70: i128 = s69.wrapping_add(1i128);
             let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
             let v72 = st.gpr(b, (s71) as u8);
             let v73 = b.konst(Width::new(64), 0x5);
@@ -32538,7 +32538,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v80 = b.extract(v72, 16, Width::new(8));
             st.store(b, v79, 1, v80, None);
             let s81: i128 = s1 as i128;
-            let s82: i128 = s81.wrapping_add((1i128));
+            let s82: i128 = s81.wrapping_add(1i128);
             let s83: u128 = ((s82 >> 0) as u128) & 0x1f;
             let v84 = st.gpr(b, (s83) as u8);
             let v85 = b.konst(Width::new(64), 0x6);
@@ -32550,7 +32550,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v92 = b.extract(v84, 8, Width::new(8));
             st.store(b, v91, 1, v92, None);
             let s93: i128 = s1 as i128;
-            let s94: i128 = s93.wrapping_add((1i128));
+            let s94: i128 = s93.wrapping_add(1i128);
             let s95: u128 = ((s94 >> 0) as u128) & 0x1f;
             let v96 = st.gpr(b, (s95) as u8);
             let v97 = b.konst(Width::new(64), 0x7);
@@ -32562,7 +32562,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v104 = b.extract(v96, 0, Width::new(8));
             st.store(b, v103, 1, v104, None);
             let s105: i128 = s1 as i128;
-            let s106: i128 = s105.wrapping_add((2i128));
+            let s106: i128 = s105.wrapping_add(2i128);
             let s107: u128 = ((s106 >> 0) as u128) & 0x1f;
             let v108 = st.gpr(b, (s107) as u8);
             let v109 = b.konst(Width::new(64), 0x8);
@@ -32574,7 +32574,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v116 = b.extract(v108, 24, Width::new(8));
             st.store(b, v115, 1, v116, None);
             let s117: i128 = s1 as i128;
-            let s118: i128 = s117.wrapping_add((2i128));
+            let s118: i128 = s117.wrapping_add(2i128);
             let s119: u128 = ((s118 >> 0) as u128) & 0x1f;
             let v120 = st.gpr(b, (s119) as u8);
             let v121 = b.konst(Width::new(64), 0x9);
@@ -32586,7 +32586,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v128 = b.extract(v120, 16, Width::new(8));
             st.store(b, v127, 1, v128, None);
             let s129: i128 = s1 as i128;
-            let s130: i128 = s129.wrapping_add((2i128));
+            let s130: i128 = s129.wrapping_add(2i128);
             let s131: u128 = ((s130 >> 0) as u128) & 0x1f;
             let v132 = st.gpr(b, (s131) as u8);
             let v133 = b.konst(Width::new(64), 0xa);
@@ -32598,7 +32598,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v140 = b.extract(v132, 8, Width::new(8));
             st.store(b, v139, 1, v140, None);
             let s141: i128 = s1 as i128;
-            let s142: i128 = s141.wrapping_add((2i128));
+            let s142: i128 = s141.wrapping_add(2i128);
             let s143: u128 = ((s142 >> 0) as u128) & 0x1f;
             let v144 = st.gpr(b, (s143) as u8);
             let v145 = b.konst(Width::new(64), 0xb);
@@ -32610,7 +32610,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v152 = b.extract(v144, 0, Width::new(8));
             st.store(b, v151, 1, v152, None);
             let s153: i128 = s1 as i128;
-            let s154: i128 = s153.wrapping_add((3i128));
+            let s154: i128 = s153.wrapping_add(3i128);
             let s155: u128 = ((s154 >> 0) as u128) & 0x1f;
             let v156 = st.gpr(b, (s155) as u8);
             let v157 = b.konst(Width::new(64), 0xc);
@@ -32622,7 +32622,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v164 = b.extract(v156, 24, Width::new(8));
             st.store(b, v163, 1, v164, None);
             let s165: i128 = s1 as i128;
-            let s166: i128 = s165.wrapping_add((3i128));
+            let s166: i128 = s165.wrapping_add(3i128);
             let s167: u128 = ((s166 >> 0) as u128) & 0x1f;
             let v168 = st.gpr(b, (s167) as u8);
             let v169 = b.konst(Width::new(64), 0xd);
@@ -32634,7 +32634,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v176 = b.extract(v168, 16, Width::new(8));
             st.store(b, v175, 1, v176, None);
             let s177: i128 = s1 as i128;
-            let s178: i128 = s177.wrapping_add((3i128));
+            let s178: i128 = s177.wrapping_add(3i128);
             let s179: u128 = ((s178 >> 0) as u128) & 0x1f;
             let v180 = st.gpr(b, (s179) as u8);
             let v181 = b.konst(Width::new(64), 0xe);
@@ -32646,7 +32646,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v188 = b.extract(v180, 8, Width::new(8));
             st.store(b, v187, 1, v188, None);
             let s189: i128 = s1 as i128;
-            let s190: i128 = s189.wrapping_add((3i128));
+            let s190: i128 = s189.wrapping_add(3i128);
             let s191: u128 = ((s190 >> 0) as u128) & 0x1f;
             let v192 = st.gpr(b, (s191) as u8);
             let v193 = b.konst(Width::new(64), 0xf);
@@ -32658,7 +32658,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v200 = b.extract(v192, 0, Width::new(8));
             st.store(b, v199, 1, v200, None);
             let s201: i128 = s1 as i128;
-            let s202: i128 = s201.wrapping_add((4i128));
+            let s202: i128 = s201.wrapping_add(4i128);
             let s203: u128 = ((s202 >> 0) as u128) & 0x1f;
             let v204 = st.gpr(b, (s203) as u8);
             let v205 = b.konst(Width::new(64), 0x10);
@@ -32670,7 +32670,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v212 = b.extract(v204, 24, Width::new(8));
             st.store(b, v211, 1, v212, None);
             let s213: i128 = s1 as i128;
-            let s214: i128 = s213.wrapping_add((4i128));
+            let s214: i128 = s213.wrapping_add(4i128);
             let s215: u128 = ((s214 >> 0) as u128) & 0x1f;
             let v216 = st.gpr(b, (s215) as u8);
             let v217 = b.konst(Width::new(64), 0x11);
@@ -32682,7 +32682,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v224 = b.extract(v216, 16, Width::new(8));
             st.store(b, v223, 1, v224, None);
             let s225: i128 = s1 as i128;
-            let s226: i128 = s225.wrapping_add((4i128));
+            let s226: i128 = s225.wrapping_add(4i128);
             let s227: u128 = ((s226 >> 0) as u128) & 0x1f;
             let v228 = st.gpr(b, (s227) as u8);
             let v229 = b.konst(Width::new(64), 0x12);
@@ -32694,7 +32694,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v236 = b.extract(v228, 8, Width::new(8));
             st.store(b, v235, 1, v236, None);
             let s237: i128 = s1 as i128;
-            let s238: i128 = s237.wrapping_add((4i128));
+            let s238: i128 = s237.wrapping_add(4i128);
             let s239: u128 = ((s238 >> 0) as u128) & 0x1f;
             let v240 = st.gpr(b, (s239) as u8);
             let v241 = b.konst(Width::new(64), 0x13);
@@ -32706,7 +32706,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v248 = b.extract(v240, 0, Width::new(8));
             st.store(b, v247, 1, v248, None);
             let s249: i128 = s1 as i128;
-            let s250: i128 = s249.wrapping_add((5i128));
+            let s250: i128 = s249.wrapping_add(5i128);
             let s251: u128 = ((s250 >> 0) as u128) & 0x1f;
             let v252 = st.gpr(b, (s251) as u8);
             let v253 = b.konst(Width::new(64), 0x14);
@@ -32718,7 +32718,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v260 = b.extract(v252, 24, Width::new(8));
             st.store(b, v259, 1, v260, None);
             let s261: i128 = s1 as i128;
-            let s262: i128 = s261.wrapping_add((5i128));
+            let s262: i128 = s261.wrapping_add(5i128);
             let s263: u128 = ((s262 >> 0) as u128) & 0x1f;
             let v264 = st.gpr(b, (s263) as u8);
             let v265 = b.konst(Width::new(64), 0x15);
@@ -32730,7 +32730,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v272 = b.extract(v264, 16, Width::new(8));
             st.store(b, v271, 1, v272, None);
             let s273: i128 = s1 as i128;
-            let s274: i128 = s273.wrapping_add((5i128));
+            let s274: i128 = s273.wrapping_add(5i128);
             let s275: u128 = ((s274 >> 0) as u128) & 0x1f;
             let v276 = st.gpr(b, (s275) as u8);
             let v277 = b.konst(Width::new(64), 0x16);
@@ -32742,7 +32742,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v284 = b.extract(v276, 8, Width::new(8));
             st.store(b, v283, 1, v284, None);
             let s285: i128 = s1 as i128;
-            let s286: i128 = s285.wrapping_add((5i128));
+            let s286: i128 = s285.wrapping_add(5i128);
             let s287: u128 = ((s286 >> 0) as u128) & 0x1f;
             let v288 = st.gpr(b, (s287) as u8);
             let v289 = b.konst(Width::new(64), 0x17);
@@ -32754,7 +32754,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v296 = b.extract(v288, 0, Width::new(8));
             st.store(b, v295, 1, v296, None);
             let s297: i128 = s1 as i128;
-            let s298: i128 = s297.wrapping_add((6i128));
+            let s298: i128 = s297.wrapping_add(6i128);
             let s299: u128 = ((s298 >> 0) as u128) & 0x1f;
             let v300 = st.gpr(b, (s299) as u8);
             let v301 = b.konst(Width::new(64), 0x18);
@@ -32766,7 +32766,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v308 = b.extract(v300, 24, Width::new(8));
             st.store(b, v307, 1, v308, None);
             let s309: i128 = s1 as i128;
-            let s310: i128 = s309.wrapping_add((6i128));
+            let s310: i128 = s309.wrapping_add(6i128);
             let s311: u128 = ((s310 >> 0) as u128) & 0x1f;
             let v312 = st.gpr(b, (s311) as u8);
             let v313 = b.konst(Width::new(64), 0x19);
@@ -32778,7 +32778,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v320 = b.extract(v312, 16, Width::new(8));
             st.store(b, v319, 1, v320, None);
             let s321: i128 = s1 as i128;
-            let s322: i128 = s321.wrapping_add((6i128));
+            let s322: i128 = s321.wrapping_add(6i128);
             let s323: u128 = ((s322 >> 0) as u128) & 0x1f;
             let v324 = st.gpr(b, (s323) as u8);
             let v325 = b.konst(Width::new(64), 0x1a);
@@ -32790,7 +32790,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v332 = b.extract(v324, 8, Width::new(8));
             st.store(b, v331, 1, v332, None);
             let s333: i128 = s1 as i128;
-            let s334: i128 = s333.wrapping_add((6i128));
+            let s334: i128 = s333.wrapping_add(6i128);
             let s335: u128 = ((s334 >> 0) as u128) & 0x1f;
             let v336 = st.gpr(b, (s335) as u8);
             let v337 = b.konst(Width::new(64), 0x1b);
@@ -32802,7 +32802,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v344 = b.extract(v336, 0, Width::new(8));
             st.store(b, v343, 1, v344, None);
             let s345: i128 = s1 as i128;
-            let s346: i128 = s345.wrapping_add((7i128));
+            let s346: i128 = s345.wrapping_add(7i128);
             let s347: u128 = ((s346 >> 0) as u128) & 0x1f;
             let v348 = st.gpr(b, (s347) as u8);
             let v349 = b.konst(Width::new(64), 0x1c);
@@ -32814,7 +32814,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v356 = b.extract(v348, 24, Width::new(8));
             st.store(b, v355, 1, v356, None);
             let s357: i128 = s1 as i128;
-            let s358: i128 = s357.wrapping_add((7i128));
+            let s358: i128 = s357.wrapping_add(7i128);
             let s359: u128 = ((s358 >> 0) as u128) & 0x1f;
             let v360 = st.gpr(b, (s359) as u8);
             let v361 = b.konst(Width::new(64), 0x1d);
@@ -32826,7 +32826,7 @@ pub(super) fn Stswi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let v368 = b.extract(v360, 16, Width::new(8));
             st.store(b, v367, 1, v368, None);
             let s369: i128 = s1 as i128;
-            let s370: i128 = s369.wrapping_add((7i128));
+            let s370: i128 = s369.wrapping_add(7i128);
             let s371: u128 = ((s370 >> 0) as u128) & 0x1f;
             let v372 = st.gpr(b, (s371) as u8);
             let v373 = b.konst(Width::new(64), 0x1e);
@@ -33618,7 +33618,7 @@ pub(super) fn Rldcl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s24: u128 = (s22 << 5) | s23;
     let s25: i128 = s24 as i128;
     let s26: u128 = rt::lshr(0xffffffffffffffffu128, s25);
-    let s27: bool = s25 <= (63i128);
+    let s27: bool = s25 <= 63i128;
     let s28: u128 = s26 & 0xffffffffffffffffu128;
     let s30: u128 = s26 | 0xffffffffffffffffu128;
     let s31: u128 = if s27 { s28 } else { s30 };
@@ -33702,9 +33702,9 @@ pub(super) fn Rldcr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s23: u128 = (w >> 6) & 0x1f;
     let s24: u128 = (s22 << 5) | s23;
     let s25: i128 = s24 as i128;
-    let s26: i128 = (63i128).wrapping_sub(s25);
+    let s26: i128 = 63i128.wrapping_sub(s25);
     let s27: u128 = rt::shl(0xffffffffffffffffu128, s26, 64);
-    let s28: bool = (0i128) <= s25;
+    let s28: bool = 0i128 <= s25;
     let s29: u128 = 0xffffffffffffffffu128 & s27;
     let s31: u128 = 0xffffffffffffffffu128 | s27;
     let s32: u128 = if s28 { s29 } else { s31 };
@@ -34341,7 +34341,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v67 = b.konst(Width::new(8), 0x0);
     let v68 = b.select(v55, v64, v67);
     let s69: i128 = s1 as i128;
-    let s70: i128 = s69.wrapping_add((0i128));
+    let s70: i128 = s69.wrapping_add(0i128);
     let s71: u128 = ((s70 >> 0) as u128) & 0x1f;
     let v72 = b.concat(v53, v68);
     let v73 = b.concat(v38, v72);
@@ -34394,7 +34394,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v130 = b.konst(Width::new(8), 0x0);
     let v131 = b.select(v118, v127, v130);
     let s132: i128 = s1 as i128;
-    let s133: i128 = s132.wrapping_add((1i128));
+    let s133: i128 = s132.wrapping_add(1i128);
     let s134: u128 = ((s133 >> 0) as u128) & 0x1f;
     let v135 = b.concat(v116, v131);
     let v136 = b.concat(v101, v135);
@@ -34447,7 +34447,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v193 = b.konst(Width::new(8), 0x0);
     let v194 = b.select(v181, v190, v193);
     let s195: i128 = s1 as i128;
-    let s196: i128 = s195.wrapping_add((2i128));
+    let s196: i128 = s195.wrapping_add(2i128);
     let s197: u128 = ((s196 >> 0) as u128) & 0x1f;
     let v198 = b.concat(v179, v194);
     let v199 = b.concat(v164, v198);
@@ -34500,7 +34500,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v256 = b.konst(Width::new(8), 0x0);
     let v257 = b.select(v244, v253, v256);
     let s258: i128 = s1 as i128;
-    let s259: i128 = s258.wrapping_add((3i128));
+    let s259: i128 = s258.wrapping_add(3i128);
     let s260: u128 = ((s259 >> 0) as u128) & 0x1f;
     let v261 = b.concat(v242, v257);
     let v262 = b.concat(v227, v261);
@@ -34553,7 +34553,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v319 = b.konst(Width::new(8), 0x0);
     let v320 = b.select(v307, v316, v319);
     let s321: i128 = s1 as i128;
-    let s322: i128 = s321.wrapping_add((4i128));
+    let s322: i128 = s321.wrapping_add(4i128);
     let s323: u128 = ((s322 >> 0) as u128) & 0x1f;
     let v324 = b.concat(v305, v320);
     let v325 = b.concat(v290, v324);
@@ -34606,7 +34606,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v382 = b.konst(Width::new(8), 0x0);
     let v383 = b.select(v370, v379, v382);
     let s384: i128 = s1 as i128;
-    let s385: i128 = s384.wrapping_add((5i128));
+    let s385: i128 = s384.wrapping_add(5i128);
     let s386: u128 = ((s385 >> 0) as u128) & 0x1f;
     let v387 = b.concat(v368, v383);
     let v388 = b.concat(v353, v387);
@@ -34659,7 +34659,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v445 = b.konst(Width::new(8), 0x0);
     let v446 = b.select(v433, v442, v445);
     let s447: i128 = s1 as i128;
-    let s448: i128 = s447.wrapping_add((6i128));
+    let s448: i128 = s447.wrapping_add(6i128);
     let s449: u128 = ((s448 >> 0) as u128) & 0x1f;
     let v450 = b.concat(v431, v446);
     let v451 = b.concat(v416, v450);
@@ -34712,7 +34712,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v508 = b.konst(Width::new(8), 0x0);
     let v509 = b.select(v496, v505, v508);
     let s510: i128 = s1 as i128;
-    let s511: i128 = s510.wrapping_add((7i128));
+    let s511: i128 = s510.wrapping_add(7i128);
     let s512: u128 = ((s511 >> 0) as u128) & 0x1f;
     let v513 = b.concat(v494, v509);
     let v514 = b.concat(v479, v513);
@@ -34765,7 +34765,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v571 = b.konst(Width::new(8), 0x0);
     let v572 = b.select(v559, v568, v571);
     let s573: i128 = s1 as i128;
-    let s574: i128 = s573.wrapping_add((8i128));
+    let s574: i128 = s573.wrapping_add(8i128);
     let s575: u128 = ((s574 >> 0) as u128) & 0x1f;
     let v576 = b.concat(v557, v572);
     let v577 = b.concat(v542, v576);
@@ -34818,7 +34818,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v634 = b.konst(Width::new(8), 0x0);
     let v635 = b.select(v622, v631, v634);
     let s636: i128 = s1 as i128;
-    let s637: i128 = s636.wrapping_add((9i128));
+    let s637: i128 = s636.wrapping_add(9i128);
     let s638: u128 = ((s637 >> 0) as u128) & 0x1f;
     let v639 = b.concat(v620, v635);
     let v640 = b.concat(v605, v639);
@@ -34871,7 +34871,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v697 = b.konst(Width::new(8), 0x0);
     let v698 = b.select(v685, v694, v697);
     let s699: i128 = s1 as i128;
-    let s700: i128 = s699.wrapping_add((10i128));
+    let s700: i128 = s699.wrapping_add(10i128);
     let s701: u128 = ((s700 >> 0) as u128) & 0x1f;
     let v702 = b.concat(v683, v698);
     let v703 = b.concat(v668, v702);
@@ -34924,7 +34924,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v760 = b.konst(Width::new(8), 0x0);
     let v761 = b.select(v748, v757, v760);
     let s762: i128 = s1 as i128;
-    let s763: i128 = s762.wrapping_add((11i128));
+    let s763: i128 = s762.wrapping_add(11i128);
     let s764: u128 = ((s763 >> 0) as u128) & 0x1f;
     let v765 = b.concat(v746, v761);
     let v766 = b.concat(v731, v765);
@@ -34977,7 +34977,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v823 = b.konst(Width::new(8), 0x0);
     let v824 = b.select(v811, v820, v823);
     let s825: i128 = s1 as i128;
-    let s826: i128 = s825.wrapping_add((12i128));
+    let s826: i128 = s825.wrapping_add(12i128);
     let s827: u128 = ((s826 >> 0) as u128) & 0x1f;
     let v828 = b.concat(v809, v824);
     let v829 = b.concat(v794, v828);
@@ -35030,7 +35030,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v886 = b.konst(Width::new(8), 0x0);
     let v887 = b.select(v874, v883, v886);
     let s888: i128 = s1 as i128;
-    let s889: i128 = s888.wrapping_add((13i128));
+    let s889: i128 = s888.wrapping_add(13i128);
     let s890: u128 = ((s889 >> 0) as u128) & 0x1f;
     let v891 = b.concat(v872, v887);
     let v892 = b.concat(v857, v891);
@@ -35083,7 +35083,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v949 = b.konst(Width::new(8), 0x0);
     let v950 = b.select(v937, v946, v949);
     let s951: i128 = s1 as i128;
-    let s952: i128 = s951.wrapping_add((14i128));
+    let s952: i128 = s951.wrapping_add(14i128);
     let s953: u128 = ((s952 >> 0) as u128) & 0x1f;
     let v954 = b.concat(v935, v950);
     let v955 = b.concat(v920, v954);
@@ -35136,7 +35136,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1012 = b.konst(Width::new(8), 0x0);
     let v1013 = b.select(v1000, v1009, v1012);
     let s1014: i128 = s1 as i128;
-    let s1015: i128 = s1014.wrapping_add((15i128));
+    let s1015: i128 = s1014.wrapping_add(15i128);
     let s1016: u128 = ((s1015 >> 0) as u128) & 0x1f;
     let v1017 = b.concat(v998, v1013);
     let v1018 = b.concat(v983, v1017);
@@ -35189,7 +35189,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1075 = b.konst(Width::new(8), 0x0);
     let v1076 = b.select(v1063, v1072, v1075);
     let s1077: i128 = s1 as i128;
-    let s1078: i128 = s1077.wrapping_add((16i128));
+    let s1078: i128 = s1077.wrapping_add(16i128);
     let s1079: u128 = ((s1078 >> 0) as u128) & 0x1f;
     let v1080 = b.concat(v1061, v1076);
     let v1081 = b.concat(v1046, v1080);
@@ -35242,7 +35242,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1138 = b.konst(Width::new(8), 0x0);
     let v1139 = b.select(v1126, v1135, v1138);
     let s1140: i128 = s1 as i128;
-    let s1141: i128 = s1140.wrapping_add((17i128));
+    let s1141: i128 = s1140.wrapping_add(17i128);
     let s1142: u128 = ((s1141 >> 0) as u128) & 0x1f;
     let v1143 = b.concat(v1124, v1139);
     let v1144 = b.concat(v1109, v1143);
@@ -35295,7 +35295,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1201 = b.konst(Width::new(8), 0x0);
     let v1202 = b.select(v1189, v1198, v1201);
     let s1203: i128 = s1 as i128;
-    let s1204: i128 = s1203.wrapping_add((18i128));
+    let s1204: i128 = s1203.wrapping_add(18i128);
     let s1205: u128 = ((s1204 >> 0) as u128) & 0x1f;
     let v1206 = b.concat(v1187, v1202);
     let v1207 = b.concat(v1172, v1206);
@@ -35348,7 +35348,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1264 = b.konst(Width::new(8), 0x0);
     let v1265 = b.select(v1252, v1261, v1264);
     let s1266: i128 = s1 as i128;
-    let s1267: i128 = s1266.wrapping_add((19i128));
+    let s1267: i128 = s1266.wrapping_add(19i128);
     let s1268: u128 = ((s1267 >> 0) as u128) & 0x1f;
     let v1269 = b.concat(v1250, v1265);
     let v1270 = b.concat(v1235, v1269);
@@ -35401,7 +35401,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1327 = b.konst(Width::new(8), 0x0);
     let v1328 = b.select(v1315, v1324, v1327);
     let s1329: i128 = s1 as i128;
-    let s1330: i128 = s1329.wrapping_add((20i128));
+    let s1330: i128 = s1329.wrapping_add(20i128);
     let s1331: u128 = ((s1330 >> 0) as u128) & 0x1f;
     let v1332 = b.concat(v1313, v1328);
     let v1333 = b.concat(v1298, v1332);
@@ -35454,7 +35454,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1390 = b.konst(Width::new(8), 0x0);
     let v1391 = b.select(v1378, v1387, v1390);
     let s1392: i128 = s1 as i128;
-    let s1393: i128 = s1392.wrapping_add((21i128));
+    let s1393: i128 = s1392.wrapping_add(21i128);
     let s1394: u128 = ((s1393 >> 0) as u128) & 0x1f;
     let v1395 = b.concat(v1376, v1391);
     let v1396 = b.concat(v1361, v1395);
@@ -35507,7 +35507,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1453 = b.konst(Width::new(8), 0x0);
     let v1454 = b.select(v1441, v1450, v1453);
     let s1455: i128 = s1 as i128;
-    let s1456: i128 = s1455.wrapping_add((22i128));
+    let s1456: i128 = s1455.wrapping_add(22i128);
     let s1457: u128 = ((s1456 >> 0) as u128) & 0x1f;
     let v1458 = b.concat(v1439, v1454);
     let v1459 = b.concat(v1424, v1458);
@@ -35560,7 +35560,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1516 = b.konst(Width::new(8), 0x0);
     let v1517 = b.select(v1504, v1513, v1516);
     let s1518: i128 = s1 as i128;
-    let s1519: i128 = s1518.wrapping_add((23i128));
+    let s1519: i128 = s1518.wrapping_add(23i128);
     let s1520: u128 = ((s1519 >> 0) as u128) & 0x1f;
     let v1521 = b.concat(v1502, v1517);
     let v1522 = b.concat(v1487, v1521);
@@ -35613,7 +35613,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1579 = b.konst(Width::new(8), 0x0);
     let v1580 = b.select(v1567, v1576, v1579);
     let s1581: i128 = s1 as i128;
-    let s1582: i128 = s1581.wrapping_add((24i128));
+    let s1582: i128 = s1581.wrapping_add(24i128);
     let s1583: u128 = ((s1582 >> 0) as u128) & 0x1f;
     let v1584 = b.concat(v1565, v1580);
     let v1585 = b.concat(v1550, v1584);
@@ -35666,7 +35666,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1642 = b.konst(Width::new(8), 0x0);
     let v1643 = b.select(v1630, v1639, v1642);
     let s1644: i128 = s1 as i128;
-    let s1645: i128 = s1644.wrapping_add((25i128));
+    let s1645: i128 = s1644.wrapping_add(25i128);
     let s1646: u128 = ((s1645 >> 0) as u128) & 0x1f;
     let v1647 = b.concat(v1628, v1643);
     let v1648 = b.concat(v1613, v1647);
@@ -35719,7 +35719,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1705 = b.konst(Width::new(8), 0x0);
     let v1706 = b.select(v1693, v1702, v1705);
     let s1707: i128 = s1 as i128;
-    let s1708: i128 = s1707.wrapping_add((26i128));
+    let s1708: i128 = s1707.wrapping_add(26i128);
     let s1709: u128 = ((s1708 >> 0) as u128) & 0x1f;
     let v1710 = b.concat(v1691, v1706);
     let v1711 = b.concat(v1676, v1710);
@@ -35772,7 +35772,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1768 = b.konst(Width::new(8), 0x0);
     let v1769 = b.select(v1756, v1765, v1768);
     let s1770: i128 = s1 as i128;
-    let s1771: i128 = s1770.wrapping_add((27i128));
+    let s1771: i128 = s1770.wrapping_add(27i128);
     let s1772: u128 = ((s1771 >> 0) as u128) & 0x1f;
     let v1773 = b.concat(v1754, v1769);
     let v1774 = b.concat(v1739, v1773);
@@ -35825,7 +35825,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1831 = b.konst(Width::new(8), 0x0);
     let v1832 = b.select(v1819, v1828, v1831);
     let s1833: i128 = s1 as i128;
-    let s1834: i128 = s1833.wrapping_add((28i128));
+    let s1834: i128 = s1833.wrapping_add(28i128);
     let s1835: u128 = ((s1834 >> 0) as u128) & 0x1f;
     let v1836 = b.concat(v1817, v1832);
     let v1837 = b.concat(v1802, v1836);
@@ -35878,7 +35878,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1894 = b.konst(Width::new(8), 0x0);
     let v1895 = b.select(v1882, v1891, v1894);
     let s1896: i128 = s1 as i128;
-    let s1897: i128 = s1896.wrapping_add((29i128));
+    let s1897: i128 = s1896.wrapping_add(29i128);
     let s1898: u128 = ((s1897 >> 0) as u128) & 0x1f;
     let v1899 = b.concat(v1880, v1895);
     let v1900 = b.concat(v1865, v1899);
@@ -35931,7 +35931,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v1957 = b.konst(Width::new(8), 0x0);
     let v1958 = b.select(v1945, v1954, v1957);
     let s1959: i128 = s1 as i128;
-    let s1960: i128 = s1959.wrapping_add((30i128));
+    let s1960: i128 = s1959.wrapping_add(30i128);
     let s1961: u128 = ((s1960 >> 0) as u128) & 0x1f;
     let v1962 = b.concat(v1943, v1958);
     let v1963 = b.concat(v1928, v1962);
@@ -35984,7 +35984,7 @@ pub(super) fn Lswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v2020 = b.konst(Width::new(8), 0x0);
     let v2021 = b.select(v2008, v2017, v2020);
     let s2022: i128 = s1 as i128;
-    let s2023: i128 = s2022.wrapping_add((31i128));
+    let s2023: i128 = s2022.wrapping_add(31i128);
     let s2024: u128 = ((s2023 >> 0) as u128) & 0x1f;
     let v2025 = b.concat(v2006, v2021);
     let v2026 = b.concat(v1991, v2025);
@@ -36015,7 +36015,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v14 = b.konst(Width::new(128), 0u128);
     let v15 = b.cmp(CmpOp::Slt, v14, v13);
     let s16: i128 = s1 as i128;
-    let s17: i128 = s16.wrapping_add((0i128));
+    let s17: i128 = s16.wrapping_add(0i128);
     let s18: u128 = ((s17 >> 0) as u128) & 0x1f;
     let v19 = st.gpr(b, (s18) as u8);
     let v20 = b.konst(Width::new(64), 0x0);
@@ -36029,7 +36029,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v29 = b.konst(Width::new(128), 1u128);
     let v30 = b.cmp(CmpOp::Slt, v29, v13);
     let s31: i128 = s1 as i128;
-    let s32: i128 = s31.wrapping_add((0i128));
+    let s32: i128 = s31.wrapping_add(0i128);
     let s33: u128 = ((s32 >> 0) as u128) & 0x1f;
     let v34 = st.gpr(b, (s33) as u8);
     let v35 = b.konst(Width::new(64), 0x1);
@@ -36043,7 +36043,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v44 = b.konst(Width::new(128), 2u128);
     let v45 = b.cmp(CmpOp::Slt, v44, v13);
     let s46: i128 = s1 as i128;
-    let s47: i128 = s46.wrapping_add((0i128));
+    let s47: i128 = s46.wrapping_add(0i128);
     let s48: u128 = ((s47 >> 0) as u128) & 0x1f;
     let v49 = st.gpr(b, (s48) as u8);
     let v50 = b.konst(Width::new(64), 0x2);
@@ -36057,7 +36057,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v59 = b.konst(Width::new(128), 3u128);
     let v60 = b.cmp(CmpOp::Slt, v59, v13);
     let s61: i128 = s1 as i128;
-    let s62: i128 = s61.wrapping_add((0i128));
+    let s62: i128 = s61.wrapping_add(0i128);
     let s63: u128 = ((s62 >> 0) as u128) & 0x1f;
     let v64 = st.gpr(b, (s63) as u8);
     let v65 = b.konst(Width::new(64), 0x3);
@@ -36071,7 +36071,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v74 = b.konst(Width::new(128), 4u128);
     let v75 = b.cmp(CmpOp::Slt, v74, v13);
     let s76: i128 = s1 as i128;
-    let s77: i128 = s76.wrapping_add((1i128));
+    let s77: i128 = s76.wrapping_add(1i128);
     let s78: u128 = ((s77 >> 0) as u128) & 0x1f;
     let v79 = st.gpr(b, (s78) as u8);
     let v80 = b.konst(Width::new(64), 0x4);
@@ -36085,7 +36085,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v89 = b.konst(Width::new(128), 5u128);
     let v90 = b.cmp(CmpOp::Slt, v89, v13);
     let s91: i128 = s1 as i128;
-    let s92: i128 = s91.wrapping_add((1i128));
+    let s92: i128 = s91.wrapping_add(1i128);
     let s93: u128 = ((s92 >> 0) as u128) & 0x1f;
     let v94 = st.gpr(b, (s93) as u8);
     let v95 = b.konst(Width::new(64), 0x5);
@@ -36099,7 +36099,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v104 = b.konst(Width::new(128), 6u128);
     let v105 = b.cmp(CmpOp::Slt, v104, v13);
     let s106: i128 = s1 as i128;
-    let s107: i128 = s106.wrapping_add((1i128));
+    let s107: i128 = s106.wrapping_add(1i128);
     let s108: u128 = ((s107 >> 0) as u128) & 0x1f;
     let v109 = st.gpr(b, (s108) as u8);
     let v110 = b.konst(Width::new(64), 0x6);
@@ -36113,7 +36113,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v119 = b.konst(Width::new(128), 7u128);
     let v120 = b.cmp(CmpOp::Slt, v119, v13);
     let s121: i128 = s1 as i128;
-    let s122: i128 = s121.wrapping_add((1i128));
+    let s122: i128 = s121.wrapping_add(1i128);
     let s123: u128 = ((s122 >> 0) as u128) & 0x1f;
     let v124 = st.gpr(b, (s123) as u8);
     let v125 = b.konst(Width::new(64), 0x7);
@@ -36127,7 +36127,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v134 = b.konst(Width::new(128), 8u128);
     let v135 = b.cmp(CmpOp::Slt, v134, v13);
     let s136: i128 = s1 as i128;
-    let s137: i128 = s136.wrapping_add((2i128));
+    let s137: i128 = s136.wrapping_add(2i128);
     let s138: u128 = ((s137 >> 0) as u128) & 0x1f;
     let v139 = st.gpr(b, (s138) as u8);
     let v140 = b.konst(Width::new(64), 0x8);
@@ -36141,7 +36141,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v149 = b.konst(Width::new(128), 9u128);
     let v150 = b.cmp(CmpOp::Slt, v149, v13);
     let s151: i128 = s1 as i128;
-    let s152: i128 = s151.wrapping_add((2i128));
+    let s152: i128 = s151.wrapping_add(2i128);
     let s153: u128 = ((s152 >> 0) as u128) & 0x1f;
     let v154 = st.gpr(b, (s153) as u8);
     let v155 = b.konst(Width::new(64), 0x9);
@@ -36155,7 +36155,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v164 = b.konst(Width::new(128), 10u128);
     let v165 = b.cmp(CmpOp::Slt, v164, v13);
     let s166: i128 = s1 as i128;
-    let s167: i128 = s166.wrapping_add((2i128));
+    let s167: i128 = s166.wrapping_add(2i128);
     let s168: u128 = ((s167 >> 0) as u128) & 0x1f;
     let v169 = st.gpr(b, (s168) as u8);
     let v170 = b.konst(Width::new(64), 0xa);
@@ -36169,7 +36169,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v179 = b.konst(Width::new(128), 11u128);
     let v180 = b.cmp(CmpOp::Slt, v179, v13);
     let s181: i128 = s1 as i128;
-    let s182: i128 = s181.wrapping_add((2i128));
+    let s182: i128 = s181.wrapping_add(2i128);
     let s183: u128 = ((s182 >> 0) as u128) & 0x1f;
     let v184 = st.gpr(b, (s183) as u8);
     let v185 = b.konst(Width::new(64), 0xb);
@@ -36183,7 +36183,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v194 = b.konst(Width::new(128), 12u128);
     let v195 = b.cmp(CmpOp::Slt, v194, v13);
     let s196: i128 = s1 as i128;
-    let s197: i128 = s196.wrapping_add((3i128));
+    let s197: i128 = s196.wrapping_add(3i128);
     let s198: u128 = ((s197 >> 0) as u128) & 0x1f;
     let v199 = st.gpr(b, (s198) as u8);
     let v200 = b.konst(Width::new(64), 0xc);
@@ -36197,7 +36197,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v209 = b.konst(Width::new(128), 13u128);
     let v210 = b.cmp(CmpOp::Slt, v209, v13);
     let s211: i128 = s1 as i128;
-    let s212: i128 = s211.wrapping_add((3i128));
+    let s212: i128 = s211.wrapping_add(3i128);
     let s213: u128 = ((s212 >> 0) as u128) & 0x1f;
     let v214 = st.gpr(b, (s213) as u8);
     let v215 = b.konst(Width::new(64), 0xd);
@@ -36211,7 +36211,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v224 = b.konst(Width::new(128), 14u128);
     let v225 = b.cmp(CmpOp::Slt, v224, v13);
     let s226: i128 = s1 as i128;
-    let s227: i128 = s226.wrapping_add((3i128));
+    let s227: i128 = s226.wrapping_add(3i128);
     let s228: u128 = ((s227 >> 0) as u128) & 0x1f;
     let v229 = st.gpr(b, (s228) as u8);
     let v230 = b.konst(Width::new(64), 0xe);
@@ -36225,7 +36225,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v239 = b.konst(Width::new(128), 15u128);
     let v240 = b.cmp(CmpOp::Slt, v239, v13);
     let s241: i128 = s1 as i128;
-    let s242: i128 = s241.wrapping_add((3i128));
+    let s242: i128 = s241.wrapping_add(3i128);
     let s243: u128 = ((s242 >> 0) as u128) & 0x1f;
     let v244 = st.gpr(b, (s243) as u8);
     let v245 = b.konst(Width::new(64), 0xf);
@@ -36239,7 +36239,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v254 = b.konst(Width::new(128), 16u128);
     let v255 = b.cmp(CmpOp::Slt, v254, v13);
     let s256: i128 = s1 as i128;
-    let s257: i128 = s256.wrapping_add((4i128));
+    let s257: i128 = s256.wrapping_add(4i128);
     let s258: u128 = ((s257 >> 0) as u128) & 0x1f;
     let v259 = st.gpr(b, (s258) as u8);
     let v260 = b.konst(Width::new(64), 0x10);
@@ -36253,7 +36253,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v269 = b.konst(Width::new(128), 17u128);
     let v270 = b.cmp(CmpOp::Slt, v269, v13);
     let s271: i128 = s1 as i128;
-    let s272: i128 = s271.wrapping_add((4i128));
+    let s272: i128 = s271.wrapping_add(4i128);
     let s273: u128 = ((s272 >> 0) as u128) & 0x1f;
     let v274 = st.gpr(b, (s273) as u8);
     let v275 = b.konst(Width::new(64), 0x11);
@@ -36267,7 +36267,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v284 = b.konst(Width::new(128), 18u128);
     let v285 = b.cmp(CmpOp::Slt, v284, v13);
     let s286: i128 = s1 as i128;
-    let s287: i128 = s286.wrapping_add((4i128));
+    let s287: i128 = s286.wrapping_add(4i128);
     let s288: u128 = ((s287 >> 0) as u128) & 0x1f;
     let v289 = st.gpr(b, (s288) as u8);
     let v290 = b.konst(Width::new(64), 0x12);
@@ -36281,7 +36281,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v299 = b.konst(Width::new(128), 19u128);
     let v300 = b.cmp(CmpOp::Slt, v299, v13);
     let s301: i128 = s1 as i128;
-    let s302: i128 = s301.wrapping_add((4i128));
+    let s302: i128 = s301.wrapping_add(4i128);
     let s303: u128 = ((s302 >> 0) as u128) & 0x1f;
     let v304 = st.gpr(b, (s303) as u8);
     let v305 = b.konst(Width::new(64), 0x13);
@@ -36295,7 +36295,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v314 = b.konst(Width::new(128), 20u128);
     let v315 = b.cmp(CmpOp::Slt, v314, v13);
     let s316: i128 = s1 as i128;
-    let s317: i128 = s316.wrapping_add((5i128));
+    let s317: i128 = s316.wrapping_add(5i128);
     let s318: u128 = ((s317 >> 0) as u128) & 0x1f;
     let v319 = st.gpr(b, (s318) as u8);
     let v320 = b.konst(Width::new(64), 0x14);
@@ -36309,7 +36309,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v329 = b.konst(Width::new(128), 21u128);
     let v330 = b.cmp(CmpOp::Slt, v329, v13);
     let s331: i128 = s1 as i128;
-    let s332: i128 = s331.wrapping_add((5i128));
+    let s332: i128 = s331.wrapping_add(5i128);
     let s333: u128 = ((s332 >> 0) as u128) & 0x1f;
     let v334 = st.gpr(b, (s333) as u8);
     let v335 = b.konst(Width::new(64), 0x15);
@@ -36323,7 +36323,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v344 = b.konst(Width::new(128), 22u128);
     let v345 = b.cmp(CmpOp::Slt, v344, v13);
     let s346: i128 = s1 as i128;
-    let s347: i128 = s346.wrapping_add((5i128));
+    let s347: i128 = s346.wrapping_add(5i128);
     let s348: u128 = ((s347 >> 0) as u128) & 0x1f;
     let v349 = st.gpr(b, (s348) as u8);
     let v350 = b.konst(Width::new(64), 0x16);
@@ -36337,7 +36337,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v359 = b.konst(Width::new(128), 23u128);
     let v360 = b.cmp(CmpOp::Slt, v359, v13);
     let s361: i128 = s1 as i128;
-    let s362: i128 = s361.wrapping_add((5i128));
+    let s362: i128 = s361.wrapping_add(5i128);
     let s363: u128 = ((s362 >> 0) as u128) & 0x1f;
     let v364 = st.gpr(b, (s363) as u8);
     let v365 = b.konst(Width::new(64), 0x17);
@@ -36351,7 +36351,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v374 = b.konst(Width::new(128), 24u128);
     let v375 = b.cmp(CmpOp::Slt, v374, v13);
     let s376: i128 = s1 as i128;
-    let s377: i128 = s376.wrapping_add((6i128));
+    let s377: i128 = s376.wrapping_add(6i128);
     let s378: u128 = ((s377 >> 0) as u128) & 0x1f;
     let v379 = st.gpr(b, (s378) as u8);
     let v380 = b.konst(Width::new(64), 0x18);
@@ -36365,7 +36365,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v389 = b.konst(Width::new(128), 25u128);
     let v390 = b.cmp(CmpOp::Slt, v389, v13);
     let s391: i128 = s1 as i128;
-    let s392: i128 = s391.wrapping_add((6i128));
+    let s392: i128 = s391.wrapping_add(6i128);
     let s393: u128 = ((s392 >> 0) as u128) & 0x1f;
     let v394 = st.gpr(b, (s393) as u8);
     let v395 = b.konst(Width::new(64), 0x19);
@@ -36379,7 +36379,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v404 = b.konst(Width::new(128), 26u128);
     let v405 = b.cmp(CmpOp::Slt, v404, v13);
     let s406: i128 = s1 as i128;
-    let s407: i128 = s406.wrapping_add((6i128));
+    let s407: i128 = s406.wrapping_add(6i128);
     let s408: u128 = ((s407 >> 0) as u128) & 0x1f;
     let v409 = st.gpr(b, (s408) as u8);
     let v410 = b.konst(Width::new(64), 0x1a);
@@ -36393,7 +36393,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v419 = b.konst(Width::new(128), 27u128);
     let v420 = b.cmp(CmpOp::Slt, v419, v13);
     let s421: i128 = s1 as i128;
-    let s422: i128 = s421.wrapping_add((6i128));
+    let s422: i128 = s421.wrapping_add(6i128);
     let s423: u128 = ((s422 >> 0) as u128) & 0x1f;
     let v424 = st.gpr(b, (s423) as u8);
     let v425 = b.konst(Width::new(64), 0x1b);
@@ -36407,7 +36407,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v434 = b.konst(Width::new(128), 28u128);
     let v435 = b.cmp(CmpOp::Slt, v434, v13);
     let s436: i128 = s1 as i128;
-    let s437: i128 = s436.wrapping_add((7i128));
+    let s437: i128 = s436.wrapping_add(7i128);
     let s438: u128 = ((s437 >> 0) as u128) & 0x1f;
     let v439 = st.gpr(b, (s438) as u8);
     let v440 = b.konst(Width::new(64), 0x1c);
@@ -36421,7 +36421,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v449 = b.konst(Width::new(128), 29u128);
     let v450 = b.cmp(CmpOp::Slt, v449, v13);
     let s451: i128 = s1 as i128;
-    let s452: i128 = s451.wrapping_add((7i128));
+    let s452: i128 = s451.wrapping_add(7i128);
     let s453: u128 = ((s452 >> 0) as u128) & 0x1f;
     let v454 = st.gpr(b, (s453) as u8);
     let v455 = b.konst(Width::new(64), 0x1d);
@@ -36435,7 +36435,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v464 = b.konst(Width::new(128), 30u128);
     let v465 = b.cmp(CmpOp::Slt, v464, v13);
     let s466: i128 = s1 as i128;
-    let s467: i128 = s466.wrapping_add((7i128));
+    let s467: i128 = s466.wrapping_add(7i128);
     let s468: u128 = ((s467 >> 0) as u128) & 0x1f;
     let v469 = st.gpr(b, (s468) as u8);
     let v470 = b.konst(Width::new(64), 0x1e);
@@ -36449,7 +36449,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v479 = b.konst(Width::new(128), 31u128);
     let v480 = b.cmp(CmpOp::Slt, v479, v13);
     let s481: i128 = s1 as i128;
-    let s482: i128 = s481.wrapping_add((7i128));
+    let s482: i128 = s481.wrapping_add(7i128);
     let s483: u128 = ((s482 >> 0) as u128) & 0x1f;
     let v484 = st.gpr(b, (s483) as u8);
     let v485 = b.konst(Width::new(64), 0x1f);
@@ -36463,7 +36463,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v494 = b.konst(Width::new(128), 32u128);
     let v495 = b.cmp(CmpOp::Slt, v494, v13);
     let s496: i128 = s1 as i128;
-    let s497: i128 = s496.wrapping_add((8i128));
+    let s497: i128 = s496.wrapping_add(8i128);
     let s498: u128 = ((s497 >> 0) as u128) & 0x1f;
     let v499 = st.gpr(b, (s498) as u8);
     let v500 = b.konst(Width::new(64), 0x20);
@@ -36477,7 +36477,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v509 = b.konst(Width::new(128), 33u128);
     let v510 = b.cmp(CmpOp::Slt, v509, v13);
     let s511: i128 = s1 as i128;
-    let s512: i128 = s511.wrapping_add((8i128));
+    let s512: i128 = s511.wrapping_add(8i128);
     let s513: u128 = ((s512 >> 0) as u128) & 0x1f;
     let v514 = st.gpr(b, (s513) as u8);
     let v515 = b.konst(Width::new(64), 0x21);
@@ -36491,7 +36491,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v524 = b.konst(Width::new(128), 34u128);
     let v525 = b.cmp(CmpOp::Slt, v524, v13);
     let s526: i128 = s1 as i128;
-    let s527: i128 = s526.wrapping_add((8i128));
+    let s527: i128 = s526.wrapping_add(8i128);
     let s528: u128 = ((s527 >> 0) as u128) & 0x1f;
     let v529 = st.gpr(b, (s528) as u8);
     let v530 = b.konst(Width::new(64), 0x22);
@@ -36505,7 +36505,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v539 = b.konst(Width::new(128), 35u128);
     let v540 = b.cmp(CmpOp::Slt, v539, v13);
     let s541: i128 = s1 as i128;
-    let s542: i128 = s541.wrapping_add((8i128));
+    let s542: i128 = s541.wrapping_add(8i128);
     let s543: u128 = ((s542 >> 0) as u128) & 0x1f;
     let v544 = st.gpr(b, (s543) as u8);
     let v545 = b.konst(Width::new(64), 0x23);
@@ -36519,7 +36519,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v554 = b.konst(Width::new(128), 36u128);
     let v555 = b.cmp(CmpOp::Slt, v554, v13);
     let s556: i128 = s1 as i128;
-    let s557: i128 = s556.wrapping_add((9i128));
+    let s557: i128 = s556.wrapping_add(9i128);
     let s558: u128 = ((s557 >> 0) as u128) & 0x1f;
     let v559 = st.gpr(b, (s558) as u8);
     let v560 = b.konst(Width::new(64), 0x24);
@@ -36533,7 +36533,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v569 = b.konst(Width::new(128), 37u128);
     let v570 = b.cmp(CmpOp::Slt, v569, v13);
     let s571: i128 = s1 as i128;
-    let s572: i128 = s571.wrapping_add((9i128));
+    let s572: i128 = s571.wrapping_add(9i128);
     let s573: u128 = ((s572 >> 0) as u128) & 0x1f;
     let v574 = st.gpr(b, (s573) as u8);
     let v575 = b.konst(Width::new(64), 0x25);
@@ -36547,7 +36547,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v584 = b.konst(Width::new(128), 38u128);
     let v585 = b.cmp(CmpOp::Slt, v584, v13);
     let s586: i128 = s1 as i128;
-    let s587: i128 = s586.wrapping_add((9i128));
+    let s587: i128 = s586.wrapping_add(9i128);
     let s588: u128 = ((s587 >> 0) as u128) & 0x1f;
     let v589 = st.gpr(b, (s588) as u8);
     let v590 = b.konst(Width::new(64), 0x26);
@@ -36561,7 +36561,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v599 = b.konst(Width::new(128), 39u128);
     let v600 = b.cmp(CmpOp::Slt, v599, v13);
     let s601: i128 = s1 as i128;
-    let s602: i128 = s601.wrapping_add((9i128));
+    let s602: i128 = s601.wrapping_add(9i128);
     let s603: u128 = ((s602 >> 0) as u128) & 0x1f;
     let v604 = st.gpr(b, (s603) as u8);
     let v605 = b.konst(Width::new(64), 0x27);
@@ -36575,7 +36575,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v614 = b.konst(Width::new(128), 40u128);
     let v615 = b.cmp(CmpOp::Slt, v614, v13);
     let s616: i128 = s1 as i128;
-    let s617: i128 = s616.wrapping_add((10i128));
+    let s617: i128 = s616.wrapping_add(10i128);
     let s618: u128 = ((s617 >> 0) as u128) & 0x1f;
     let v619 = st.gpr(b, (s618) as u8);
     let v620 = b.konst(Width::new(64), 0x28);
@@ -36589,7 +36589,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v629 = b.konst(Width::new(128), 41u128);
     let v630 = b.cmp(CmpOp::Slt, v629, v13);
     let s631: i128 = s1 as i128;
-    let s632: i128 = s631.wrapping_add((10i128));
+    let s632: i128 = s631.wrapping_add(10i128);
     let s633: u128 = ((s632 >> 0) as u128) & 0x1f;
     let v634 = st.gpr(b, (s633) as u8);
     let v635 = b.konst(Width::new(64), 0x29);
@@ -36603,7 +36603,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v644 = b.konst(Width::new(128), 42u128);
     let v645 = b.cmp(CmpOp::Slt, v644, v13);
     let s646: i128 = s1 as i128;
-    let s647: i128 = s646.wrapping_add((10i128));
+    let s647: i128 = s646.wrapping_add(10i128);
     let s648: u128 = ((s647 >> 0) as u128) & 0x1f;
     let v649 = st.gpr(b, (s648) as u8);
     let v650 = b.konst(Width::new(64), 0x2a);
@@ -36617,7 +36617,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v659 = b.konst(Width::new(128), 43u128);
     let v660 = b.cmp(CmpOp::Slt, v659, v13);
     let s661: i128 = s1 as i128;
-    let s662: i128 = s661.wrapping_add((10i128));
+    let s662: i128 = s661.wrapping_add(10i128);
     let s663: u128 = ((s662 >> 0) as u128) & 0x1f;
     let v664 = st.gpr(b, (s663) as u8);
     let v665 = b.konst(Width::new(64), 0x2b);
@@ -36631,7 +36631,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v674 = b.konst(Width::new(128), 44u128);
     let v675 = b.cmp(CmpOp::Slt, v674, v13);
     let s676: i128 = s1 as i128;
-    let s677: i128 = s676.wrapping_add((11i128));
+    let s677: i128 = s676.wrapping_add(11i128);
     let s678: u128 = ((s677 >> 0) as u128) & 0x1f;
     let v679 = st.gpr(b, (s678) as u8);
     let v680 = b.konst(Width::new(64), 0x2c);
@@ -36645,7 +36645,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v689 = b.konst(Width::new(128), 45u128);
     let v690 = b.cmp(CmpOp::Slt, v689, v13);
     let s691: i128 = s1 as i128;
-    let s692: i128 = s691.wrapping_add((11i128));
+    let s692: i128 = s691.wrapping_add(11i128);
     let s693: u128 = ((s692 >> 0) as u128) & 0x1f;
     let v694 = st.gpr(b, (s693) as u8);
     let v695 = b.konst(Width::new(64), 0x2d);
@@ -36659,7 +36659,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v704 = b.konst(Width::new(128), 46u128);
     let v705 = b.cmp(CmpOp::Slt, v704, v13);
     let s706: i128 = s1 as i128;
-    let s707: i128 = s706.wrapping_add((11i128));
+    let s707: i128 = s706.wrapping_add(11i128);
     let s708: u128 = ((s707 >> 0) as u128) & 0x1f;
     let v709 = st.gpr(b, (s708) as u8);
     let v710 = b.konst(Width::new(64), 0x2e);
@@ -36673,7 +36673,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v719 = b.konst(Width::new(128), 47u128);
     let v720 = b.cmp(CmpOp::Slt, v719, v13);
     let s721: i128 = s1 as i128;
-    let s722: i128 = s721.wrapping_add((11i128));
+    let s722: i128 = s721.wrapping_add(11i128);
     let s723: u128 = ((s722 >> 0) as u128) & 0x1f;
     let v724 = st.gpr(b, (s723) as u8);
     let v725 = b.konst(Width::new(64), 0x2f);
@@ -36687,7 +36687,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v734 = b.konst(Width::new(128), 48u128);
     let v735 = b.cmp(CmpOp::Slt, v734, v13);
     let s736: i128 = s1 as i128;
-    let s737: i128 = s736.wrapping_add((12i128));
+    let s737: i128 = s736.wrapping_add(12i128);
     let s738: u128 = ((s737 >> 0) as u128) & 0x1f;
     let v739 = st.gpr(b, (s738) as u8);
     let v740 = b.konst(Width::new(64), 0x30);
@@ -36701,7 +36701,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v749 = b.konst(Width::new(128), 49u128);
     let v750 = b.cmp(CmpOp::Slt, v749, v13);
     let s751: i128 = s1 as i128;
-    let s752: i128 = s751.wrapping_add((12i128));
+    let s752: i128 = s751.wrapping_add(12i128);
     let s753: u128 = ((s752 >> 0) as u128) & 0x1f;
     let v754 = st.gpr(b, (s753) as u8);
     let v755 = b.konst(Width::new(64), 0x31);
@@ -36715,7 +36715,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v764 = b.konst(Width::new(128), 50u128);
     let v765 = b.cmp(CmpOp::Slt, v764, v13);
     let s766: i128 = s1 as i128;
-    let s767: i128 = s766.wrapping_add((12i128));
+    let s767: i128 = s766.wrapping_add(12i128);
     let s768: u128 = ((s767 >> 0) as u128) & 0x1f;
     let v769 = st.gpr(b, (s768) as u8);
     let v770 = b.konst(Width::new(64), 0x32);
@@ -36729,7 +36729,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v779 = b.konst(Width::new(128), 51u128);
     let v780 = b.cmp(CmpOp::Slt, v779, v13);
     let s781: i128 = s1 as i128;
-    let s782: i128 = s781.wrapping_add((12i128));
+    let s782: i128 = s781.wrapping_add(12i128);
     let s783: u128 = ((s782 >> 0) as u128) & 0x1f;
     let v784 = st.gpr(b, (s783) as u8);
     let v785 = b.konst(Width::new(64), 0x33);
@@ -36743,7 +36743,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v794 = b.konst(Width::new(128), 52u128);
     let v795 = b.cmp(CmpOp::Slt, v794, v13);
     let s796: i128 = s1 as i128;
-    let s797: i128 = s796.wrapping_add((13i128));
+    let s797: i128 = s796.wrapping_add(13i128);
     let s798: u128 = ((s797 >> 0) as u128) & 0x1f;
     let v799 = st.gpr(b, (s798) as u8);
     let v800 = b.konst(Width::new(64), 0x34);
@@ -36757,7 +36757,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v809 = b.konst(Width::new(128), 53u128);
     let v810 = b.cmp(CmpOp::Slt, v809, v13);
     let s811: i128 = s1 as i128;
-    let s812: i128 = s811.wrapping_add((13i128));
+    let s812: i128 = s811.wrapping_add(13i128);
     let s813: u128 = ((s812 >> 0) as u128) & 0x1f;
     let v814 = st.gpr(b, (s813) as u8);
     let v815 = b.konst(Width::new(64), 0x35);
@@ -36771,7 +36771,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v824 = b.konst(Width::new(128), 54u128);
     let v825 = b.cmp(CmpOp::Slt, v824, v13);
     let s826: i128 = s1 as i128;
-    let s827: i128 = s826.wrapping_add((13i128));
+    let s827: i128 = s826.wrapping_add(13i128);
     let s828: u128 = ((s827 >> 0) as u128) & 0x1f;
     let v829 = st.gpr(b, (s828) as u8);
     let v830 = b.konst(Width::new(64), 0x36);
@@ -36785,7 +36785,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v839 = b.konst(Width::new(128), 55u128);
     let v840 = b.cmp(CmpOp::Slt, v839, v13);
     let s841: i128 = s1 as i128;
-    let s842: i128 = s841.wrapping_add((13i128));
+    let s842: i128 = s841.wrapping_add(13i128);
     let s843: u128 = ((s842 >> 0) as u128) & 0x1f;
     let v844 = st.gpr(b, (s843) as u8);
     let v845 = b.konst(Width::new(64), 0x37);
@@ -36799,7 +36799,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v854 = b.konst(Width::new(128), 56u128);
     let v855 = b.cmp(CmpOp::Slt, v854, v13);
     let s856: i128 = s1 as i128;
-    let s857: i128 = s856.wrapping_add((14i128));
+    let s857: i128 = s856.wrapping_add(14i128);
     let s858: u128 = ((s857 >> 0) as u128) & 0x1f;
     let v859 = st.gpr(b, (s858) as u8);
     let v860 = b.konst(Width::new(64), 0x38);
@@ -36813,7 +36813,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v869 = b.konst(Width::new(128), 57u128);
     let v870 = b.cmp(CmpOp::Slt, v869, v13);
     let s871: i128 = s1 as i128;
-    let s872: i128 = s871.wrapping_add((14i128));
+    let s872: i128 = s871.wrapping_add(14i128);
     let s873: u128 = ((s872 >> 0) as u128) & 0x1f;
     let v874 = st.gpr(b, (s873) as u8);
     let v875 = b.konst(Width::new(64), 0x39);
@@ -36827,7 +36827,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v884 = b.konst(Width::new(128), 58u128);
     let v885 = b.cmp(CmpOp::Slt, v884, v13);
     let s886: i128 = s1 as i128;
-    let s887: i128 = s886.wrapping_add((14i128));
+    let s887: i128 = s886.wrapping_add(14i128);
     let s888: u128 = ((s887 >> 0) as u128) & 0x1f;
     let v889 = st.gpr(b, (s888) as u8);
     let v890 = b.konst(Width::new(64), 0x3a);
@@ -36841,7 +36841,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v899 = b.konst(Width::new(128), 59u128);
     let v900 = b.cmp(CmpOp::Slt, v899, v13);
     let s901: i128 = s1 as i128;
-    let s902: i128 = s901.wrapping_add((14i128));
+    let s902: i128 = s901.wrapping_add(14i128);
     let s903: u128 = ((s902 >> 0) as u128) & 0x1f;
     let v904 = st.gpr(b, (s903) as u8);
     let v905 = b.konst(Width::new(64), 0x3b);
@@ -36855,7 +36855,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v914 = b.konst(Width::new(128), 60u128);
     let v915 = b.cmp(CmpOp::Slt, v914, v13);
     let s916: i128 = s1 as i128;
-    let s917: i128 = s916.wrapping_add((15i128));
+    let s917: i128 = s916.wrapping_add(15i128);
     let s918: u128 = ((s917 >> 0) as u128) & 0x1f;
     let v919 = st.gpr(b, (s918) as u8);
     let v920 = b.konst(Width::new(64), 0x3c);
@@ -36869,7 +36869,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v929 = b.konst(Width::new(128), 61u128);
     let v930 = b.cmp(CmpOp::Slt, v929, v13);
     let s931: i128 = s1 as i128;
-    let s932: i128 = s931.wrapping_add((15i128));
+    let s932: i128 = s931.wrapping_add(15i128);
     let s933: u128 = ((s932 >> 0) as u128) & 0x1f;
     let v934 = st.gpr(b, (s933) as u8);
     let v935 = b.konst(Width::new(64), 0x3d);
@@ -36883,7 +36883,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v944 = b.konst(Width::new(128), 62u128);
     let v945 = b.cmp(CmpOp::Slt, v944, v13);
     let s946: i128 = s1 as i128;
-    let s947: i128 = s946.wrapping_add((15i128));
+    let s947: i128 = s946.wrapping_add(15i128);
     let s948: u128 = ((s947 >> 0) as u128) & 0x1f;
     let v949 = st.gpr(b, (s948) as u8);
     let v950 = b.konst(Width::new(64), 0x3e);
@@ -36897,7 +36897,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v959 = b.konst(Width::new(128), 63u128);
     let v960 = b.cmp(CmpOp::Slt, v959, v13);
     let s961: i128 = s1 as i128;
-    let s962: i128 = s961.wrapping_add((15i128));
+    let s962: i128 = s961.wrapping_add(15i128);
     let s963: u128 = ((s962 >> 0) as u128) & 0x1f;
     let v964 = st.gpr(b, (s963) as u8);
     let v965 = b.konst(Width::new(64), 0x3f);
@@ -36911,7 +36911,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v974 = b.konst(Width::new(128), 64u128);
     let v975 = b.cmp(CmpOp::Slt, v974, v13);
     let s976: i128 = s1 as i128;
-    let s977: i128 = s976.wrapping_add((16i128));
+    let s977: i128 = s976.wrapping_add(16i128);
     let s978: u128 = ((s977 >> 0) as u128) & 0x1f;
     let v979 = st.gpr(b, (s978) as u8);
     let v980 = b.konst(Width::new(64), 0x40);
@@ -36925,7 +36925,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v989 = b.konst(Width::new(128), 65u128);
     let v990 = b.cmp(CmpOp::Slt, v989, v13);
     let s991: i128 = s1 as i128;
-    let s992: i128 = s991.wrapping_add((16i128));
+    let s992: i128 = s991.wrapping_add(16i128);
     let s993: u128 = ((s992 >> 0) as u128) & 0x1f;
     let v994 = st.gpr(b, (s993) as u8);
     let v995 = b.konst(Width::new(64), 0x41);
@@ -36939,7 +36939,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1004 = b.konst(Width::new(128), 66u128);
     let v1005 = b.cmp(CmpOp::Slt, v1004, v13);
     let s1006: i128 = s1 as i128;
-    let s1007: i128 = s1006.wrapping_add((16i128));
+    let s1007: i128 = s1006.wrapping_add(16i128);
     let s1008: u128 = ((s1007 >> 0) as u128) & 0x1f;
     let v1009 = st.gpr(b, (s1008) as u8);
     let v1010 = b.konst(Width::new(64), 0x42);
@@ -36953,7 +36953,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1019 = b.konst(Width::new(128), 67u128);
     let v1020 = b.cmp(CmpOp::Slt, v1019, v13);
     let s1021: i128 = s1 as i128;
-    let s1022: i128 = s1021.wrapping_add((16i128));
+    let s1022: i128 = s1021.wrapping_add(16i128);
     let s1023: u128 = ((s1022 >> 0) as u128) & 0x1f;
     let v1024 = st.gpr(b, (s1023) as u8);
     let v1025 = b.konst(Width::new(64), 0x43);
@@ -36967,7 +36967,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1034 = b.konst(Width::new(128), 68u128);
     let v1035 = b.cmp(CmpOp::Slt, v1034, v13);
     let s1036: i128 = s1 as i128;
-    let s1037: i128 = s1036.wrapping_add((17i128));
+    let s1037: i128 = s1036.wrapping_add(17i128);
     let s1038: u128 = ((s1037 >> 0) as u128) & 0x1f;
     let v1039 = st.gpr(b, (s1038) as u8);
     let v1040 = b.konst(Width::new(64), 0x44);
@@ -36981,7 +36981,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1049 = b.konst(Width::new(128), 69u128);
     let v1050 = b.cmp(CmpOp::Slt, v1049, v13);
     let s1051: i128 = s1 as i128;
-    let s1052: i128 = s1051.wrapping_add((17i128));
+    let s1052: i128 = s1051.wrapping_add(17i128);
     let s1053: u128 = ((s1052 >> 0) as u128) & 0x1f;
     let v1054 = st.gpr(b, (s1053) as u8);
     let v1055 = b.konst(Width::new(64), 0x45);
@@ -36995,7 +36995,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1064 = b.konst(Width::new(128), 70u128);
     let v1065 = b.cmp(CmpOp::Slt, v1064, v13);
     let s1066: i128 = s1 as i128;
-    let s1067: i128 = s1066.wrapping_add((17i128));
+    let s1067: i128 = s1066.wrapping_add(17i128);
     let s1068: u128 = ((s1067 >> 0) as u128) & 0x1f;
     let v1069 = st.gpr(b, (s1068) as u8);
     let v1070 = b.konst(Width::new(64), 0x46);
@@ -37009,7 +37009,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1079 = b.konst(Width::new(128), 71u128);
     let v1080 = b.cmp(CmpOp::Slt, v1079, v13);
     let s1081: i128 = s1 as i128;
-    let s1082: i128 = s1081.wrapping_add((17i128));
+    let s1082: i128 = s1081.wrapping_add(17i128);
     let s1083: u128 = ((s1082 >> 0) as u128) & 0x1f;
     let v1084 = st.gpr(b, (s1083) as u8);
     let v1085 = b.konst(Width::new(64), 0x47);
@@ -37023,7 +37023,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1094 = b.konst(Width::new(128), 72u128);
     let v1095 = b.cmp(CmpOp::Slt, v1094, v13);
     let s1096: i128 = s1 as i128;
-    let s1097: i128 = s1096.wrapping_add((18i128));
+    let s1097: i128 = s1096.wrapping_add(18i128);
     let s1098: u128 = ((s1097 >> 0) as u128) & 0x1f;
     let v1099 = st.gpr(b, (s1098) as u8);
     let v1100 = b.konst(Width::new(64), 0x48);
@@ -37037,7 +37037,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1109 = b.konst(Width::new(128), 73u128);
     let v1110 = b.cmp(CmpOp::Slt, v1109, v13);
     let s1111: i128 = s1 as i128;
-    let s1112: i128 = s1111.wrapping_add((18i128));
+    let s1112: i128 = s1111.wrapping_add(18i128);
     let s1113: u128 = ((s1112 >> 0) as u128) & 0x1f;
     let v1114 = st.gpr(b, (s1113) as u8);
     let v1115 = b.konst(Width::new(64), 0x49);
@@ -37051,7 +37051,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1124 = b.konst(Width::new(128), 74u128);
     let v1125 = b.cmp(CmpOp::Slt, v1124, v13);
     let s1126: i128 = s1 as i128;
-    let s1127: i128 = s1126.wrapping_add((18i128));
+    let s1127: i128 = s1126.wrapping_add(18i128);
     let s1128: u128 = ((s1127 >> 0) as u128) & 0x1f;
     let v1129 = st.gpr(b, (s1128) as u8);
     let v1130 = b.konst(Width::new(64), 0x4a);
@@ -37065,7 +37065,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1139 = b.konst(Width::new(128), 75u128);
     let v1140 = b.cmp(CmpOp::Slt, v1139, v13);
     let s1141: i128 = s1 as i128;
-    let s1142: i128 = s1141.wrapping_add((18i128));
+    let s1142: i128 = s1141.wrapping_add(18i128);
     let s1143: u128 = ((s1142 >> 0) as u128) & 0x1f;
     let v1144 = st.gpr(b, (s1143) as u8);
     let v1145 = b.konst(Width::new(64), 0x4b);
@@ -37079,7 +37079,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1154 = b.konst(Width::new(128), 76u128);
     let v1155 = b.cmp(CmpOp::Slt, v1154, v13);
     let s1156: i128 = s1 as i128;
-    let s1157: i128 = s1156.wrapping_add((19i128));
+    let s1157: i128 = s1156.wrapping_add(19i128);
     let s1158: u128 = ((s1157 >> 0) as u128) & 0x1f;
     let v1159 = st.gpr(b, (s1158) as u8);
     let v1160 = b.konst(Width::new(64), 0x4c);
@@ -37093,7 +37093,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1169 = b.konst(Width::new(128), 77u128);
     let v1170 = b.cmp(CmpOp::Slt, v1169, v13);
     let s1171: i128 = s1 as i128;
-    let s1172: i128 = s1171.wrapping_add((19i128));
+    let s1172: i128 = s1171.wrapping_add(19i128);
     let s1173: u128 = ((s1172 >> 0) as u128) & 0x1f;
     let v1174 = st.gpr(b, (s1173) as u8);
     let v1175 = b.konst(Width::new(64), 0x4d);
@@ -37107,7 +37107,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1184 = b.konst(Width::new(128), 78u128);
     let v1185 = b.cmp(CmpOp::Slt, v1184, v13);
     let s1186: i128 = s1 as i128;
-    let s1187: i128 = s1186.wrapping_add((19i128));
+    let s1187: i128 = s1186.wrapping_add(19i128);
     let s1188: u128 = ((s1187 >> 0) as u128) & 0x1f;
     let v1189 = st.gpr(b, (s1188) as u8);
     let v1190 = b.konst(Width::new(64), 0x4e);
@@ -37121,7 +37121,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1199 = b.konst(Width::new(128), 79u128);
     let v1200 = b.cmp(CmpOp::Slt, v1199, v13);
     let s1201: i128 = s1 as i128;
-    let s1202: i128 = s1201.wrapping_add((19i128));
+    let s1202: i128 = s1201.wrapping_add(19i128);
     let s1203: u128 = ((s1202 >> 0) as u128) & 0x1f;
     let v1204 = st.gpr(b, (s1203) as u8);
     let v1205 = b.konst(Width::new(64), 0x4f);
@@ -37135,7 +37135,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1214 = b.konst(Width::new(128), 80u128);
     let v1215 = b.cmp(CmpOp::Slt, v1214, v13);
     let s1216: i128 = s1 as i128;
-    let s1217: i128 = s1216.wrapping_add((20i128));
+    let s1217: i128 = s1216.wrapping_add(20i128);
     let s1218: u128 = ((s1217 >> 0) as u128) & 0x1f;
     let v1219 = st.gpr(b, (s1218) as u8);
     let v1220 = b.konst(Width::new(64), 0x50);
@@ -37149,7 +37149,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1229 = b.konst(Width::new(128), 81u128);
     let v1230 = b.cmp(CmpOp::Slt, v1229, v13);
     let s1231: i128 = s1 as i128;
-    let s1232: i128 = s1231.wrapping_add((20i128));
+    let s1232: i128 = s1231.wrapping_add(20i128);
     let s1233: u128 = ((s1232 >> 0) as u128) & 0x1f;
     let v1234 = st.gpr(b, (s1233) as u8);
     let v1235 = b.konst(Width::new(64), 0x51);
@@ -37163,7 +37163,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1244 = b.konst(Width::new(128), 82u128);
     let v1245 = b.cmp(CmpOp::Slt, v1244, v13);
     let s1246: i128 = s1 as i128;
-    let s1247: i128 = s1246.wrapping_add((20i128));
+    let s1247: i128 = s1246.wrapping_add(20i128);
     let s1248: u128 = ((s1247 >> 0) as u128) & 0x1f;
     let v1249 = st.gpr(b, (s1248) as u8);
     let v1250 = b.konst(Width::new(64), 0x52);
@@ -37177,7 +37177,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1259 = b.konst(Width::new(128), 83u128);
     let v1260 = b.cmp(CmpOp::Slt, v1259, v13);
     let s1261: i128 = s1 as i128;
-    let s1262: i128 = s1261.wrapping_add((20i128));
+    let s1262: i128 = s1261.wrapping_add(20i128);
     let s1263: u128 = ((s1262 >> 0) as u128) & 0x1f;
     let v1264 = st.gpr(b, (s1263) as u8);
     let v1265 = b.konst(Width::new(64), 0x53);
@@ -37191,7 +37191,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1274 = b.konst(Width::new(128), 84u128);
     let v1275 = b.cmp(CmpOp::Slt, v1274, v13);
     let s1276: i128 = s1 as i128;
-    let s1277: i128 = s1276.wrapping_add((21i128));
+    let s1277: i128 = s1276.wrapping_add(21i128);
     let s1278: u128 = ((s1277 >> 0) as u128) & 0x1f;
     let v1279 = st.gpr(b, (s1278) as u8);
     let v1280 = b.konst(Width::new(64), 0x54);
@@ -37205,7 +37205,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1289 = b.konst(Width::new(128), 85u128);
     let v1290 = b.cmp(CmpOp::Slt, v1289, v13);
     let s1291: i128 = s1 as i128;
-    let s1292: i128 = s1291.wrapping_add((21i128));
+    let s1292: i128 = s1291.wrapping_add(21i128);
     let s1293: u128 = ((s1292 >> 0) as u128) & 0x1f;
     let v1294 = st.gpr(b, (s1293) as u8);
     let v1295 = b.konst(Width::new(64), 0x55);
@@ -37219,7 +37219,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1304 = b.konst(Width::new(128), 86u128);
     let v1305 = b.cmp(CmpOp::Slt, v1304, v13);
     let s1306: i128 = s1 as i128;
-    let s1307: i128 = s1306.wrapping_add((21i128));
+    let s1307: i128 = s1306.wrapping_add(21i128);
     let s1308: u128 = ((s1307 >> 0) as u128) & 0x1f;
     let v1309 = st.gpr(b, (s1308) as u8);
     let v1310 = b.konst(Width::new(64), 0x56);
@@ -37233,7 +37233,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1319 = b.konst(Width::new(128), 87u128);
     let v1320 = b.cmp(CmpOp::Slt, v1319, v13);
     let s1321: i128 = s1 as i128;
-    let s1322: i128 = s1321.wrapping_add((21i128));
+    let s1322: i128 = s1321.wrapping_add(21i128);
     let s1323: u128 = ((s1322 >> 0) as u128) & 0x1f;
     let v1324 = st.gpr(b, (s1323) as u8);
     let v1325 = b.konst(Width::new(64), 0x57);
@@ -37247,7 +37247,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1334 = b.konst(Width::new(128), 88u128);
     let v1335 = b.cmp(CmpOp::Slt, v1334, v13);
     let s1336: i128 = s1 as i128;
-    let s1337: i128 = s1336.wrapping_add((22i128));
+    let s1337: i128 = s1336.wrapping_add(22i128);
     let s1338: u128 = ((s1337 >> 0) as u128) & 0x1f;
     let v1339 = st.gpr(b, (s1338) as u8);
     let v1340 = b.konst(Width::new(64), 0x58);
@@ -37261,7 +37261,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1349 = b.konst(Width::new(128), 89u128);
     let v1350 = b.cmp(CmpOp::Slt, v1349, v13);
     let s1351: i128 = s1 as i128;
-    let s1352: i128 = s1351.wrapping_add((22i128));
+    let s1352: i128 = s1351.wrapping_add(22i128);
     let s1353: u128 = ((s1352 >> 0) as u128) & 0x1f;
     let v1354 = st.gpr(b, (s1353) as u8);
     let v1355 = b.konst(Width::new(64), 0x59);
@@ -37275,7 +37275,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1364 = b.konst(Width::new(128), 90u128);
     let v1365 = b.cmp(CmpOp::Slt, v1364, v13);
     let s1366: i128 = s1 as i128;
-    let s1367: i128 = s1366.wrapping_add((22i128));
+    let s1367: i128 = s1366.wrapping_add(22i128);
     let s1368: u128 = ((s1367 >> 0) as u128) & 0x1f;
     let v1369 = st.gpr(b, (s1368) as u8);
     let v1370 = b.konst(Width::new(64), 0x5a);
@@ -37289,7 +37289,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1379 = b.konst(Width::new(128), 91u128);
     let v1380 = b.cmp(CmpOp::Slt, v1379, v13);
     let s1381: i128 = s1 as i128;
-    let s1382: i128 = s1381.wrapping_add((22i128));
+    let s1382: i128 = s1381.wrapping_add(22i128);
     let s1383: u128 = ((s1382 >> 0) as u128) & 0x1f;
     let v1384 = st.gpr(b, (s1383) as u8);
     let v1385 = b.konst(Width::new(64), 0x5b);
@@ -37303,7 +37303,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1394 = b.konst(Width::new(128), 92u128);
     let v1395 = b.cmp(CmpOp::Slt, v1394, v13);
     let s1396: i128 = s1 as i128;
-    let s1397: i128 = s1396.wrapping_add((23i128));
+    let s1397: i128 = s1396.wrapping_add(23i128);
     let s1398: u128 = ((s1397 >> 0) as u128) & 0x1f;
     let v1399 = st.gpr(b, (s1398) as u8);
     let v1400 = b.konst(Width::new(64), 0x5c);
@@ -37317,7 +37317,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1409 = b.konst(Width::new(128), 93u128);
     let v1410 = b.cmp(CmpOp::Slt, v1409, v13);
     let s1411: i128 = s1 as i128;
-    let s1412: i128 = s1411.wrapping_add((23i128));
+    let s1412: i128 = s1411.wrapping_add(23i128);
     let s1413: u128 = ((s1412 >> 0) as u128) & 0x1f;
     let v1414 = st.gpr(b, (s1413) as u8);
     let v1415 = b.konst(Width::new(64), 0x5d);
@@ -37331,7 +37331,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1424 = b.konst(Width::new(128), 94u128);
     let v1425 = b.cmp(CmpOp::Slt, v1424, v13);
     let s1426: i128 = s1 as i128;
-    let s1427: i128 = s1426.wrapping_add((23i128));
+    let s1427: i128 = s1426.wrapping_add(23i128);
     let s1428: u128 = ((s1427 >> 0) as u128) & 0x1f;
     let v1429 = st.gpr(b, (s1428) as u8);
     let v1430 = b.konst(Width::new(64), 0x5e);
@@ -37345,7 +37345,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1439 = b.konst(Width::new(128), 95u128);
     let v1440 = b.cmp(CmpOp::Slt, v1439, v13);
     let s1441: i128 = s1 as i128;
-    let s1442: i128 = s1441.wrapping_add((23i128));
+    let s1442: i128 = s1441.wrapping_add(23i128);
     let s1443: u128 = ((s1442 >> 0) as u128) & 0x1f;
     let v1444 = st.gpr(b, (s1443) as u8);
     let v1445 = b.konst(Width::new(64), 0x5f);
@@ -37359,7 +37359,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1454 = b.konst(Width::new(128), 96u128);
     let v1455 = b.cmp(CmpOp::Slt, v1454, v13);
     let s1456: i128 = s1 as i128;
-    let s1457: i128 = s1456.wrapping_add((24i128));
+    let s1457: i128 = s1456.wrapping_add(24i128);
     let s1458: u128 = ((s1457 >> 0) as u128) & 0x1f;
     let v1459 = st.gpr(b, (s1458) as u8);
     let v1460 = b.konst(Width::new(64), 0x60);
@@ -37373,7 +37373,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1469 = b.konst(Width::new(128), 97u128);
     let v1470 = b.cmp(CmpOp::Slt, v1469, v13);
     let s1471: i128 = s1 as i128;
-    let s1472: i128 = s1471.wrapping_add((24i128));
+    let s1472: i128 = s1471.wrapping_add(24i128);
     let s1473: u128 = ((s1472 >> 0) as u128) & 0x1f;
     let v1474 = st.gpr(b, (s1473) as u8);
     let v1475 = b.konst(Width::new(64), 0x61);
@@ -37387,7 +37387,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1484 = b.konst(Width::new(128), 98u128);
     let v1485 = b.cmp(CmpOp::Slt, v1484, v13);
     let s1486: i128 = s1 as i128;
-    let s1487: i128 = s1486.wrapping_add((24i128));
+    let s1487: i128 = s1486.wrapping_add(24i128);
     let s1488: u128 = ((s1487 >> 0) as u128) & 0x1f;
     let v1489 = st.gpr(b, (s1488) as u8);
     let v1490 = b.konst(Width::new(64), 0x62);
@@ -37401,7 +37401,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1499 = b.konst(Width::new(128), 99u128);
     let v1500 = b.cmp(CmpOp::Slt, v1499, v13);
     let s1501: i128 = s1 as i128;
-    let s1502: i128 = s1501.wrapping_add((24i128));
+    let s1502: i128 = s1501.wrapping_add(24i128);
     let s1503: u128 = ((s1502 >> 0) as u128) & 0x1f;
     let v1504 = st.gpr(b, (s1503) as u8);
     let v1505 = b.konst(Width::new(64), 0x63);
@@ -37415,7 +37415,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1514 = b.konst(Width::new(128), 100u128);
     let v1515 = b.cmp(CmpOp::Slt, v1514, v13);
     let s1516: i128 = s1 as i128;
-    let s1517: i128 = s1516.wrapping_add((25i128));
+    let s1517: i128 = s1516.wrapping_add(25i128);
     let s1518: u128 = ((s1517 >> 0) as u128) & 0x1f;
     let v1519 = st.gpr(b, (s1518) as u8);
     let v1520 = b.konst(Width::new(64), 0x64);
@@ -37429,7 +37429,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1529 = b.konst(Width::new(128), 101u128);
     let v1530 = b.cmp(CmpOp::Slt, v1529, v13);
     let s1531: i128 = s1 as i128;
-    let s1532: i128 = s1531.wrapping_add((25i128));
+    let s1532: i128 = s1531.wrapping_add(25i128);
     let s1533: u128 = ((s1532 >> 0) as u128) & 0x1f;
     let v1534 = st.gpr(b, (s1533) as u8);
     let v1535 = b.konst(Width::new(64), 0x65);
@@ -37443,7 +37443,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1544 = b.konst(Width::new(128), 102u128);
     let v1545 = b.cmp(CmpOp::Slt, v1544, v13);
     let s1546: i128 = s1 as i128;
-    let s1547: i128 = s1546.wrapping_add((25i128));
+    let s1547: i128 = s1546.wrapping_add(25i128);
     let s1548: u128 = ((s1547 >> 0) as u128) & 0x1f;
     let v1549 = st.gpr(b, (s1548) as u8);
     let v1550 = b.konst(Width::new(64), 0x66);
@@ -37457,7 +37457,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1559 = b.konst(Width::new(128), 103u128);
     let v1560 = b.cmp(CmpOp::Slt, v1559, v13);
     let s1561: i128 = s1 as i128;
-    let s1562: i128 = s1561.wrapping_add((25i128));
+    let s1562: i128 = s1561.wrapping_add(25i128);
     let s1563: u128 = ((s1562 >> 0) as u128) & 0x1f;
     let v1564 = st.gpr(b, (s1563) as u8);
     let v1565 = b.konst(Width::new(64), 0x67);
@@ -37471,7 +37471,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1574 = b.konst(Width::new(128), 104u128);
     let v1575 = b.cmp(CmpOp::Slt, v1574, v13);
     let s1576: i128 = s1 as i128;
-    let s1577: i128 = s1576.wrapping_add((26i128));
+    let s1577: i128 = s1576.wrapping_add(26i128);
     let s1578: u128 = ((s1577 >> 0) as u128) & 0x1f;
     let v1579 = st.gpr(b, (s1578) as u8);
     let v1580 = b.konst(Width::new(64), 0x68);
@@ -37485,7 +37485,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1589 = b.konst(Width::new(128), 105u128);
     let v1590 = b.cmp(CmpOp::Slt, v1589, v13);
     let s1591: i128 = s1 as i128;
-    let s1592: i128 = s1591.wrapping_add((26i128));
+    let s1592: i128 = s1591.wrapping_add(26i128);
     let s1593: u128 = ((s1592 >> 0) as u128) & 0x1f;
     let v1594 = st.gpr(b, (s1593) as u8);
     let v1595 = b.konst(Width::new(64), 0x69);
@@ -37499,7 +37499,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1604 = b.konst(Width::new(128), 106u128);
     let v1605 = b.cmp(CmpOp::Slt, v1604, v13);
     let s1606: i128 = s1 as i128;
-    let s1607: i128 = s1606.wrapping_add((26i128));
+    let s1607: i128 = s1606.wrapping_add(26i128);
     let s1608: u128 = ((s1607 >> 0) as u128) & 0x1f;
     let v1609 = st.gpr(b, (s1608) as u8);
     let v1610 = b.konst(Width::new(64), 0x6a);
@@ -37513,7 +37513,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1619 = b.konst(Width::new(128), 107u128);
     let v1620 = b.cmp(CmpOp::Slt, v1619, v13);
     let s1621: i128 = s1 as i128;
-    let s1622: i128 = s1621.wrapping_add((26i128));
+    let s1622: i128 = s1621.wrapping_add(26i128);
     let s1623: u128 = ((s1622 >> 0) as u128) & 0x1f;
     let v1624 = st.gpr(b, (s1623) as u8);
     let v1625 = b.konst(Width::new(64), 0x6b);
@@ -37527,7 +37527,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1634 = b.konst(Width::new(128), 108u128);
     let v1635 = b.cmp(CmpOp::Slt, v1634, v13);
     let s1636: i128 = s1 as i128;
-    let s1637: i128 = s1636.wrapping_add((27i128));
+    let s1637: i128 = s1636.wrapping_add(27i128);
     let s1638: u128 = ((s1637 >> 0) as u128) & 0x1f;
     let v1639 = st.gpr(b, (s1638) as u8);
     let v1640 = b.konst(Width::new(64), 0x6c);
@@ -37541,7 +37541,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1649 = b.konst(Width::new(128), 109u128);
     let v1650 = b.cmp(CmpOp::Slt, v1649, v13);
     let s1651: i128 = s1 as i128;
-    let s1652: i128 = s1651.wrapping_add((27i128));
+    let s1652: i128 = s1651.wrapping_add(27i128);
     let s1653: u128 = ((s1652 >> 0) as u128) & 0x1f;
     let v1654 = st.gpr(b, (s1653) as u8);
     let v1655 = b.konst(Width::new(64), 0x6d);
@@ -37555,7 +37555,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1664 = b.konst(Width::new(128), 110u128);
     let v1665 = b.cmp(CmpOp::Slt, v1664, v13);
     let s1666: i128 = s1 as i128;
-    let s1667: i128 = s1666.wrapping_add((27i128));
+    let s1667: i128 = s1666.wrapping_add(27i128);
     let s1668: u128 = ((s1667 >> 0) as u128) & 0x1f;
     let v1669 = st.gpr(b, (s1668) as u8);
     let v1670 = b.konst(Width::new(64), 0x6e);
@@ -37569,7 +37569,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1679 = b.konst(Width::new(128), 111u128);
     let v1680 = b.cmp(CmpOp::Slt, v1679, v13);
     let s1681: i128 = s1 as i128;
-    let s1682: i128 = s1681.wrapping_add((27i128));
+    let s1682: i128 = s1681.wrapping_add(27i128);
     let s1683: u128 = ((s1682 >> 0) as u128) & 0x1f;
     let v1684 = st.gpr(b, (s1683) as u8);
     let v1685 = b.konst(Width::new(64), 0x6f);
@@ -37583,7 +37583,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1694 = b.konst(Width::new(128), 112u128);
     let v1695 = b.cmp(CmpOp::Slt, v1694, v13);
     let s1696: i128 = s1 as i128;
-    let s1697: i128 = s1696.wrapping_add((28i128));
+    let s1697: i128 = s1696.wrapping_add(28i128);
     let s1698: u128 = ((s1697 >> 0) as u128) & 0x1f;
     let v1699 = st.gpr(b, (s1698) as u8);
     let v1700 = b.konst(Width::new(64), 0x70);
@@ -37597,7 +37597,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1709 = b.konst(Width::new(128), 113u128);
     let v1710 = b.cmp(CmpOp::Slt, v1709, v13);
     let s1711: i128 = s1 as i128;
-    let s1712: i128 = s1711.wrapping_add((28i128));
+    let s1712: i128 = s1711.wrapping_add(28i128);
     let s1713: u128 = ((s1712 >> 0) as u128) & 0x1f;
     let v1714 = st.gpr(b, (s1713) as u8);
     let v1715 = b.konst(Width::new(64), 0x71);
@@ -37611,7 +37611,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1724 = b.konst(Width::new(128), 114u128);
     let v1725 = b.cmp(CmpOp::Slt, v1724, v13);
     let s1726: i128 = s1 as i128;
-    let s1727: i128 = s1726.wrapping_add((28i128));
+    let s1727: i128 = s1726.wrapping_add(28i128);
     let s1728: u128 = ((s1727 >> 0) as u128) & 0x1f;
     let v1729 = st.gpr(b, (s1728) as u8);
     let v1730 = b.konst(Width::new(64), 0x72);
@@ -37625,7 +37625,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1739 = b.konst(Width::new(128), 115u128);
     let v1740 = b.cmp(CmpOp::Slt, v1739, v13);
     let s1741: i128 = s1 as i128;
-    let s1742: i128 = s1741.wrapping_add((28i128));
+    let s1742: i128 = s1741.wrapping_add(28i128);
     let s1743: u128 = ((s1742 >> 0) as u128) & 0x1f;
     let v1744 = st.gpr(b, (s1743) as u8);
     let v1745 = b.konst(Width::new(64), 0x73);
@@ -37639,7 +37639,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1754 = b.konst(Width::new(128), 116u128);
     let v1755 = b.cmp(CmpOp::Slt, v1754, v13);
     let s1756: i128 = s1 as i128;
-    let s1757: i128 = s1756.wrapping_add((29i128));
+    let s1757: i128 = s1756.wrapping_add(29i128);
     let s1758: u128 = ((s1757 >> 0) as u128) & 0x1f;
     let v1759 = st.gpr(b, (s1758) as u8);
     let v1760 = b.konst(Width::new(64), 0x74);
@@ -37653,7 +37653,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1769 = b.konst(Width::new(128), 117u128);
     let v1770 = b.cmp(CmpOp::Slt, v1769, v13);
     let s1771: i128 = s1 as i128;
-    let s1772: i128 = s1771.wrapping_add((29i128));
+    let s1772: i128 = s1771.wrapping_add(29i128);
     let s1773: u128 = ((s1772 >> 0) as u128) & 0x1f;
     let v1774 = st.gpr(b, (s1773) as u8);
     let v1775 = b.konst(Width::new(64), 0x75);
@@ -37667,7 +37667,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1784 = b.konst(Width::new(128), 118u128);
     let v1785 = b.cmp(CmpOp::Slt, v1784, v13);
     let s1786: i128 = s1 as i128;
-    let s1787: i128 = s1786.wrapping_add((29i128));
+    let s1787: i128 = s1786.wrapping_add(29i128);
     let s1788: u128 = ((s1787 >> 0) as u128) & 0x1f;
     let v1789 = st.gpr(b, (s1788) as u8);
     let v1790 = b.konst(Width::new(64), 0x76);
@@ -37681,7 +37681,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1799 = b.konst(Width::new(128), 119u128);
     let v1800 = b.cmp(CmpOp::Slt, v1799, v13);
     let s1801: i128 = s1 as i128;
-    let s1802: i128 = s1801.wrapping_add((29i128));
+    let s1802: i128 = s1801.wrapping_add(29i128);
     let s1803: u128 = ((s1802 >> 0) as u128) & 0x1f;
     let v1804 = st.gpr(b, (s1803) as u8);
     let v1805 = b.konst(Width::new(64), 0x77);
@@ -37695,7 +37695,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1814 = b.konst(Width::new(128), 120u128);
     let v1815 = b.cmp(CmpOp::Slt, v1814, v13);
     let s1816: i128 = s1 as i128;
-    let s1817: i128 = s1816.wrapping_add((30i128));
+    let s1817: i128 = s1816.wrapping_add(30i128);
     let s1818: u128 = ((s1817 >> 0) as u128) & 0x1f;
     let v1819 = st.gpr(b, (s1818) as u8);
     let v1820 = b.konst(Width::new(64), 0x78);
@@ -37709,7 +37709,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1829 = b.konst(Width::new(128), 121u128);
     let v1830 = b.cmp(CmpOp::Slt, v1829, v13);
     let s1831: i128 = s1 as i128;
-    let s1832: i128 = s1831.wrapping_add((30i128));
+    let s1832: i128 = s1831.wrapping_add(30i128);
     let s1833: u128 = ((s1832 >> 0) as u128) & 0x1f;
     let v1834 = st.gpr(b, (s1833) as u8);
     let v1835 = b.konst(Width::new(64), 0x79);
@@ -37723,7 +37723,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1844 = b.konst(Width::new(128), 122u128);
     let v1845 = b.cmp(CmpOp::Slt, v1844, v13);
     let s1846: i128 = s1 as i128;
-    let s1847: i128 = s1846.wrapping_add((30i128));
+    let s1847: i128 = s1846.wrapping_add(30i128);
     let s1848: u128 = ((s1847 >> 0) as u128) & 0x1f;
     let v1849 = st.gpr(b, (s1848) as u8);
     let v1850 = b.konst(Width::new(64), 0x7a);
@@ -37737,7 +37737,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1859 = b.konst(Width::new(128), 123u128);
     let v1860 = b.cmp(CmpOp::Slt, v1859, v13);
     let s1861: i128 = s1 as i128;
-    let s1862: i128 = s1861.wrapping_add((30i128));
+    let s1862: i128 = s1861.wrapping_add(30i128);
     let s1863: u128 = ((s1862 >> 0) as u128) & 0x1f;
     let v1864 = st.gpr(b, (s1863) as u8);
     let v1865 = b.konst(Width::new(64), 0x7b);
@@ -37751,7 +37751,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1874 = b.konst(Width::new(128), 124u128);
     let v1875 = b.cmp(CmpOp::Slt, v1874, v13);
     let s1876: i128 = s1 as i128;
-    let s1877: i128 = s1876.wrapping_add((31i128));
+    let s1877: i128 = s1876.wrapping_add(31i128);
     let s1878: u128 = ((s1877 >> 0) as u128) & 0x1f;
     let v1879 = st.gpr(b, (s1878) as u8);
     let v1880 = b.konst(Width::new(64), 0x7c);
@@ -37765,7 +37765,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1889 = b.konst(Width::new(128), 125u128);
     let v1890 = b.cmp(CmpOp::Slt, v1889, v13);
     let s1891: i128 = s1 as i128;
-    let s1892: i128 = s1891.wrapping_add((31i128));
+    let s1892: i128 = s1891.wrapping_add(31i128);
     let s1893: u128 = ((s1892 >> 0) as u128) & 0x1f;
     let v1894 = st.gpr(b, (s1893) as u8);
     let v1895 = b.konst(Width::new(64), 0x7d);
@@ -37779,7 +37779,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1904 = b.konst(Width::new(128), 126u128);
     let v1905 = b.cmp(CmpOp::Slt, v1904, v13);
     let s1906: i128 = s1 as i128;
-    let s1907: i128 = s1906.wrapping_add((31i128));
+    let s1907: i128 = s1906.wrapping_add(31i128);
     let s1908: u128 = ((s1907 >> 0) as u128) & 0x1f;
     let v1909 = st.gpr(b, (s1908) as u8);
     let v1910 = b.konst(Width::new(64), 0x7e);
@@ -37793,7 +37793,7 @@ pub(super) fn Stswx(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v1919 = b.konst(Width::new(128), 127u128);
     let v1920 = b.cmp(CmpOp::Slt, v1919, v13);
     let s1921: i128 = s1 as i128;
-    let s1922: i128 = s1921.wrapping_add((31i128));
+    let s1922: i128 = s1921.wrapping_add(31i128);
     let s1923: u128 = ((s1922 >> 0) as u128) & 0x1f;
     let v1924 = st.gpr(b, (s1923) as u8);
     let v1925 = b.konst(Width::new(64), 0x7f);
@@ -47359,12 +47359,12 @@ pub(super) fn Mcrfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s1: u128 = (w >> 23) & 0x7;
     let s3: u128 = (w >> 18) & 0x7;
     let v7 = st.get(b, regs::FPSCR);
-    let s8: u128 = rt::shl(s3, (2i128), 64);
+    let s8: u128 = rt::shl(s3, 2i128, 64);
     let s9: i128 = s8 as i128;
     let s10: u128 = rt::lshr(0xf0000000u128, s9);
     let v11 = b.konst(Width::new(32), s10);
     let v12 = b.bin(BinOp::And, v7, v11);
-    let s13: u128 = rt::shl(s3, (2i128), 64);
+    let s13: u128 = rt::shl(s3, 2i128, 64);
     let s14: u128 = 0x1cu128.wrapping_sub(s13) & 0xffffffffffffffff;
     let s15: i128 = s14 as i128;
     let v16 = b.konst(Width::new(128), (s15) as u128);
@@ -47455,7 +47455,7 @@ pub(super) fn Mtfsfi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s4: u128 = (w >> 12) & 0xf;
     let s6: u128 = (w >> 0) & 0x1;
     let v7 = st.get(b, regs::FPSCR);
-    let s8: u128 = rt::shl(s1, (2i128), 64);
+    let s8: u128 = rt::shl(s1, 2i128, 64);
     let s9: u128 = 0x1cu128.wrapping_sub(s8) & 0xffffffffffffffff;
     let s10: i128 = s9 as i128;
     let s11: u128 = rt::shl(0xfu128, s10, 32);
@@ -47466,7 +47466,7 @@ pub(super) fn Mtfsfi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s16: u128 = rt::shl(s4, s15, 32);
     let v17 = b.konst(Width::new(32), s16);
     let v18 = b.bin(BinOp::Or, v14, v17);
-    let s19: u128 = rt::shl(s1, (2i128), 64);
+    let s19: u128 = rt::shl(s1, 2i128, 64);
     let s20: i128 = s19 as i128;
     let s21: u128 = rt::lshr(0xf0000000u128, s20);
     let s22: u128 = !s21 & 0xffffffff;
@@ -72631,9 +72631,9 @@ pub(super) fn Vspltb(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v5 = st.vr(b, (s4) as u8);
     let s6: u128 = (w >> 16) & 0xf;
     let s7: i128 = s6 as i128;
-    let s8: i128 = s7.wrapping_add((1i128));
-    let s9: i128 = (8i128).wrapping_mul(s8);
-    let s10: i128 = (128i128).wrapping_sub(s9);
+    let s8: i128 = s7.wrapping_add(1i128);
+    let s9: i128 = 8i128.wrapping_mul(s8);
+    let s10: i128 = 128i128.wrapping_sub(s9);
     let v11 = b.konst(Width::new(128), (s10) as u128);
     let v12 = b.bin(BinOp::LShr, v5, v11);
     let v13 = b.extract(v12, 0, Width::new(8));
@@ -72731,9 +72731,9 @@ pub(super) fn Vsplth(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v5 = st.vr(b, (s4) as u8);
     let s6: u128 = (w >> 16) & 0x7;
     let s7: i128 = s6 as i128;
-    let s8: i128 = s7.wrapping_add((1i128));
-    let s9: i128 = (16i128).wrapping_mul(s8);
-    let s10: i128 = (128i128).wrapping_sub(s9);
+    let s8: i128 = s7.wrapping_add(1i128);
+    let s9: i128 = 16i128.wrapping_mul(s8);
+    let s10: i128 = 128i128.wrapping_sub(s9);
     let v11 = b.konst(Width::new(128), (s10) as u128);
     let v12 = b.bin(BinOp::LShr, v5, v11);
     let v13 = b.extract(v12, 0, Width::new(16));
@@ -72791,9 +72791,9 @@ pub(super) fn Vspltw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v5 = st.vr(b, (s4) as u8);
     let s6: u128 = (w >> 16) & 0x3;
     let s7: i128 = s6 as i128;
-    let s8: i128 = s7.wrapping_add((1i128));
-    let s9: i128 = (32i128).wrapping_mul(s8);
-    let s10: i128 = (128i128).wrapping_sub(s9);
+    let s8: i128 = s7.wrapping_add(1i128);
+    let s9: i128 = 32i128.wrapping_mul(s8);
+    let s10: i128 = 128i128.wrapping_sub(s9);
     let v11 = b.konst(Width::new(128), (s10) as u128);
     let v12 = b.bin(BinOp::LShr, v5, v11);
     let v13 = b.extract(v12, 0, Width::new(32));
@@ -73319,14 +73319,14 @@ pub(super) fn Vsldoi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s8: u128 = (0x0u128 << 5) | s3;
     let v9 = st.vr(b, (s8) as u8);
     let s10: i128 = s4 as i128;
-    let s11: bool = s10 == (0i128);
-    let s13: i128 = (8i128).wrapping_mul(s10);
+    let s11: bool = s10 == 0i128;
+    let s13: i128 = 8i128.wrapping_mul(s10);
     let s14: u128 = ((s13 >> 0) as u128) & 0xffffffffffffffffffffffffffffffff;
     let s15: i128 = s14 as i128;
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.bin(BinOp::Shl, v7, v16);
-    let s18: i128 = (8i128).wrapping_mul(s10);
-    let s19: i128 = (128i128).wrapping_sub(s18);
+    let s18: i128 = 8i128.wrapping_mul(s10);
+    let s19: i128 = 128i128.wrapping_sub(s18);
     let s20: u128 = ((s19 >> 0) as u128) & 0xffffffffffffffffffffffffffffffff;
     let s21: i128 = s20 as i128;
     let v22 = b.konst(Width::new(128), (s21) as u128);
@@ -127088,9 +127088,9 @@ pub(super) fn Vspltw128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v8 = st.vr(b, (s7) as u8);
     let s13: u128 = (w >> 16) & 0x3;
     let s14: i128 = s13 as i128;
-    let s15: i128 = s14.wrapping_add((1i128));
-    let s16: i128 = (32i128).wrapping_mul(s15);
-    let s17: i128 = (128i128).wrapping_sub(s16);
+    let s15: i128 = s14.wrapping_add(1i128);
+    let s16: i128 = 32i128.wrapping_mul(s15);
+    let s17: i128 = 128i128.wrapping_sub(s16);
     let v18 = b.konst(Width::new(128), (s17) as u128);
     let v19 = b.bin(BinOp::LShr, v8, v18);
     let v20 = b.extract(v19, 0, Width::new(32));
@@ -130050,13 +130050,13 @@ pub(super) fn Vrlimi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s11: u128 = (w >> 19) & 0x1;
     let s12: bool = s11 == 0x1u128;
     let s13: i128 = s4 as i128;
-    let s14: i128 = (0i128).wrapping_add(s13);
-    let s15: bool = s14 >= (4i128);
-    let s17: i128 = s14.wrapping_sub((4i128));
+    let s14: i128 = 0i128.wrapping_add(s13);
+    let s15: bool = s14 >= 4i128;
+    let s17: i128 = s14.wrapping_sub(4i128);
     let s20: i128 = if s15 { s17 } else { s14 };
-    let s21: i128 = s20.wrapping_add((1i128));
-    let s22: i128 = (32i128).wrapping_mul(s21);
-    let s23: i128 = (128i128).wrapping_sub(s22);
+    let s21: i128 = s20.wrapping_add(1i128);
+    let s22: i128 = 32i128.wrapping_mul(s21);
+    let s23: i128 = 128i128.wrapping_sub(s22);
     let v24 = b.konst(Width::new(128), (s23) as u128);
     let v25 = b.bin(BinOp::LShr, v9, v24);
     let v26 = b.extract(v25, 0, Width::new(32));
@@ -130073,13 +130073,13 @@ pub(super) fn Vrlimi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s38: u128 = (w >> 18) & 0x1;
     let s39: bool = s38 == 0x1u128;
     let s40: i128 = s4 as i128;
-    let s41: i128 = (1i128).wrapping_add(s40);
-    let s42: bool = s41 >= (4i128);
-    let s44: i128 = s41.wrapping_sub((4i128));
+    let s41: i128 = 1i128.wrapping_add(s40);
+    let s42: bool = s41 >= 4i128;
+    let s44: i128 = s41.wrapping_sub(4i128);
     let s47: i128 = if s42 { s44 } else { s41 };
-    let s48: i128 = s47.wrapping_add((1i128));
-    let s49: i128 = (32i128).wrapping_mul(s48);
-    let s50: i128 = (128i128).wrapping_sub(s49);
+    let s48: i128 = s47.wrapping_add(1i128);
+    let s49: i128 = 32i128.wrapping_mul(s48);
+    let s50: i128 = 128i128.wrapping_sub(s49);
     let v51 = b.konst(Width::new(128), (s50) as u128);
     let v52 = b.bin(BinOp::LShr, v9, v51);
     let v53 = b.extract(v52, 0, Width::new(32));
@@ -130098,13 +130098,13 @@ pub(super) fn Vrlimi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s67: u128 = (w >> 17) & 0x1;
     let s68: bool = s67 == 0x1u128;
     let s69: i128 = s4 as i128;
-    let s70: i128 = (2i128).wrapping_add(s69);
-    let s71: bool = s70 >= (4i128);
-    let s73: i128 = s70.wrapping_sub((4i128));
+    let s70: i128 = 2i128.wrapping_add(s69);
+    let s71: bool = s70 >= 4i128;
+    let s73: i128 = s70.wrapping_sub(4i128);
     let s76: i128 = if s71 { s73 } else { s70 };
-    let s77: i128 = s76.wrapping_add((1i128));
-    let s78: i128 = (32i128).wrapping_mul(s77);
-    let s79: i128 = (128i128).wrapping_sub(s78);
+    let s77: i128 = s76.wrapping_add(1i128);
+    let s78: i128 = 32i128.wrapping_mul(s77);
+    let s79: i128 = 128i128.wrapping_sub(s78);
     let v80 = b.konst(Width::new(128), (s79) as u128);
     let v81 = b.bin(BinOp::LShr, v9, v80);
     let v82 = b.extract(v81, 0, Width::new(32));
@@ -130123,13 +130123,13 @@ pub(super) fn Vrlimi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s96: u128 = (w >> 16) & 0x1;
     let s97: bool = s96 == 0x1u128;
     let s98: i128 = s4 as i128;
-    let s99: i128 = (3i128).wrapping_add(s98);
-    let s100: bool = s99 >= (4i128);
-    let s102: i128 = s99.wrapping_sub((4i128));
+    let s99: i128 = 3i128.wrapping_add(s98);
+    let s100: bool = s99 >= 4i128;
+    let s102: i128 = s99.wrapping_sub(4i128);
     let s105: i128 = if s100 { s102 } else { s99 };
-    let s106: i128 = s105.wrapping_add((1i128));
-    let s107: i128 = (32i128).wrapping_mul(s106);
-    let s108: i128 = (128i128).wrapping_sub(s107);
+    let s106: i128 = s105.wrapping_add(1i128);
+    let s107: i128 = 32i128.wrapping_mul(s106);
+    let s108: i128 = 128i128.wrapping_sub(s107);
     let v109 = b.konst(Width::new(128), (s108) as u128);
     let v110 = b.bin(BinOp::LShr, v9, v109);
     let v111 = b.extract(v110, 0, Width::new(32));
@@ -130166,9 +130166,9 @@ pub(super) fn Vpermwi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let v10 = st.vr(b, (s9) as u8);
     let s11: u128 = (s8 >> 6) & 0x3;
     let s12: i128 = s11 as i128;
-    let s13: i128 = s12.wrapping_add((1i128));
-    let s14: i128 = (32i128).wrapping_mul(s13);
-    let s15: i128 = (128i128).wrapping_sub(s14);
+    let s13: i128 = s12.wrapping_add(1i128);
+    let s14: i128 = 32i128.wrapping_mul(s13);
+    let s15: i128 = 128i128.wrapping_sub(s14);
     let v16 = b.konst(Width::new(128), (s15) as u128);
     let v17 = b.bin(BinOp::LShr, v10, v16);
     let v18 = b.extract(v17, 0, Width::new(32));
@@ -130176,9 +130176,9 @@ pub(super) fn Vpermwi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let v20 = b.extract(v19, 0, Width::new(32));
     let s21: u128 = (s8 >> 4) & 0x3;
     let s22: i128 = s21 as i128;
-    let s23: i128 = s22.wrapping_add((1i128));
-    let s24: i128 = (32i128).wrapping_mul(s23);
-    let s25: i128 = (128i128).wrapping_sub(s24);
+    let s23: i128 = s22.wrapping_add(1i128);
+    let s24: i128 = 32i128.wrapping_mul(s23);
+    let s25: i128 = 128i128.wrapping_sub(s24);
     let v26 = b.konst(Width::new(128), (s25) as u128);
     let v27 = b.bin(BinOp::LShr, v10, v26);
     let v28 = b.extract(v27, 0, Width::new(32));
@@ -130186,9 +130186,9 @@ pub(super) fn Vpermwi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let v30 = b.extract(v29, 0, Width::new(32));
     let s31: u128 = (s8 >> 2) & 0x3;
     let s32: i128 = s31 as i128;
-    let s33: i128 = s32.wrapping_add((1i128));
-    let s34: i128 = (32i128).wrapping_mul(s33);
-    let s35: i128 = (128i128).wrapping_sub(s34);
+    let s33: i128 = s32.wrapping_add(1i128);
+    let s34: i128 = 32i128.wrapping_mul(s33);
+    let s35: i128 = 128i128.wrapping_sub(s34);
     let v36 = b.konst(Width::new(128), (s35) as u128);
     let v37 = b.bin(BinOp::LShr, v10, v36);
     let v38 = b.extract(v37, 0, Width::new(32));
@@ -130196,9 +130196,9 @@ pub(super) fn Vpermwi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let v40 = b.extract(v39, 0, Width::new(32));
     let s41: u128 = (s8 >> 0) & 0x3;
     let s42: i128 = s41 as i128;
-    let s43: i128 = s42.wrapping_add((1i128));
-    let s44: i128 = (32i128).wrapping_mul(s43);
-    let s45: i128 = (128i128).wrapping_sub(s44);
+    let s43: i128 = s42.wrapping_add(1i128);
+    let s44: i128 = 32i128.wrapping_mul(s43);
+    let s45: i128 = 128i128.wrapping_sub(s44);
     let v46 = b.konst(Width::new(128), (s45) as u128);
     let v47 = b.bin(BinOp::LShr, v10, v46);
     let v48 = b.extract(v47, 0, Width::new(32));
@@ -130233,14 +130233,14 @@ pub(super) fn Vsldoi128(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v13 = st.vr(b, (s11) as u8);
     let v14 = st.vr(b, (s12) as u8);
     let s15: i128 = s5 as i128;
-    let s16: bool = s15 == (0i128);
-    let s18: i128 = (8i128).wrapping_mul(s15);
+    let s16: bool = s15 == 0i128;
+    let s18: i128 = 8i128.wrapping_mul(s15);
     let s19: u128 = ((s18 >> 0) as u128) & 0xffffffffffffffffffffffffffffffff;
     let s20: i128 = s19 as i128;
     let v21 = b.konst(Width::new(128), (s20) as u128);
     let v22 = b.bin(BinOp::Shl, v13, v21);
-    let s23: i128 = (8i128).wrapping_mul(s15);
-    let s24: i128 = (128i128).wrapping_sub(s23);
+    let s23: i128 = 8i128.wrapping_mul(s15);
+    let s24: i128 = 128i128.wrapping_sub(s23);
     let s25: u128 = ((s24 >> 0) as u128) & 0xffffffffffffffffffffffffffffffff;
     let s26: i128 = s25 as i128;
     let v27 = b.konst(Width::new(128), (s26) as u128);

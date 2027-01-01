@@ -520,7 +520,7 @@ pub fn OpD2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[18, 19, 20, 21, 22, 23, 24, 25, 26, 27],
             );
-            s_bool[28] = s_i128[17] == (2i128);
+            s_bool[28] = s_i128[17] == 2i128;
             if s_bool[28] {
                 st.fault(b, 12u8, Some(v[27]));
             }
@@ -751,7 +751,7 @@ pub fn OpD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
             );
-            s_bool[26] = s_i128[15] == (2i128);
+            s_bool[26] = s_i128[15] == 2i128;
             if s_bool[26] {
                 st.fault(b, 12u8, Some(v[25]));
             }
@@ -970,7 +970,7 @@ pub fn OpD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
             );
-            s_bool[26] = s_i128[15] == (2i128);
+            s_bool[26] = s_i128[15] == 2i128;
             if s_bool[26] {
                 st.fault(b, 12u8, Some(v[25]));
             }
@@ -1189,7 +1189,7 @@ pub fn OpD3(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
             );
-            s_bool[26] = s_i128[15] == (2i128);
+            s_bool[26] = s_i128[15] == 2i128;
             if s_bool[26] {
                 st.fault(b, 12u8, Some(v[25]));
             }
@@ -1943,13 +1943,13 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &mut v,
                 &[17],
             );
-            s_bool[21] = s_i128[19] == (1i128);
+            s_bool[21] = s_i128[19] == 1i128;
             if s_bool[21] {
                 return Err(LiftError::Undefined64(ENC));
             }
             s_u128[23] = (w >> 11) & 0x7;
             s_i128[24] = s_u128[23] as i128;
-            s_bool[25] = s_i128[24] >= (4i128);
+            s_bool[25] = s_i128[24] >= 4i128;
             xh::h979(
                 b,
                 st,
@@ -2020,14 +2020,14 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             tab::run(b, st, &mut v, &T10);
             s_bool[230] = !s_bool[37];
-            s_bool[231] = s_i128[34] == (1i128);
+            s_bool[231] = s_i128[34] == 1i128;
             s_bool[232] = s_bool[230] && s_bool[231];
             if s_bool[232] {
                 return Err(LiftError::Undefined64(ENC));
             }
             s_bool[233] = !s_bool[231];
             s_bool[234] = s_bool[230] && s_bool[233];
-            s_bool[235] = s_i128[34] == (2i128);
+            s_bool[235] = s_i128[34] == 2i128;
             s_bool[236] = s_bool[234] && s_bool[235];
             xh::h280(
                 b,
@@ -2068,7 +2068,7 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             s_bool[340] = !s_bool[235];
             s_bool[341] = s_bool[234] && s_bool[340];
-            s_bool[342] = s_i128[34] == (3i128);
+            s_bool[342] = s_i128[34] == 3i128;
             s_bool[343] = s_bool[341] && s_bool[342];
             xh::h280(
                 b,
@@ -2108,8 +2108,8 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &mut s_bool,
                 &[442, 443, 343, 444, 445, 491, 342, 492, 341, 493, 494, 6],
             );
-            s_i128[502] = if s_bool[8] { (64i128) } else { s_i128[501] };
-            s_bool[503] = s_i128[502] == (16i128);
+            s_i128[502] = if s_bool[8] { 64i128 } else { s_i128[501] };
+            s_bool[503] = s_i128[502] == 16i128;
             s_bool[504] = s_bool[494] && s_bool[503];
             xh::h1185(
                 b,
@@ -2240,7 +2240,7 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             s_bool[650] = !s_bool[493];
             s_bool[651] = s_bool[492] && s_bool[650];
-            s_bool[652] = s_i128[34] == (5i128);
+            s_bool[652] = s_i128[34] == 5i128;
             s_bool[653] = s_bool[651] && s_bool[652];
             xh::h1185(
                 b,
@@ -2277,11 +2277,11 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             s_bool[692] = !s_bool[652];
             s_bool[693] = s_bool[651] && s_bool[692];
-            s_bool[694] = s_i128[34] == (6i128);
+            s_bool[694] = s_i128[34] == 6i128;
             s_bool[695] = s_bool[693] && s_bool[694];
-            s_i128[702] = if s_bool[6] { (16i128) } else { (32i128) };
-            s_i128[703] = if s_bool[8] { (64i128) } else { s_i128[702] };
-            s_bool[704] = s_i128[703] == (16i128);
+            s_i128[702] = if s_bool[6] { 16i128 } else { 32i128 };
+            s_i128[703] = if s_bool[8] { 64i128 } else { s_i128[702] };
+            s_bool[704] = s_i128[703] == 16i128;
             s_bool[705] = s_bool[695] && s_bool[704];
             tab::run(b, st, &mut v, &T16);
             xh::h496(
@@ -2486,7 +2486,7 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             s_bool[1621] = !s_bool[694];
             s_bool[1622] = s_bool[693] && s_bool[1621];
-            s_bool[1623] = s_i128[34] == (7i128);
+            s_bool[1623] = s_i128[34] == 7i128;
             s_bool[1624] = s_bool[1622] && s_bool[1623];
             v[1625] = st.get(b, regs::FCW);
             xh::h1185(
@@ -2525,7 +2525,7 @@ fn OpD9_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.set(b, regs::FSW, v[1763], Some(v[1757]));
             s_u128[1765] = (w >> 11) & 0x7;
             s_i128[1766] = s_u128[1765] as i128;
-            s_bool[1767] = s_i128[1766] >= (4i128);
+            s_bool[1767] = s_i128[1766] >= 4i128;
             xh::h1492(
                 b,
                 st,
@@ -2575,14 +2575,14 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             st.used(1);
             s_u128[14] = (w >> 8) & 0xff;
             s_i128[30] = s_u128[14] as i128;
-            s_bool[31] = (209i128) <= s_i128[30];
-            s_bool[32] = s_i128[30] <= (215i128);
+            s_bool[31] = 209i128 <= s_i128[30];
+            s_bool[32] = s_i128[30] <= 215i128;
             s_bool[33] = s_bool[31] && s_bool[32];
-            s_bool[34] = s_i128[30] == (226i128);
-            s_bool[35] = s_i128[30] == (227i128);
-            s_bool[36] = s_i128[30] == (230i128);
-            s_bool[37] = s_i128[30] == (231i128);
-            s_bool[38] = s_i128[30] == (239i128);
+            s_bool[34] = s_i128[30] == 226i128;
+            s_bool[35] = s_i128[30] == 227i128;
+            s_bool[36] = s_i128[30] == 230i128;
+            s_bool[37] = s_i128[30] == 231i128;
+            s_bool[38] = s_i128[30] == 239i128;
             s_bool[39] = s_bool[37] || s_bool[38];
             s_bool[40] = s_bool[36] || s_bool[39];
             s_bool[41] = s_bool[35] || s_bool[40];
@@ -2598,7 +2598,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             s_u128[54] = (w >> 8) & 0x7;
             s_i128[55] = s_u128[54] as i128;
             s_i128[56] = s_u128[14] as i128;
-            s_bool[57] = s_i128[53] == (0i128);
+            s_bool[57] = s_i128[53] == 0i128;
             v[58] = st.get(b, regs::FTW);
             xh::h1960(b, st, &mut v, &[59, 60, 61, 62, 63, 64], &mut s_i128, &[55]);
             tab::run(b, st, &mut v, &T23);
@@ -2698,7 +2698,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             tab::run(b, st, &mut v, &T29);
             s_bool[292] = !s_bool[57];
-            s_bool[293] = s_i128[53] == (1i128);
+            s_bool[293] = s_i128[53] == 1i128;
             s_bool[294] = s_bool[292] && s_bool[293];
             xh::h94(
                 b,
@@ -2736,9 +2736,9 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[294, 530, 293],
             );
             s_bool[531] = s_bool[292] && s_bool[530];
-            s_bool[532] = s_i128[53] == (2i128);
+            s_bool[532] = s_i128[53] == 2i128;
             s_bool[533] = s_bool[531] && s_bool[532];
-            s_bool[534] = s_i128[55] == (0i128);
+            s_bool[534] = s_i128[55] == 0i128;
             s_bool[536] = !s_bool[534];
             s_bool[537] = s_bool[533] && s_bool[536];
             if s_bool[537] {
@@ -2746,7 +2746,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             s_bool[538] = !s_bool[532];
             s_bool[539] = s_bool[531] && s_bool[538];
-            s_bool[540] = s_i128[53] == (3i128);
+            s_bool[540] = s_i128[53] == 3i128;
             s_bool[541] = s_bool[539] && s_bool[540];
             xh::h1285(
                 b,
@@ -2825,7 +2825,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[541, 693, 540],
             );
             s_bool[694] = s_bool[539] && s_bool[693];
-            s_bool[695] = s_i128[56] == (224i128);
+            s_bool[695] = s_i128[56] == 224i128;
             s_bool[696] = s_bool[694] && s_bool[695];
             xh::h280(
                 b,
@@ -2864,7 +2864,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[696, 832, 695],
             );
             s_bool[833] = s_bool[694] && s_bool[832];
-            s_bool[834] = s_i128[56] == (225i128);
+            s_bool[834] = s_i128[56] == 225i128;
             s_bool[835] = s_bool[833] && s_bool[834];
             xh::h280(
                 b,
@@ -2903,7 +2903,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[835, 970, 834],
             );
             s_bool[971] = s_bool[833] && s_bool[970];
-            s_bool[972] = s_i128[56] == (228i128);
+            s_bool[972] = s_i128[56] == 228i128;
             s_bool[973] = s_bool[971] && s_bool[972];
             xh::h280(
                 b,
@@ -2988,7 +2988,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[973, 1156, 972],
             );
             s_bool[1157] = s_bool[971] && s_bool[1156];
-            s_bool[1158] = s_i128[56] == (229i128);
+            s_bool[1158] = s_i128[56] == 229i128;
             s_bool[1159] = s_bool[1157] && s_bool[1158];
             xh::h640(
                 b,
@@ -3098,7 +3098,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[1159, 1435, 1158],
             );
             s_bool[1436] = s_bool[1157] && s_bool[1435];
-            s_bool[1437] = s_i128[56] == (232i128);
+            s_bool[1437] = s_i128[56] == 232i128;
             xh::h225(
                 b,
                 st,
@@ -3170,7 +3170,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             s_bool[1605] = !s_bool[1437];
             s_bool[1606] = s_bool[1436] && s_bool[1605];
-            s_bool[1607] = s_i128[56] == (233i128);
+            s_bool[1607] = s_i128[56] == 233i128;
             s_bool[1608] = s_bool[1606] && s_bool[1607];
             tab::run(b, st, &mut v, &T50);
             xh::h135(
@@ -3207,7 +3207,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             tab::run(b, st, &mut v, &T51);
             s_bool[1777] = !s_bool[1607];
             s_bool[1778] = s_bool[1606] && s_bool[1777];
-            s_bool[1779] = s_i128[56] == (234i128);
+            s_bool[1779] = s_i128[56] == 234i128;
             xh::h1740(
                 b,
                 st,
@@ -3251,7 +3251,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             tab::run(b, st, &mut v, &T53);
             s_bool[1950] = !s_bool[1779];
             s_bool[1951] = s_bool[1778] && s_bool[1950];
-            s_bool[1952] = s_i128[56] == (235i128);
+            s_bool[1952] = s_i128[56] == 235i128;
             xh::h1740(
                 b,
                 st,
@@ -3295,7 +3295,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             tab::run(b, st, &mut v, &T55);
             s_bool[2123] = !s_bool[1952];
             s_bool[2124] = s_bool[1951] && s_bool[2123];
-            s_bool[2125] = s_i128[56] == (236i128);
+            s_bool[2125] = s_i128[56] == 236i128;
             xh::h1740(
                 b,
                 st,
@@ -3339,7 +3339,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             tab::run(b, st, &mut v, &T57);
             s_bool[2296] = !s_bool[2125];
             s_bool[2297] = s_bool[2124] && s_bool[2296];
-            s_bool[2298] = s_i128[56] == (237i128);
+            s_bool[2298] = s_i128[56] == 237i128;
             xh::h1740(
                 b,
                 st,
@@ -3383,7 +3383,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             tab::run(b, st, &mut v, &T59);
             s_bool[2469] = !s_bool[2298];
             s_bool[2470] = s_bool[2297] && s_bool[2469];
-            s_bool[2471] = s_i128[56] == (238i128);
+            s_bool[2471] = s_i128[56] == 238i128;
             xh::h225(
                 b,
                 st,
@@ -3455,7 +3455,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             s_bool[2639] = !s_bool[2471];
             s_bool[2640] = s_bool[2470] && s_bool[2639];
-            s_bool[2641] = s_i128[56] == (240i128);
+            s_bool[2641] = s_i128[56] == 240i128;
             s_bool[2642] = s_bool[2640] && s_bool[2641];
             xh::h280(
                 b,
@@ -3507,7 +3507,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[2642, 2775, 2641],
             );
             s_bool[2776] = s_bool[2640] && s_bool[2775];
-            s_bool[2777] = s_i128[56] == (241i128);
+            s_bool[2777] = s_i128[56] == 241i128;
             xh::h147(
                 b,
                 st,
@@ -3571,7 +3571,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[2778, 3023, 2777],
             );
             s_bool[3024] = s_bool[2776] && s_bool[3023];
-            s_bool[3025] = s_i128[56] == (242i128);
+            s_bool[3025] = s_i128[56] == 242i128;
             xh::h115(
                 b,
                 st,
@@ -3674,7 +3674,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             s_bool[3408] = !s_bool[3025];
             s_bool[3409] = s_bool[3024] && s_bool[3408];
-            s_bool[3410] = s_i128[56] == (243i128);
+            s_bool[3410] = s_i128[56] == 243i128;
             xh::h147(
                 b,
                 st,
@@ -3738,7 +3738,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[3411, 3656, 3410],
             );
             s_bool[3657] = s_bool[3409] && s_bool[3656];
-            s_bool[3658] = s_i128[56] == (244i128);
+            s_bool[3658] = s_i128[56] == 244i128;
             s_bool[3659] = s_bool[3657] && s_bool[3658];
             xh::h280(
                 b,
@@ -3863,7 +3863,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[3659, 3883, 3658],
             );
             s_bool[3884] = s_bool[3657] && s_bool[3883];
-            s_bool[3885] = s_i128[56] == (245i128);
+            s_bool[3885] = s_i128[56] == 245i128;
             xh::h1799(
                 b,
                 st,
@@ -3940,7 +3940,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[3886, 4127, 3885],
             );
             s_bool[4128] = s_bool[3884] && s_bool[4127];
-            s_bool[4129] = s_i128[56] == (246i128);
+            s_bool[4129] = s_i128[56] == 246i128;
             s_bool[4130] = s_bool[4128] && s_bool[4129];
             xh::h1288(
                 b,
@@ -3954,7 +3954,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             s_bool[4144] = !s_bool[4129];
             s_bool[4145] = s_bool[4128] && s_bool[4144];
-            s_bool[4146] = s_i128[56] == (247i128);
+            s_bool[4146] = s_i128[56] == 247i128;
             s_bool[4147] = s_bool[4145] && s_bool[4146];
             v[4148] = st.get(b, regs::FSW);
             xh::h1218(
@@ -3968,7 +3968,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[4147, 4161, 4146],
             );
             s_bool[4162] = s_bool[4145] && s_bool[4161];
-            s_bool[4163] = s_i128[56] == (248i128);
+            s_bool[4163] = s_i128[56] == 248i128;
             xh::h1799(
                 b,
                 st,
@@ -4045,7 +4045,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[4164, 4405, 4163],
             );
             s_bool[4406] = s_bool[4162] && s_bool[4405];
-            s_bool[4407] = s_i128[56] == (249i128);
+            s_bool[4407] = s_i128[56] == 249i128;
             xh::h147(
                 b,
                 st,
@@ -4109,7 +4109,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[4408, 4653, 4407],
             );
             s_bool[4654] = s_bool[4406] && s_bool[4653];
-            s_bool[4655] = s_i128[56] == (250i128);
+            s_bool[4655] = s_i128[56] == 250i128;
             s_bool[4656] = s_bool[4654] && s_bool[4655];
             xh::h280(
                 b,
@@ -4161,7 +4161,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[4656, 4789, 4655],
             );
             s_bool[4790] = s_bool[4654] && s_bool[4789];
-            s_bool[4791] = s_i128[56] == (251i128);
+            s_bool[4791] = s_i128[56] == 251i128;
             xh::h115(
                 b,
                 st,
@@ -4273,7 +4273,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             );
             s_bool[5162] = !s_bool[4791];
             s_bool[5163] = s_bool[4790] && s_bool[5162];
-            s_bool[5164] = s_i128[56] == (252i128);
+            s_bool[5164] = s_i128[56] == 252i128;
             s_bool[5165] = s_bool[5163] && s_bool[5164];
             xh::h280(
                 b,
@@ -4325,7 +4325,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[5165, 5298, 5164],
             );
             s_bool[5299] = s_bool[5163] && s_bool[5298];
-            s_bool[5300] = s_i128[56] == (253i128);
+            s_bool[5300] = s_i128[56] == 253i128;
             s_bool[5301] = s_bool[5299] && s_bool[5300];
             xh::h138(
                 b,
@@ -4388,7 +4388,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
                 &[5301, 5502, 5300],
             );
             s_bool[5503] = s_bool[5299] && s_bool[5502];
-            s_bool[5504] = s_i128[56] == (254i128);
+            s_bool[5504] = s_i128[56] == 254i128;
             xh::h226(
                 b,
                 st,
@@ -4447,7 +4447,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             }
             s_bool[5676] = !s_bool[5504];
             s_bool[5677] = s_bool[5503] && s_bool[5676];
-            s_bool[5678] = s_i128[56] == (255i128);
+            s_bool[5678] = s_i128[56] == 255i128;
             xh::h226(
                 b,
                 st,
@@ -4590,7 +4590,7 @@ fn OpD9_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError> 
             v[6191] = v[6180];
             s_u128[6193] = (w >> 11) & 0x7;
             s_i128[6194] = s_u128[6193] as i128;
-            s_bool[6226] = s_i128[6194] == (2i128);
+            s_bool[6226] = s_i128[6194] == 2i128;
             s_bool[6227] = s_u128[14] == 0xe5u128;
             s_bool[6228] = s_u128[14] == 0xf5u128;
             s_bool[6229] = s_u128[14] == 0xf8u128;
@@ -4765,8 +4765,8 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[28] = (w >> 11) & 0x7;
             s_i128[29] = s_u128[28] as i128;
             s_i128[30] = s_u128[14] as i128;
-            s_bool[31] = s_i128[29] >= (4i128);
-            s_bool[32] = s_i128[30] != (233i128);
+            s_bool[31] = s_i128[29] >= 4i128;
+            s_bool[32] = s_i128[30] != 233i128;
             s_bool[33] = s_bool[31] && s_bool[32];
             if s_bool[33] {
                 return Err(LiftError::Undefined64(ENC));
@@ -4822,7 +4822,7 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 st.set(b, regs::FTW, v[221], Some(v[177]));
             }
             s_bool[231] = !s_bool[46];
-            s_bool[232] = s_i128[43] == (1i128);
+            s_bool[232] = s_i128[43] == 1i128;
             s_bool[233] = s_bool[231] && s_bool[232];
             v[234] = st.get(b, regs::ZF);
             xh::h136(
@@ -4863,7 +4863,7 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[418] = !s_bool[232];
             s_bool[419] = s_bool[231] && s_bool[418];
-            s_bool[420] = s_i128[43] == (2i128);
+            s_bool[420] = s_i128[43] == 2i128;
             s_bool[421] = s_bool[419] && s_bool[420];
             tab::run(b, st, &mut v, &T85);
             xh::h136(
@@ -4904,7 +4904,7 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[608] = !s_bool[420];
             s_bool[609] = s_bool[419] && s_bool[608];
-            s_bool[610] = s_i128[43] == (3i128);
+            s_bool[610] = s_i128[43] == 3i128;
             s_bool[611] = s_bool[609] && s_bool[610];
             v[612] = st.get(b, regs::PF);
             xh::h136(
@@ -4945,9 +4945,9 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[796] = !s_bool[610];
             s_bool[797] = s_bool[609] && s_bool[796];
-            s_bool[798] = s_i128[43] == (5i128);
+            s_bool[798] = s_i128[43] == 5i128;
             s_bool[799] = s_bool[797] && s_bool[798];
-            s_bool[800] = s_i128[45] == (1i128);
+            s_bool[800] = s_i128[45] == 1i128;
             s_bool[801] = s_bool[799] && s_bool[800];
             xh::h138(
                 b,
@@ -5045,7 +5045,7 @@ pub fn OpDA(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             v[1214] = if s_bool[46] { v[172] } else { v[1205] };
             s_u128[1215] = (w >> 11) & 0x7;
             s_i128[1216] = s_u128[1215] as i128;
-            s_bool[1222] = s_i128[1216] <= (3i128);
+            s_bool[1222] = s_i128[1216] <= 3i128;
             xh::h1289(
                 b,
                 st,
@@ -5096,16 +5096,16 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 &mut v,
                 &[17],
             );
-            s_bool[21] = s_i128[19] == (4i128);
-            s_bool[22] = s_i128[19] == (6i128);
+            s_bool[21] = s_i128[19] == 4i128;
+            s_bool[22] = s_i128[19] == 6i128;
             s_bool[23] = s_bool[21] || s_bool[22];
             if s_bool[23] {
                 return Err(LiftError::Undefined64(ENC));
             }
             s_i128[27] = s_u128[14] as i128;
-            s_bool[28] = s_i128[27] >= (224i128);
+            s_bool[28] = s_i128[27] >= 224i128;
             s_i128[29] = s_u128[14] as i128;
-            s_bool[30] = s_i128[29] <= (228i128);
+            s_bool[30] = s_i128[29] <= 228i128;
             s_bool[31] = s_bool[28] && s_bool[30];
             xh::h979(
                 b,
@@ -5165,7 +5165,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             );
             tab::run(b, st, &mut v, &T87);
             s_bool[217] = !s_bool[43];
-            s_bool[218] = s_i128[40] == (1i128);
+            s_bool[218] = s_i128[40] == 1i128;
             s_bool[219] = s_bool[217] && s_bool[218];
             xh::h280(
                 b,
@@ -5237,7 +5237,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[474] = !s_bool[369];
             s_bool[475] = s_bool[368] && s_bool[474];
-            s_bool[476] = s_i128[40] == (3i128);
+            s_bool[476] = s_i128[40] == 3i128;
             s_bool[477] = s_bool[475] && s_bool[476];
             xh::h280(
                 b,
@@ -5291,7 +5291,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[629] = !s_bool[627];
             s_bool[630] = s_bool[626] && s_bool[629];
-            s_bool[631] = s_i128[40] == (5i128);
+            s_bool[631] = s_i128[40] == 5i128;
             s_bool[632] = s_bool[630] && s_bool[631];
             xh::h1185(
                 b,
@@ -5340,14 +5340,14 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             tab::run(b, st, &mut v, &T88);
             s_bool[805] = !s_bool[631];
             s_bool[806] = s_bool[630] && s_bool[805];
-            s_bool[807] = s_i128[40] == (6i128);
+            s_bool[807] = s_i128[40] == 6i128;
             s_bool[808] = s_bool[806] && s_bool[807];
             if s_bool[808] {
                 return Err(LiftError::Undefined64(ENC));
             }
             s_bool[809] = !s_bool[807];
             s_bool[810] = s_bool[806] && s_bool[809];
-            s_bool[811] = s_i128[40] == (7i128);
+            s_bool[811] = s_i128[40] == 7i128;
             s_bool[812] = s_bool[810] && s_bool[811];
             xh::h280(
                 b,
@@ -5453,18 +5453,18 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[28] = (w >> 11) & 0x7;
             s_i128[29] = s_u128[28] as i128;
             s_i128[30] = s_u128[14] as i128;
-            s_bool[31] = (229i128) <= s_i128[30];
-            s_bool[32] = s_i128[30] <= (231i128);
+            s_bool[31] = 229i128 <= s_i128[30];
+            s_bool[32] = s_i128[30] <= 231i128;
             s_bool[33] = s_bool[31] && s_bool[32];
-            s_bool[34] = s_i128[29] == (7i128);
+            s_bool[34] = s_i128[29] == 7i128;
             s_bool[35] = s_bool[33] || s_bool[34];
             if s_bool[35] {
                 return Err(LiftError::Undefined64(ENC));
             }
             s_i128[39] = s_u128[14] as i128;
-            s_bool[40] = s_i128[39] >= (224i128);
+            s_bool[40] = s_i128[39] >= 224i128;
             s_i128[41] = s_u128[14] as i128;
-            s_bool[42] = s_i128[41] <= (228i128);
+            s_bool[42] = s_i128[41] <= 228i128;
             s_bool[43] = s_bool[40] && s_bool[42];
             s_bool[44] = !s_bool[43];
             tab::run(b, st, &mut v, &T90);
@@ -5476,7 +5476,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             s_u128[53] = (w >> 8) & 0x7;
             s_i128[54] = s_u128[53] as i128;
             s_i128[55] = s_u128[14] as i128;
-            s_bool[56] = s_i128[52] == (0i128);
+            s_bool[56] = s_i128[52] == 0i128;
             tab::run(b, st, &mut v, &T91);
             xh::h136(
                 b,
@@ -5515,7 +5515,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
                 st.set(b, regs::FTW, v[232], Some(v[188]));
             }
             s_bool[242] = !s_bool[56];
-            s_bool[243] = s_i128[52] == (1i128);
+            s_bool[243] = s_i128[52] == 1i128;
             s_bool[244] = s_bool[242] && s_bool[243];
             tab::run(b, st, &mut v, &T92);
             xh::h136(
@@ -5556,7 +5556,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[430] = !s_bool[243];
             s_bool[431] = s_bool[242] && s_bool[430];
-            s_bool[432] = s_i128[52] == (2i128);
+            s_bool[432] = s_i128[52] == 2i128;
             s_bool[433] = s_bool[431] && s_bool[432];
             tab::run(b, st, &mut v, &T93);
             xh::h136(
@@ -5597,7 +5597,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[622] = !s_bool[432];
             s_bool[623] = s_bool[431] && s_bool[622];
-            s_bool[624] = s_i128[52] == (3i128);
+            s_bool[624] = s_i128[52] == 3i128;
             s_bool[625] = s_bool[623] && s_bool[624];
             tab::run(b, st, &mut v, &T94);
             xh::h136(
@@ -5638,16 +5638,16 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[811] = !s_bool[624];
             s_bool[812] = s_bool[623] && s_bool[811];
-            s_bool[813] = s_i128[52] == (4i128);
+            s_bool[813] = s_i128[52] == 4i128;
             s_bool[814] = s_bool[812] && s_bool[813];
-            s_bool[815] = s_i128[55] == (224i128);
-            s_bool[816] = s_i128[55] == (225i128);
-            s_bool[817] = s_i128[55] == (228i128);
+            s_bool[815] = s_i128[55] == 224i128;
+            s_bool[816] = s_i128[55] == 225i128;
+            s_bool[817] = s_i128[55] == 228i128;
             s_bool[818] = s_bool[816] || s_bool[817];
             s_bool[819] = s_bool[815] || s_bool[818];
             s_bool[821] = !s_bool[819];
             s_bool[822] = s_bool[814] && s_bool[821];
-            s_bool[823] = s_i128[55] == (226i128);
+            s_bool[823] = s_i128[55] == 226i128;
             s_bool[824] = s_bool[822] && s_bool[823];
             tab::run(b, st, &mut v, &T95);
             if s_bool[824] {
@@ -5655,7 +5655,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[832] = !s_bool[823];
             s_bool[833] = s_bool[822] && s_bool[832];
-            s_bool[834] = s_i128[55] == (227i128);
+            s_bool[834] = s_i128[55] == 227i128;
             s_bool[835] = s_bool[833] && s_bool[834];
             xh::h1293(
                 b,
@@ -5799,7 +5799,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             }
             s_bool[1247] = !s_bool[1047];
             s_bool[1248] = s_bool[1046] && s_bool[1247];
-            s_bool[1249] = s_i128[52] == (7i128);
+            s_bool[1249] = s_i128[52] == 7i128;
             s_bool[1250] = s_bool[1248] && s_bool[1249];
             if s_bool[1250] {
                 return Err(LiftError::Undefined64(ENC));
@@ -5818,7 +5818,7 @@ pub fn OpDB(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftError
             );
             s_u128[1341] = (w >> 11) & 0x7;
             s_i128[1342] = s_u128[1341] as i128;
-            s_bool[1353] = s_i128[1342] <= (6i128);
+            s_bool[1353] = s_i128[1342] <= 6i128;
             v[1354] = b.konst(Width::new(1), u128::from(s_bool[1353]));
             v[1355] = b.or(v[1339], v[1354]);
             xh::h1292(

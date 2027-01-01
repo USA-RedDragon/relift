@@ -237,7 +237,7 @@ pub(super) fn Rotr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v7 = b.konst(Width::new(128), (s6) as u128);
     let v8 = b.extract(v7, 0, Width::new(32));
     let v9 = b.bin(BinOp::LShr, v5, v8);
-    let s10: i128 = (32i128).wrapping_sub(s6);
+    let s10: i128 = 32i128.wrapping_sub(s6);
     let v11 = b.konst(Width::new(128), (s10) as u128);
     let v12 = b.extract(v11, 0, Width::new(32));
     let v13 = b.bin(BinOp::Shl, v5, v12);
@@ -538,7 +538,7 @@ pub(super) fn Ext(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.extract(v5, 0, Width::new(32));
     let s7: i128 = s3 as i128;
-    let s8: i128 = (31i128).wrapping_sub(s7);
+    let s8: i128 = 31i128.wrapping_sub(s7);
     let s9: u128 = rt::lshr(0xffffffffu128, s8);
     let s10: i128 = s4 as i128;
     let v11 = b.konst(Width::new(128), (s10) as u128);
@@ -567,7 +567,7 @@ pub(super) fn Ins(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v7 = st.gpr(b, (s2) as u8);
     let v8 = b.extract(v7, 0, Width::new(32));
     let s9: i128 = s3 as i128;
-    let s10: i128 = (31i128).wrapping_sub(s9);
+    let s10: i128 = 31i128.wrapping_sub(s9);
     let s11: u128 = rt::lshr(0xffffffffu128, s10);
     let s12: i128 = s4 as i128;
     let s13: u128 = rt::shl(0xffffffffu128, s12, 32);

@@ -5,7 +5,7 @@
 //! `Display`, when a file is written.
 //!
 //! The leaves are atoms: a local (`v3`, `s7`, `w`, `pc`), a literal
-//! (`0x1fu128`, `(3i128)`, `true`) or a path (`BinOp::Add`). A CPU layer
+//! (`0x1fu128`, `3i128`, `(-3i128)`, `true`) or a path (`BinOp::Add`). A CPU layer
 //! that still writes Rust text gives [`Ex::Text`] or [`Stmt::Text`]; the
 //! passes read those leaves by their tokens.
 

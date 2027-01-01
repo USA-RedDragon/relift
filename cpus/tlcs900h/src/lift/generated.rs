@@ -73778,7 +73778,7 @@ pub(super) fn RegBE8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v118 = b.konst(Width::new(128), (s117) as u128);
     let v119 = b.extract(v118, 0, Width::new(64));
     let v120 = b.bin(BinOp::Shl, v114, v119);
-    let s121: i128 = (8i128).wrapping_sub(s117);
+    let s121: i128 = 8i128.wrapping_sub(s117);
     let v122 = b.konst(Width::new(128), (s121) as u128);
     let v123 = b.extract(v122, 0, Width::new(64));
     let v124 = b.bin(BinOp::LShr, v114, v123);
@@ -74122,7 +74122,7 @@ pub(super) fn RegBE9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v118 = b.konst(Width::new(128), (s117) as u128);
     let v119 = b.extract(v118, 0, Width::new(64));
     let v120 = b.bin(BinOp::LShr, v114, v119);
-    let s121: i128 = (8i128).wrapping_sub(s117);
+    let s121: i128 = 8i128.wrapping_sub(s117);
     let v122 = b.konst(Width::new(128), (s121) as u128);
     let v123 = b.extract(v122, 0, Width::new(64));
     let v124 = b.bin(BinOp::Shl, v114, v123);
@@ -74466,8 +74466,8 @@ pub(super) fn RegBEA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v113 = b.zext(v112, Width::new(32));
     let v114 = b.zext(v113, Width::new(64));
     let s115: i128 = s29 as i128;
-    let s116: bool = s115 >= (9i128);
-    let s117: i128 = s115.wrapping_sub((9i128));
+    let s116: bool = s115 >= 9i128;
+    let s117: i128 = s115.wrapping_sub(9i128);
     let s119: i128 = if s116 { s117 } else { s115 };
     let v120 = st.get(b, regs::CF);
     let v121 = b.zext(v120, Width::new(64));
@@ -74478,7 +74478,7 @@ pub(super) fn RegBEA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v126 = b.konst(Width::new(128), (s119) as u128);
     let v127 = b.extract(v126, 0, Width::new(64));
     let v128 = b.bin(BinOp::Shl, v125, v127);
-    let s129: i128 = (9i128).wrapping_sub(s119);
+    let s129: i128 = 9i128.wrapping_sub(s119);
     let v130 = b.konst(Width::new(128), (s129) as u128);
     let v131 = b.extract(v130, 0, Width::new(64));
     let v132 = b.bin(BinOp::LShr, v125, v131);
@@ -74821,8 +74821,8 @@ pub(super) fn RegBEB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v113 = b.zext(v112, Width::new(32));
     let v114 = b.zext(v113, Width::new(64));
     let s115: i128 = s29 as i128;
-    let s116: bool = s115 >= (9i128);
-    let s117: i128 = s115.wrapping_sub((9i128));
+    let s116: bool = s115 >= 9i128;
+    let s117: i128 = s115.wrapping_sub(9i128);
     let s119: i128 = if s116 { s117 } else { s115 };
     let v120 = st.get(b, regs::CF);
     let v121 = b.zext(v120, Width::new(64));
@@ -74833,7 +74833,7 @@ pub(super) fn RegBEB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v126 = b.konst(Width::new(128), (s119) as u128);
     let v127 = b.extract(v126, 0, Width::new(64));
     let v128 = b.bin(BinOp::LShr, v125, v127);
-    let s129: i128 = (9i128).wrapping_sub(s119);
+    let s129: i128 = 9i128.wrapping_sub(s119);
     let v130 = b.konst(Width::new(128), (s129) as u128);
     let v131 = b.extract(v130, 0, Width::new(64));
     let v132 = b.bin(BinOp::Shl, v125, v131);
@@ -75520,7 +75520,7 @@ pub(super) fn RegBED(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v119 = b.konst(Width::new(128), (s115) as u128);
     let v120 = b.extract(v119, 0, Width::new(64));
     let v121 = b.bin(BinOp::AShr, v118, v120);
-    let s122: i128 = s115.wrapping_sub((1i128));
+    let s122: i128 = s115.wrapping_sub(1i128);
     let v123 = b.konst(Width::new(128), (s122) as u128);
     let v124 = b.extract(v123, 0, Width::new(64));
     let v125 = b.bin(BinOp::AShr, v118, v124);
@@ -76203,7 +76203,7 @@ pub(super) fn RegBEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v116 = b.konst(Width::new(128), (s115) as u128);
     let v117 = b.extract(v116, 0, Width::new(64));
     let v118 = b.bin(BinOp::LShr, v114, v117);
-    let s119: i128 = s115.wrapping_sub((1i128));
+    let s119: i128 = s115.wrapping_sub(1i128);
     let v120 = b.konst(Width::new(128), (s119) as u128);
     let v121 = b.extract(v120, 0, Width::new(64));
     let v122 = b.bin(BinOp::LShr, v114, v121);
@@ -114335,7 +114335,7 @@ pub(super) fn RegWE8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v101 = b.konst(Width::new(128), (s100) as u128);
     let v102 = b.extract(v101, 0, Width::new(64));
     let v103 = b.bin(BinOp::Shl, v97, v102);
-    let s104: i128 = (16i128).wrapping_sub(s100);
+    let s104: i128 = 16i128.wrapping_sub(s100);
     let v105 = b.konst(Width::new(128), (s104) as u128);
     let v106 = b.extract(v105, 0, Width::new(64));
     let v107 = b.bin(BinOp::LShr, v97, v106);
@@ -114657,7 +114657,7 @@ pub(super) fn RegWE9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v101 = b.konst(Width::new(128), (s100) as u128);
     let v102 = b.extract(v101, 0, Width::new(64));
     let v103 = b.bin(BinOp::LShr, v97, v102);
-    let s104: i128 = (16i128).wrapping_sub(s100);
+    let s104: i128 = 16i128.wrapping_sub(s100);
     let v105 = b.konst(Width::new(128), (s104) as u128);
     let v106 = b.extract(v105, 0, Width::new(64));
     let v107 = b.bin(BinOp::Shl, v97, v106);
@@ -114988,7 +114988,7 @@ pub(super) fn RegWEA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v105 = b.konst(Width::new(128), (s98) as u128);
     let v106 = b.extract(v105, 0, Width::new(64));
     let v107 = b.bin(BinOp::Shl, v104, v106);
-    let s108: i128 = (17i128).wrapping_sub(s98);
+    let s108: i128 = 17i128.wrapping_sub(s98);
     let v109 = b.konst(Width::new(128), (s108) as u128);
     let v110 = b.extract(v109, 0, Width::new(64));
     let v111 = b.bin(BinOp::LShr, v104, v110);
@@ -115318,7 +115318,7 @@ pub(super) fn RegWEB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v105 = b.konst(Width::new(128), (s98) as u128);
     let v106 = b.extract(v105, 0, Width::new(64));
     let v107 = b.bin(BinOp::LShr, v104, v106);
-    let s108: i128 = (17i128).wrapping_sub(s98);
+    let s108: i128 = 17i128.wrapping_sub(s98);
     let v109 = b.konst(Width::new(128), (s108) as u128);
     let v110 = b.extract(v109, 0, Width::new(64));
     let v111 = b.bin(BinOp::Shl, v104, v110);
@@ -115961,7 +115961,7 @@ pub(super) fn RegWED(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v102 = b.konst(Width::new(128), (s98) as u128);
     let v103 = b.extract(v102, 0, Width::new(64));
     let v104 = b.bin(BinOp::AShr, v101, v103);
-    let s105: i128 = s98.wrapping_sub((1i128));
+    let s105: i128 = s98.wrapping_sub(1i128);
     let v106 = b.konst(Width::new(128), (s105) as u128);
     let v107 = b.extract(v106, 0, Width::new(64));
     let v108 = b.bin(BinOp::AShr, v101, v107);
@@ -116600,7 +116600,7 @@ pub(super) fn RegWEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v99 = b.konst(Width::new(128), (s98) as u128);
     let v100 = b.extract(v99, 0, Width::new(64));
     let v101 = b.bin(BinOp::LShr, v97, v100);
-    let s102: i128 = s98.wrapping_sub((1i128));
+    let s102: i128 = s98.wrapping_sub(1i128);
     let v103 = b.konst(Width::new(128), (s102) as u128);
     let v104 = b.extract(v103, 0, Width::new(64));
     let v105 = b.bin(BinOp::LShr, v97, v104);
@@ -135251,7 +135251,7 @@ pub(super) fn RegLE8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v89 = b.konst(Width::new(128), (s88) as u128);
     let v90 = b.extract(v89, 0, Width::new(64));
     let v91 = b.bin(BinOp::Shl, v87, v90);
-    let s92: i128 = (32i128).wrapping_sub(s88);
+    let s92: i128 = 32i128.wrapping_sub(s88);
     let v93 = b.konst(Width::new(128), (s92) as u128);
     let v94 = b.extract(v93, 0, Width::new(64));
     let v95 = b.bin(BinOp::LShr, v87, v94);
@@ -135500,7 +135500,7 @@ pub(super) fn RegLE9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v89 = b.konst(Width::new(128), (s88) as u128);
     let v90 = b.extract(v89, 0, Width::new(64));
     let v91 = b.bin(BinOp::LShr, v87, v90);
-    let s92: i128 = (32i128).wrapping_sub(s88);
+    let s92: i128 = 32i128.wrapping_sub(s88);
     let v93 = b.konst(Width::new(128), (s92) as u128);
     let v94 = b.extract(v93, 0, Width::new(64));
     let v95 = b.bin(BinOp::Shl, v87, v94);
@@ -135757,7 +135757,7 @@ pub(super) fn RegLEA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v95 = b.konst(Width::new(128), (s88) as u128);
     let v96 = b.extract(v95, 0, Width::new(64));
     let v97 = b.bin(BinOp::Shl, v94, v96);
-    let s98: i128 = (33i128).wrapping_sub(s88);
+    let s98: i128 = 33i128.wrapping_sub(s88);
     let v99 = b.konst(Width::new(128), (s98) as u128);
     let v100 = b.extract(v99, 0, Width::new(64));
     let v101 = b.bin(BinOp::LShr, v94, v100);
@@ -136015,7 +136015,7 @@ pub(super) fn RegLEB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v95 = b.konst(Width::new(128), (s88) as u128);
     let v96 = b.extract(v95, 0, Width::new(64));
     let v97 = b.bin(BinOp::LShr, v94, v96);
-    let s98: i128 = (33i128).wrapping_sub(s88);
+    let s98: i128 = 33i128.wrapping_sub(s88);
     let v99 = b.konst(Width::new(128), (s98) as u128);
     let v100 = b.extract(v99, 0, Width::new(64));
     let v101 = b.bin(BinOp::Shl, v94, v100);
@@ -136514,7 +136514,7 @@ pub(super) fn RegLED(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v90 = b.konst(Width::new(128), (s88) as u128);
     let v91 = b.extract(v90, 0, Width::new(64));
     let v92 = b.bin(BinOp::AShr, v89, v91);
-    let s93: i128 = s88.wrapping_sub((1i128));
+    let s93: i128 = s88.wrapping_sub(1i128);
     let v94 = b.konst(Width::new(128), (s93) as u128);
     let v95 = b.extract(v94, 0, Width::new(64));
     let v96 = b.bin(BinOp::AShr, v89, v95);
@@ -137009,7 +137009,7 @@ pub(super) fn RegLEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v89 = b.konst(Width::new(128), (s88) as u128);
     let v90 = b.extract(v89, 0, Width::new(64));
     let v91 = b.bin(BinOp::LShr, v87, v90);
-    let s92: i128 = s88.wrapping_sub((1i128));
+    let s92: i128 = s88.wrapping_sub(1i128);
     let v93 = b.konst(Width::new(128), (s92) as u128);
     let v94 = b.extract(v93, 0, Width::new(64));
     let v95 = b.bin(BinOp::LShr, v87, v94);
@@ -140224,7 +140224,7 @@ pub(super) fn Dst20(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140254,7 +140254,7 @@ pub(super) fn Dst21(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140284,7 +140284,7 @@ pub(super) fn Dst22(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140314,7 +140314,7 @@ pub(super) fn Dst23(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140344,7 +140344,7 @@ pub(super) fn Dst24(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140374,7 +140374,7 @@ pub(super) fn Dst25(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140404,7 +140404,7 @@ pub(super) fn Dst26(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140434,7 +140434,7 @@ pub(super) fn Dst27(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     let v15 = b.extract(v3, 0, Width::new(16));
@@ -140686,7 +140686,7 @@ pub(super) fn Dst30(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[0], v3, None);
@@ -140710,7 +140710,7 @@ pub(super) fn Dst31(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[1], v3, None);
@@ -140734,7 +140734,7 @@ pub(super) fn Dst32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[2], v3, None);
@@ -140758,7 +140758,7 @@ pub(super) fn Dst33(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[3], v3, None);
@@ -140782,7 +140782,7 @@ pub(super) fn Dst34(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[4], v3, None);
@@ -140806,7 +140806,7 @@ pub(super) fn Dst35(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[5], v3, None);
@@ -140830,7 +140830,7 @@ pub(super) fn Dst36(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[6], v3, None);
@@ -140854,7 +140854,7 @@ pub(super) fn Dst37(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: i128 = s4 as i128;
     st.fetched(s5, ((s7) as u32), None);
     let s10: bool = s6 == 0x1u128;
-    let s12: i128 = if s10 { (14i128) } else { (8i128) };
+    let s12: i128 = if s10 { 14i128 } else { 8i128 };
     let s13: u128 = ((s12 >> 0) as u128) & 0xffff;
     let s14: u128 = s4.wrapping_add(s13) & 0xffff;
     st.set(b, regs::R32[7], v3, None);

@@ -3181,7 +3181,7 @@ pub(super) fn FCVTL_asimdmisc_L(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
             let s6: i128 = s3 as i128;
-            let s7: bool = s6 == (0i128);
+            let s7: bool = s6 == 0i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[10] = st.v_read(b, s5 as u32, 128);
             v[11] = b.extract(v[10], 64, Width::new(64));
@@ -3213,7 +3213,7 @@ pub(super) fn FCVTL_asimdmisc_L(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
             let s6: i128 = s3 as i128;
-            let s7: bool = s6 == (0i128);
+            let s7: bool = s6 == 0i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[10] = st.v_read(b, s5 as u32, 128);
             v[11] = b.extract(v[10], 64, Width::new(64));
@@ -4260,7 +4260,7 @@ pub(super) fn FCVTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.assume_flags_slow();
             v[25] = rt::Fp::new(32).convert(b, v[24], &rt::Fp::new(16));
             tab::run(b, &mut v, &T130);
-            let s28: bool = s6 == (0i128);
+            let s28: bool = s6 == 0i128;
             if s28 {
                 st.v_set(b, s4 as u32, v[27], None);
             }
@@ -4287,7 +4287,7 @@ pub(super) fn FCVTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.assume_default_fpcr();
             v[13] = rt::Fp::new(64).convert(b, v[12], &rt::Fp::new(32));
             tab::run(b, &mut v, &T132);
-            let s16: bool = s6 == (0i128);
+            let s16: bool = s6 == 0i128;
             if s16 {
                 st.v_set(b, s4 as u32, v[15], None);
             }
@@ -4823,7 +4823,7 @@ pub(super) fn FCVTXN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Res
     st.assume_default_fpcr();
     v[13] = rt::Fp::new(64).convert_odd(b, v[12], &rt::Fp::new(32));
     tab::run(b, &mut v, &T134);
-    let s19: bool = s6 == (0i128);
+    let s19: bool = s6 == 0i128;
     if s19 {
         st.v_set(b, s4 as u32, v[18], None);
     }
@@ -9523,7 +9523,7 @@ pub(super) fn SHLL_asimdmisc_S(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
             let s6: i128 = s3 as i128;
-            let s7: bool = s6 == (0i128);
+            let s7: bool = s6 == 0i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[10] = st.v_read(b, s5 as u32, 128);
             v[11] = b.extract(v[10], 64, Width::new(64));
@@ -9555,7 +9555,7 @@ pub(super) fn SHLL_asimdmisc_S(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
             let s6: i128 = s3 as i128;
-            let s7: bool = s6 == (0i128);
+            let s7: bool = s6 == 0i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[10] = st.v_read(b, s5 as u32, 128);
             v[11] = b.extract(v[10], 64, Width::new(64));
@@ -9579,7 +9579,7 @@ pub(super) fn SHLL_asimdmisc_S(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
             let s6: i128 = s3 as i128;
-            let s7: bool = s6 == (0i128);
+            let s7: bool = s6 == 0i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[10] = st.v_read(b, s5 as u32, 128);
             v[11] = b.extract(v[10], 64, Width::new(64));
@@ -10255,7 +10255,7 @@ pub(super) fn SQXTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.set_qc(b, Some(v[174]));
             tab::run(b, &mut v, &T334);
             st.set_qc(b, Some(v[199]));
-            let s204: bool = s6 == (0i128);
+            let s204: bool = s6 == 0i128;
             if s204 {
                 st.v_set(b, s4 as u32, v[202], None);
             }
@@ -10283,7 +10283,7 @@ pub(super) fn SQXTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.set_qc(b, Some(v[74]));
             tab::run(b, &mut v, &T338);
             st.set_qc(b, Some(v[99]));
-            let s104: bool = s6 == (0i128);
+            let s104: bool = s6 == 0i128;
             if s104 {
                 st.v_set(b, s4 as u32, v[102], None);
             }
@@ -10307,7 +10307,7 @@ pub(super) fn SQXTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.set_qc(b, Some(v[26]));
             tab::run(b, &mut v, &T340);
             st.set_qc(b, Some(v[49]));
-            let s54: bool = s6 == (0i128);
+            let s54: bool = s6 == 0i128;
             if s54 {
                 st.v_set(b, s4 as u32, v[52], None);
             }
@@ -10414,7 +10414,7 @@ pub(super) fn SQXTUN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             st.set_qc(b, Some(v[174]));
             tab::run(b, &mut v, &T351);
             st.set_qc(b, Some(v[199]));
-            let s204: bool = s6 == (0i128);
+            let s204: bool = s6 == 0i128;
             if s204 {
                 st.v_set(b, s4 as u32, v[202], None);
             }
@@ -10442,7 +10442,7 @@ pub(super) fn SQXTUN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             st.set_qc(b, Some(v[74]));
             tab::run(b, &mut v, &T355);
             st.set_qc(b, Some(v[99]));
-            let s104: bool = s6 == (0i128);
+            let s104: bool = s6 == 0i128;
             if s104 {
                 st.v_set(b, s4 as u32, v[102], None);
             }
@@ -10466,7 +10466,7 @@ pub(super) fn SQXTUN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             st.set_qc(b, Some(v[26]));
             tab::run(b, &mut v, &T357);
             st.set_qc(b, Some(v[49]));
-            let s54: bool = s6 == (0i128);
+            let s54: bool = s6 == 0i128;
             if s54 {
                 st.v_set(b, s4 as u32, v[52], None);
             }
@@ -11476,7 +11476,7 @@ pub(super) fn UQXTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.set_qc(b, Some(v[174]));
             tab::run(b, &mut v, &T443);
             st.set_qc(b, Some(v[199]));
-            let s204: bool = s6 == (0i128);
+            let s204: bool = s6 == 0i128;
             if s204 {
                 st.v_set(b, s4 as u32, v[202], None);
             }
@@ -11504,7 +11504,7 @@ pub(super) fn UQXTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.set_qc(b, Some(v[74]));
             tab::run(b, &mut v, &T447);
             st.set_qc(b, Some(v[99]));
-            let s104: bool = s6 == (0i128);
+            let s104: bool = s6 == 0i128;
             if s104 {
                 st.v_set(b, s4 as u32, v[102], None);
             }
@@ -11528,7 +11528,7 @@ pub(super) fn UQXTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             st.set_qc(b, Some(v[26]));
             tab::run(b, &mut v, &T449);
             st.set_qc(b, Some(v[49]));
-            let s54: bool = s6 == (0i128);
+            let s54: bool = s6 == 0i128;
             if s54 {
                 st.v_set(b, s4 as u32, v[52], None);
             }
@@ -11990,7 +11990,7 @@ pub(super) fn XTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s6: i128 = s3 as i128;
             v[7] = st.v_read(b, s5 as u32, 128);
             tab::run(b, &mut v, &T501);
-            let s52: bool = s6 == (0i128);
+            let s52: bool = s6 == 0i128;
             if s52 {
                 st.v_set(b, s4 as u32, v[51], None);
             }
@@ -12011,7 +12011,7 @@ pub(super) fn XTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s6: i128 = s3 as i128;
             v[7] = st.v_read(b, s5 as u32, 128);
             tab::run(b, &mut v, &T502);
-            let s28: bool = s6 == (0i128);
+            let s28: bool = s6 == 0i128;
             if s28 {
                 st.v_set(b, s4 as u32, v[27], None);
             }
@@ -12032,7 +12032,7 @@ pub(super) fn XTN_asimdmisc_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s6: i128 = s3 as i128;
             v[7] = st.v_read(b, s5 as u32, 128);
             tab::run(b, &mut v, &T503);
-            let s16: bool = s6 == (0i128);
+            let s16: bool = s6 == 0i128;
             if s16 {
                 st.v_set(b, s4 as u32, v[15], None);
             }

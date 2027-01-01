@@ -874,7 +874,7 @@ pub(super) fn MovlStoreDisp(word: u32, b: &mut Builder, st: &mut St) -> Result<(
     let s2: u128 = (w >> 4) & 0xf;
     let s3: u128 = (w >> 0) & 0xf;
     let v4 = st.r(b, ((s1) as u32));
-    let s5: u128 = rt::shl(s3, (2i128), 32);
+    let s5: u128 = rt::shl(s3, 2i128, 32);
     let v6 = b.konst(Width::new(32), s5);
     let v7 = b.bin(BinOp::Add, v4, v6);
     let v8 = st.r(b, ((s2) as u32));
@@ -2324,7 +2324,7 @@ pub(super) fn MovlLoadDisp(word: u32, b: &mut Builder, st: &mut St) -> Result<()
     let s2: u128 = (w >> 4) & 0xf;
     let s3: u128 = (w >> 0) & 0xf;
     let v4 = st.r(b, ((s2) as u32));
-    let s5: u128 = rt::shl(s3, (2i128), 32);
+    let s5: u128 = rt::shl(s3, 2i128, 32);
     let v6 = b.konst(Width::new(32), s5);
     let v7 = b.bin(BinOp::Add, v4, v6);
     let v8 = st.read(b, v7, 4, None);
@@ -2657,7 +2657,7 @@ pub(super) fn MovbStoreDisp(word: u32, b: &mut Builder, st: &mut St) -> Result<(
     let s1: u128 = (w >> 4) & 0xf;
     let s2: u128 = (w >> 0) & 0xf;
     let v3 = st.r(b, ((s1) as u32));
-    let s4: u128 = rt::shl(s2, (0i128), 32);
+    let s4: u128 = rt::shl(s2, 0i128, 32);
     let v5 = b.konst(Width::new(32), s4);
     let v6 = b.bin(BinOp::Add, v3, v5);
     let v7 = st.r(b, 0u32);
@@ -2677,7 +2677,7 @@ pub(super) fn MovwStoreDisp(word: u32, b: &mut Builder, st: &mut St) -> Result<(
     let s1: u128 = (w >> 4) & 0xf;
     let s2: u128 = (w >> 0) & 0xf;
     let v3 = st.r(b, ((s1) as u32));
-    let s4: u128 = rt::shl(s2, (1i128), 32);
+    let s4: u128 = rt::shl(s2, 1i128, 32);
     let v5 = b.konst(Width::new(32), s4);
     let v6 = b.bin(BinOp::Add, v3, v5);
     let v7 = st.r(b, 0u32);
@@ -2697,7 +2697,7 @@ pub(super) fn MovbLoadDisp(word: u32, b: &mut Builder, st: &mut St) -> Result<()
     let s1: u128 = (w >> 4) & 0xf;
     let s2: u128 = (w >> 0) & 0xf;
     let v3 = st.r(b, ((s1) as u32));
-    let s4: u128 = rt::shl(s2, (0i128), 32);
+    let s4: u128 = rt::shl(s2, 0i128, 32);
     let v5 = b.konst(Width::new(32), s4);
     let v6 = b.bin(BinOp::Add, v3, v5);
     let v7 = st.read(b, v6, 1, None);
@@ -2717,7 +2717,7 @@ pub(super) fn MovwLoadDisp(word: u32, b: &mut Builder, st: &mut St) -> Result<()
     let s1: u128 = (w >> 4) & 0xf;
     let s2: u128 = (w >> 0) & 0xf;
     let v3 = st.r(b, ((s1) as u32));
-    let s4: u128 = rt::shl(s2, (1i128), 32);
+    let s4: u128 = rt::shl(s2, 1i128, 32);
     let v5 = b.konst(Width::new(32), s4);
     let v6 = b.bin(BinOp::Add, v3, v5);
     let v7 = st.read(b, v6, 2, None);
@@ -2760,7 +2760,7 @@ pub(super) fn Bt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v4 = b.cmp(CmpOp::Eq, v2, v3);
     let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let s6: u128 = rt::sext(s1, 8, 32);
-    let s7: u128 = rt::shl(s6, (1i128), 32);
+    let s7: u128 = rt::shl(s6, 1i128, 32);
     let s8: u128 = s5.wrapping_add(s7) & 0xffffffff;
     st.branch(b, Target::Const((s8) as u32), Kind::Jump, Some(v4));
     st.cycles(b, 3, Some(v4));
@@ -2782,7 +2782,7 @@ pub(super) fn Bf(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v4 = b.cmp(CmpOp::Eq, v2, v3);
     let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let s6: u128 = rt::sext(s1, 8, 32);
-    let s7: u128 = rt::shl(s6, (1i128), 32);
+    let s7: u128 = rt::shl(s6, 1i128, 32);
     let s8: u128 = s5.wrapping_add(s7) & 0xffffffff;
     st.branch(b, Target::Const((s8) as u32), Kind::Jump, Some(v4));
     st.cycles(b, 3, Some(v4));
@@ -2804,7 +2804,7 @@ pub(super) fn Bts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v4 = b.cmp(CmpOp::Eq, v2, v3);
     let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let s6: u128 = rt::sext(s1, 8, 32);
-    let s7: u128 = rt::shl(s6, (1i128), 32);
+    let s7: u128 = rt::shl(s6, 1i128, 32);
     let s8: u128 = s5.wrapping_add(s7) & 0xffffffff;
     let s10: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let v11 = b.konst(Width::new(32), s8);
@@ -2831,7 +2831,7 @@ pub(super) fn Bfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v4 = b.cmp(CmpOp::Eq, v2, v3);
     let s5: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let s6: u128 = rt::sext(s1, 8, 32);
-    let s7: u128 = rt::shl(s6, (1i128), 32);
+    let s7: u128 = rt::shl(s6, 1i128, 32);
     let s8: u128 = s5.wrapping_add(s7) & 0xffffffff;
     let s10: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let v11 = b.konst(Width::new(32), s8);
@@ -2855,7 +2855,7 @@ pub(super) fn MovwPc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s1: u128 = (w >> 8) & 0xf;
     let s2: u128 = (w >> 0) & 0xff;
     let v3 = st.pc_data(b);
-    let s4: u128 = rt::shl(s2, (1i128), 32);
+    let s4: u128 = rt::shl(s2, 1i128, 32);
     let v5 = b.konst(Width::new(32), s4);
     let v6 = b.bin(BinOp::Add, v3, v5);
     let v7 = st.read(b, v6, 2, None);
@@ -2875,7 +2875,7 @@ pub(super) fn Bra(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let s1: u128 = (w >> 0) & 0xfff;
     let s2: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let s3: u128 = rt::sext(s1, 12, 32);
-    let s4: u128 = rt::shl(s3, (1i128), 32);
+    let s4: u128 = rt::shl(s3, 1i128, 32);
     let s5: u128 = s2.wrapping_add(s4) & 0xffffffff;
     st.cycles(b, 2, None);
     let v6 = b.konst(Width::new(32), s5);
@@ -2894,7 +2894,7 @@ pub(super) fn Bsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let s1: u128 = (w >> 0) & 0xfff;
     let s2: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let s3: u128 = rt::sext(s1, 12, 32);
-    let s4: u128 = rt::shl(s3, (1i128), 32);
+    let s4: u128 = rt::shl(s3, 1i128, 32);
     let s5: u128 = s2.wrapping_add(s4) & 0xffffffff;
     let s6: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
     let v7 = b.konst(Width::new(32), s6);
@@ -2915,7 +2915,7 @@ pub(super) fn MovStoreGbrB(word: u32, b: &mut Builder, st: &mut St) -> Result<()
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
     let v2 = st.get(b, regs::GBR);
-    let s3: u128 = rt::shl(s1, (0i128), 32);
+    let s3: u128 = rt::shl(s1, 0i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     let v5 = b.bin(BinOp::Add, v2, v4);
     let v6 = st.r(b, 0u32);
@@ -2934,7 +2934,7 @@ pub(super) fn MovStoreGbrW(word: u32, b: &mut Builder, st: &mut St) -> Result<()
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
     let v2 = st.get(b, regs::GBR);
-    let s3: u128 = rt::shl(s1, (1i128), 32);
+    let s3: u128 = rt::shl(s1, 1i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     let v5 = b.bin(BinOp::Add, v2, v4);
     let v6 = st.r(b, 0u32);
@@ -2953,7 +2953,7 @@ pub(super) fn MovStoreGbrL(word: u32, b: &mut Builder, st: &mut St) -> Result<()
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
     let v2 = st.get(b, regs::GBR);
-    let s3: u128 = rt::shl(s1, (2i128), 32);
+    let s3: u128 = rt::shl(s1, 2i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     let v5 = b.bin(BinOp::Add, v2, v4);
     let v6 = st.r(b, 0u32);
@@ -2997,7 +2997,7 @@ pub(super) fn Trapa(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v22 = b.konst(Width::new(32), s2);
     st.write(b, v21, 4, v22, None);
     let v23 = st.get(b, regs::VBR);
-    let s24: u128 = rt::shl(s1, (2i128), 32);
+    let s24: u128 = rt::shl(s1, 2i128, 32);
     let v25 = b.konst(Width::new(32), s24);
     let v26 = b.bin(BinOp::Add, v23, v25);
     let v27 = st.read(b, v26, 4, None);
@@ -3014,7 +3014,7 @@ pub(super) fn MovLoadGbrB(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
     let v2 = st.get(b, regs::GBR);
-    let s3: u128 = rt::shl(s1, (0i128), 32);
+    let s3: u128 = rt::shl(s1, 0i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     let v5 = b.bin(BinOp::Add, v2, v4);
     let v6 = st.read(b, v5, 1, None);
@@ -3033,7 +3033,7 @@ pub(super) fn MovLoadGbrW(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
     let v2 = st.get(b, regs::GBR);
-    let s3: u128 = rt::shl(s1, (1i128), 32);
+    let s3: u128 = rt::shl(s1, 1i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     let v5 = b.bin(BinOp::Add, v2, v4);
     let v6 = st.read(b, v5, 2, None);
@@ -3052,7 +3052,7 @@ pub(super) fn MovLoadGbrL(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
     let v2 = st.get(b, regs::GBR);
-    let s3: u128 = rt::shl(s1, (2i128), 32);
+    let s3: u128 = rt::shl(s1, 2i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     let v5 = b.bin(BinOp::Add, v2, v4);
     let v6 = st.read(b, v5, 4, None);
@@ -3072,7 +3072,7 @@ pub(super) fn Mova(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v2 = st.pc_data(b);
     let v3 = b.konst(Width::new(32), 0xfffffffc);
     let v4 = b.bin(BinOp::And, v2, v3);
-    let s5: u128 = rt::shl(s1, (2i128), 32);
+    let s5: u128 = rt::shl(s1, 2i128, 32);
     let v6 = b.konst(Width::new(32), s5);
     let v7 = b.bin(BinOp::Add, v4, v6);
     st.set_r(b, 0u32, v7, None);
@@ -3242,7 +3242,7 @@ pub(super) fn MovlPc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v3 = st.pc_data(b);
     let v4 = b.konst(Width::new(32), 0xfffffffc);
     let v5 = b.bin(BinOp::And, v3, v4);
-    let s6: u128 = rt::shl(s2, (2i128), 32);
+    let s6: u128 = rt::shl(s2, 2i128, 32);
     let v7 = b.konst(Width::new(32), s6);
     let v8 = b.bin(BinOp::Add, v5, v7);
     let v9 = st.read(b, v8, 4, None);
@@ -3301,7 +3301,7 @@ pub(super) fn EntryException(word: u32, b: &mut Builder, st: &mut St) -> Result<
     st.set_r(b, 15u32, v21, None);
     st.write(b, v21, 4, v2, None);
     let v22 = st.get(b, regs::VBR);
-    let s23: u128 = rt::shl(s1, (2i128), 32);
+    let s23: u128 = rt::shl(s1, 2i128, 32);
     let v24 = b.konst(Width::new(32), s23);
     let v25 = b.bin(BinOp::Add, v22, v24);
     let v26 = st.read(b, v25, 4, None);
@@ -3345,7 +3345,7 @@ pub(super) fn EntryInterrupt(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let v22 = st.level(b);
     st.set(b, regs::IMASK, v22, None);
     let v23 = st.get(b, regs::VBR);
-    let s24: u128 = rt::shl(s1, (2i128), 32);
+    let s24: u128 = rt::shl(s1, 2i128, 32);
     let v25 = b.konst(Width::new(32), s24);
     let v26 = b.bin(BinOp::Add, v23, v25);
     let v27 = st.read(b, v26, 4, None);
@@ -3387,7 +3387,7 @@ pub(super) fn EntryIllegal(word: u32, b: &mut Builder, st: &mut St) -> Result<()
     st.set_r(b, 15u32, v21, None);
     st.write(b, v21, 4, v2, None);
     let v22 = st.get(b, regs::VBR);
-    let s23: u128 = rt::shl(s1, (2i128), 32);
+    let s23: u128 = rt::shl(s1, 2i128, 32);
     let v24 = b.konst(Width::new(32), s23);
     let v25 = b.bin(BinOp::Add, v22, v24);
     let v26 = st.read(b, v25, 4, None);
@@ -3691,7 +3691,7 @@ pub(super) fn TrapaSh4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
     st.cycles(b, 7, None);
-    let s2: u128 = rt::shl(s1, (2i128), 32);
+    let s2: u128 = rt::shl(s1, 2i128, 32);
     let v3 = b.konst(Width::new(32), s2);
     st.set(b, regs::TRA, v3, None);
     let v4 = b.konst(Width::new(32), 0x160);
@@ -7964,7 +7964,7 @@ pub(super) fn EntryExceptionSh4(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s1: u128 = (w >> 0) & 0xff;
     st.cycles(b, 5, None);
     let v2 = st.ret(b);
-    let s3: u128 = rt::shl(s1, (5i128), 32);
+    let s3: u128 = rt::shl(s1, 5i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     st.set(b, regs::EXPEVT, v4, None);
     let v5 = st.get(b, regs::MD);
@@ -8098,7 +8098,7 @@ pub(super) fn EntryInterruptSh4(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s1: u128 = (w >> 0) & 0xff;
     st.cycles(b, 5, None);
     let v2 = st.ret(b);
-    let s3: u128 = rt::shl(s1, (5i128), 32);
+    let s3: u128 = rt::shl(s1, 5i128, 32);
     let v4 = b.konst(Width::new(32), s3);
     st.set(b, regs::INTEVT, v4, None);
     let v5 = st.get(b, regs::MD);

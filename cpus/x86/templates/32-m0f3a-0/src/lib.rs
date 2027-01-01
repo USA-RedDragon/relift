@@ -195,15 +195,15 @@ pub fn Op0f3a08(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -259,15 +259,15 @@ pub fn Op0f3a08(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -334,10 +334,10 @@ pub fn Op0f3a08(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -408,15 +408,15 @@ pub fn Op0f3a09(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -470,15 +470,15 @@ pub fn Op0f3a09(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -543,10 +543,10 @@ pub fn Op0f3a09(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -615,15 +615,15 @@ pub fn Op0f3a0A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -666,15 +666,15 @@ pub fn Op0f3a0A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -728,10 +728,10 @@ pub fn Op0f3a0A(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -800,15 +800,15 @@ pub fn Op0f3a0B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -851,15 +851,15 @@ pub fn Op0f3a0B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -913,10 +913,10 @@ pub fn Op0f3a0B(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -985,15 +985,15 @@ pub fn Op0f3a0C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1052,15 +1052,15 @@ pub fn Op0f3a0C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1130,10 +1130,10 @@ pub fn Op0f3a0C(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1209,15 +1209,15 @@ pub fn Op0f3a0D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1267,15 +1267,15 @@ pub fn Op0f3a0D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1336,10 +1336,10 @@ pub fn Op0f3a0D(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1412,15 +1412,15 @@ pub fn Op0f3a0E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1490,15 +1490,15 @@ pub fn Op0f3a0E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1579,10 +1579,10 @@ pub fn Op0f3a0E(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1779,18 +1779,18 @@ pub fn Op0f3a0F(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             v[17] = st.get(b, regs::xmm((s_i128[15]) as u32));
             s_i128[19] = s_u128[16] as i128;
             v[20] = st.get(b, regs::xmm((s_i128[10]) as u32));
-            s_bool[22] = s_i128[19] >= (32i128);
-            s_bool[24] = s_i128[19] >= (16i128);
-            s_i128[26] = s_i128[19].wrapping_sub((16i128));
-            s_i128[27] = s_i128[26].wrapping_mul((8i128));
+            s_bool[22] = s_i128[19] >= 32i128;
+            s_bool[24] = s_i128[19] >= 16i128;
+            s_i128[26] = s_i128[19].wrapping_sub(16i128);
+            s_i128[27] = s_i128[26].wrapping_mul(8i128);
             v[28] = b.konst(Width::new(128), (s_i128[27]) as u128);
             v[29] = b.bin(BinOp::LShr, v[20], v[28]);
-            s_bool[32] = s_i128[19] == (0i128);
-            s_i128[36] = s_i128[19].wrapping_mul((8i128));
+            s_bool[32] = s_i128[19] == 0i128;
+            s_i128[36] = s_i128[19].wrapping_mul(8i128);
             v[37] = b.konst(Width::new(128), (s_i128[36]) as u128);
             v[38] = b.bin(BinOp::LShr, v[17], v[37]);
-            s_i128[39] = (16i128).wrapping_sub(s_i128[19]);
-            s_i128[40] = s_i128[39].wrapping_mul((8i128));
+            s_i128[39] = 16i128.wrapping_sub(s_i128[19]);
+            s_i128[40] = s_i128[39].wrapping_mul(8i128);
             v[41] = b.konst(Width::new(128), (s_i128[40]) as u128);
             tab::run(b, st, &mut v, &T8);
             v[44] = if s_bool[32] { v[17] } else { v[43] };
@@ -1927,15 +1927,15 @@ pub fn Op0f3a14(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -1977,15 +1977,15 @@ pub fn Op0f3a14(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2038,10 +2038,10 @@ pub fn Op0f3a14(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2053,7 +2053,7 @@ pub fn Op0f3a14(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             v[79] = st.get(b, regs::xmm((s_i128[72]) as u32));
             s_u128[81] = (s_u128[78] >> 0) & 0xf;
             s_i128[82] = s_u128[81] as i128;
-            s_i128[83] = s_i128[82].wrapping_mul((8i128));
+            s_i128[83] = s_i128[82].wrapping_mul(8i128);
             v[84] = b.konst(Width::new(128), (s_i128[83]) as u128);
             tab::run(b, st, &mut v, &T9);
             s_u128[87] = (w >> 8) & 0x7;
@@ -2103,15 +2103,15 @@ pub fn Op0f3a15(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2153,15 +2153,15 @@ pub fn Op0f3a15(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2214,10 +2214,10 @@ pub fn Op0f3a15(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2229,7 +2229,7 @@ pub fn Op0f3a15(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             s_u128[78] = (s_u128[77] >> 0) & 0x7;
             s_i128[79] = s_u128[78] as i128;
             v[80] = st.get(b, regs::xmm((s_i128[71]) as u32));
-            s_i128[82] = s_i128[79].wrapping_mul((16i128));
+            s_i128[82] = s_i128[79].wrapping_mul(16i128);
             v[83] = b.konst(Width::new(128), (s_i128[82]) as u128);
             tab::run(b, st, &mut v, &T10);
             s_u128[87] = (w >> 8) & 0x7;
@@ -2278,15 +2278,15 @@ pub fn Op0f3a16(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2328,15 +2328,15 @@ pub fn Op0f3a16(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2389,10 +2389,10 @@ pub fn Op0f3a16(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2450,15 +2450,15 @@ pub fn Op0f3a17(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2500,15 +2500,15 @@ pub fn Op0f3a17(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2561,10 +2561,10 @@ pub fn Op0f3a17(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2772,15 +2772,15 @@ pub fn Op0f3a20(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2824,15 +2824,15 @@ pub fn Op0f3a20(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2887,10 +2887,10 @@ pub fn Op0f3a20(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -2963,15 +2963,15 @@ pub fn Op0f3a21(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -3042,15 +3042,15 @@ pub fn Op0f3a21(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -3130,10 +3130,10 @@ pub fn Op0f3a21(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -3216,15 +3216,15 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -3268,15 +3268,15 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -3331,10 +3331,10 @@ pub fn Op0f3a22(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -3928,15 +3928,15 @@ pub fn Op0f3a40(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -3992,15 +3992,15 @@ pub fn Op0f3a40(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -4067,10 +4067,10 @@ pub fn Op0f3a40(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -4227,15 +4227,15 @@ pub fn Op0f3a41(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -4291,15 +4291,15 @@ pub fn Op0f3a41(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -4366,10 +4366,10 @@ pub fn Op0f3a41(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[66] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[66] = s_i128[65] != 1i128;
             if s_bool[66] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -4478,15 +4478,15 @@ pub fn Op0f3a42(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -4623,15 +4623,15 @@ pub fn Op0f3a42(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -4779,10 +4779,10 @@ pub fn Op0f3a42(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -5440,15 +5440,15 @@ fn Op0f3a60_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -6836,15 +6836,15 @@ fn Op0f3a60_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -8243,10 +8243,10 @@ fn Op0f3a60_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -9647,15 +9647,15 @@ fn Op0f3a61_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -11056,15 +11056,15 @@ fn Op0f3a61_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -12476,10 +12476,10 @@ fn Op0f3a61_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -13893,15 +13893,15 @@ fn Op0f3a62_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -15360,15 +15360,15 @@ fn Op0f3a62_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -16839,10 +16839,10 @@ fn Op0f3a62_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -18314,15 +18314,15 @@ fn Op0f3a63_0(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -19779,15 +19779,15 @@ fn Op0f3a63_1(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -21256,10 +21256,10 @@ fn Op0f3a63_2(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftErr
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -24586,12 +24586,12 @@ pub fn Op0f3aCC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 &mut s_bool,
                 &[6, 4, 3, 39],
             );
-            s_bool[57] = s_i128[56] == (0i128);
+            s_bool[57] = s_i128[56] == 0i128;
             if s_bool[57] {
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[58] = !s_bool[57];
-            s_bool[59] = s_i128[56] == (1i128);
+            s_bool[59] = s_i128[56] == 1i128;
             s_bool[60] = s_bool[58] && s_bool[59];
             if s_bool[60] {
                 return Err(LiftError::Undefined(ENC));
@@ -24675,12 +24675,12 @@ pub fn Op0f3aCC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 &mut s_bool,
                 &[6, 4, 3, 39],
             );
-            s_bool[57] = s_i128[56] == (0i128);
+            s_bool[57] = s_i128[56] == 0i128;
             if s_bool[57] {
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[58] = !s_bool[57];
-            s_bool[59] = s_i128[56] == (1i128);
+            s_bool[59] = s_i128[56] == 1i128;
             s_bool[60] = s_bool[58] && s_bool[59];
             if s_bool[60] {
                 return Err(LiftError::Undefined(ENC));
@@ -24765,7 +24765,7 @@ pub fn Op0f3aCC(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 &mut s_bool,
                 &[6, 4, 3, 39],
             );
-            s_bool[57] = s_i128[56] == (0i128);
+            s_bool[57] = s_i128[56] == 0i128;
             if s_bool[57] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -24888,15 +24888,15 @@ pub fn Op0f3aCE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -25189,15 +25189,15 @@ pub fn Op0f3aCE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -25501,10 +25501,10 @@ pub fn Op0f3aCE(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -26074,15 +26074,15 @@ pub fn Op0f3aDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -26129,15 +26129,15 @@ pub fn Op0f3aDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
                 return Err(LiftError::Undefined(ENC));
             }
             s_bool[40] = !s_bool[39];
-            s_bool[41] = s_i128[38] == (1i128);
+            s_bool[41] = s_i128[38] == 1i128;
             s_bool[42] = s_bool[40] && s_bool[41];
             if s_bool[42] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }
@@ -26195,10 +26195,10 @@ pub fn Op0f3aDF(word: u64, b: &mut Builder, st: &mut St<'_>) -> Result<(), LiftE
             if s_bool[46] {
                 return Err(LiftError::Undefined(ENC));
             }
-            s_i128[63] = if s_bool[6] { (1i128) } else { (0i128) };
-            s_i128[64] = if s_bool[4] { (3i128) } else { s_i128[63] };
-            s_i128[65] = if s_bool[3] { (2i128) } else { s_i128[64] };
-            s_bool[67] = s_i128[65] != (1i128);
+            s_i128[63] = if s_bool[6] { 1i128 } else { 0i128 };
+            s_i128[64] = if s_bool[4] { 3i128 } else { s_i128[63] };
+            s_i128[65] = if s_bool[3] { 2i128 } else { s_i128[64] };
+            s_bool[67] = s_i128[65] != 1i128;
             if s_bool[67] {
                 return Err(LiftError::Undefined(ENC));
             }

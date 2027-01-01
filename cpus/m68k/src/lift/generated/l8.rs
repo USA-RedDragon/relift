@@ -4926,7 +4926,7 @@ pub(super) fn F80FC_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     let s7: u128 = (s5 >> 0) & 0xffff;
     let s8: i128 = s7 as i128;
-    let s9: bool = s8 == (0i128);
+    let s9: bool = s8 == 0i128;
     v[10] = b.konst(Width::new(1), 0x0);
     if s9 {
         st.set(b, regs::N, v[10], None);
@@ -9410,7 +9410,7 @@ pub(super) fn F81FC_F1FF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     let s7: u128 = (s5 >> 0) & 0xffff;
     let s8: i128 = rt::sint(s7, 16);
-    let s9: bool = s8 == (0i128);
+    let s9: bool = s8 == 0i128;
     v[10] = b.konst(Width::new(32), pc);
     v[11] = b.konst(Width::new(32), s6);
     v[12] = b.konst(Width::new(16), s2);

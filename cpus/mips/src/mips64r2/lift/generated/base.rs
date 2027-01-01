@@ -1752,7 +1752,7 @@ fn rotr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v7 = b.konst(Width::new(128), (s6) as u128);
     let v8 = b.extract(v7, 0, Width::new(32));
     let v9 = b.bin(BinOp::LShr, v5, v8);
-    let s10: i128 = (32i128).wrapping_sub(s6);
+    let s10: i128 = 32i128.wrapping_sub(s6);
     let v11 = b.konst(Width::new(128), (s10) as u128);
     let v12 = b.extract(v11, 0, Width::new(32));
     let v13 = b.bin(BinOp::Shl, v5, v12);
@@ -1800,7 +1800,7 @@ fn drotr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let v6 = b.konst(Width::new(128), (s5) as u128);
     let v7 = b.extract(v6, 0, Width::new(64));
     let v8 = b.bin(BinOp::LShr, v4, v7);
-    let s9: i128 = (64i128).wrapping_sub(s5);
+    let s9: i128 = 64i128.wrapping_sub(s5);
     let v10 = b.konst(Width::new(128), (s9) as u128);
     let v11 = b.extract(v10, 0, Width::new(64));
     let v12 = b.bin(BinOp::Shl, v4, v11);
@@ -1819,11 +1819,11 @@ fn drotr32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     let s3: u128 = (w >> 6) & 0x1f;
     let v4 = st.gpr(b, (s1) as u8);
     let s5: i128 = s3 as i128;
-    let s6: i128 = (32i128).wrapping_add(s5);
+    let s6: i128 = 32i128.wrapping_add(s5);
     let v7 = b.konst(Width::new(128), (s6) as u128);
     let v8 = b.extract(v7, 0, Width::new(64));
     let v9 = b.bin(BinOp::LShr, v4, v8);
-    let s10: i128 = (64i128).wrapping_sub(s6);
+    let s10: i128 = 64i128.wrapping_sub(s6);
     let v11 = b.konst(Width::new(128), (s10) as u128);
     let v12 = b.extract(v11, 0, Width::new(64));
     let v13 = b.bin(BinOp::Shl, v4, v12);

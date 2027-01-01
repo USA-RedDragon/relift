@@ -1378,8 +1378,8 @@ pub(super) fn DSB_BO_barriers(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s1: u128 = (w >> 8) & 0xf;
             let s2: bool = s1 == 0x0u128;
             let s4: bool = s1 == 0x4u128;
-            let s8: i128 = if s4 { (1i128) } else { (2i128) };
-            let s9: i128 = if s2 { (0i128) } else { s8 };
+            let s8: i128 = if s4 { 1i128 } else { 2i128 };
+            let s9: i128 = if s2 { 0i128 } else { s8 };
             let s10: u128 = (w >> 10) & 0x3;
             let s11: bool = s10 == 0x0u128;
             let s12: bool = !s11;
@@ -1396,21 +1396,21 @@ pub(super) fn DSB_BO_barriers(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s26: bool = s18 || s22;
             let s28: bool = s14 || s26;
             let s30: bool = s11 || s28;
-            let s31: bool = s9 == (0i128);
+            let s31: bool = s9 == 0i128;
             let s32: bool = s30 && s31;
             if s32 {
                 b.fence(Order::SeqCst);
             }
             let s33: bool = !s31;
             let s34: bool = s30 && s33;
-            let s35: bool = s9 == (1i128);
+            let s35: bool = s9 == 1i128;
             let s36: bool = s34 && s35;
             if s36 {
                 b.fence(Order::SeqCst);
             }
             let s37: bool = !s35;
             let s38: bool = s34 && s37;
-            let s39: bool = s9 == (2i128);
+            let s39: bool = s9 == 2i128;
             let s40: bool = s38 && s39;
             if s40 {
                 b.fence(Order::SeqCst);
@@ -1650,7 +1650,7 @@ pub(super) fn PACIA1716_HI_hints_va47d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -1682,10 +1682,10 @@ pub(super) fn PACIA1716_HI_hints_va47d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);
@@ -1731,7 +1731,7 @@ pub(super) fn PACIA1716_HI_hints_va39d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -1763,10 +1763,10 @@ pub(super) fn PACIA1716_HI_hints_va39d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);
@@ -1859,7 +1859,7 @@ pub(super) fn PACIASP_HI_hints_va47d(
     let s22: bool = !s21;
     let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
     let s27: bool = s26 == 0x1u128;
-    let s31: i128 = if s27 { (55i128) } else { (63i128) };
+    let s31: i128 = if s27 { 55i128 } else { 63i128 };
     v[32] = b.extract(v[4], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -1891,10 +1891,10 @@ pub(super) fn PACIASP_HI_hints_va47d(
     }
     let s68: bool = st.has(Feature::PAuth2);
     let s69: bool = !s68;
-    let s71: i128 = s31.wrapping_sub((1i128));
+    let s71: i128 = s31.wrapping_sub(1i128);
     v[72] = b.konst(Width::new(128), (s71) as u128);
     tab::run(b, &mut v, &T53);
-    let s76: i128 = s31.wrapping_sub((1i128));
+    let s76: i128 = s31.wrapping_sub(1i128);
     let s77: u128 = rt::shl(0x1u128, s76, 64);
     let s78: u128 = !s77 & 0xffffffffffffffff;
     v[79] = b.konst(Width::new(64), s78);
@@ -1940,7 +1940,7 @@ pub(super) fn PACIASP_HI_hints_va39d(
     let s22: bool = !s21;
     let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
     let s27: bool = s26 == 0x1u128;
-    let s31: i128 = if s27 { (55i128) } else { (63i128) };
+    let s31: i128 = if s27 { 55i128 } else { 63i128 };
     v[32] = b.extract(v[4], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -1972,10 +1972,10 @@ pub(super) fn PACIASP_HI_hints_va39d(
     }
     let s68: bool = st.has(Feature::PAuth2);
     let s69: bool = !s68;
-    let s71: i128 = s31.wrapping_sub((1i128));
+    let s71: i128 = s31.wrapping_sub(1i128);
     v[72] = b.konst(Width::new(128), (s71) as u128);
     tab::run(b, &mut v, &T53);
-    let s76: i128 = s31.wrapping_sub((1i128));
+    let s76: i128 = s31.wrapping_sub(1i128);
     let s77: u128 = rt::shl(0x1u128, s76, 64);
     let s78: u128 = !s77 & 0xffffffffffffffff;
     v[79] = b.konst(Width::new(64), s78);
@@ -2068,7 +2068,7 @@ pub(super) fn PACIAZ_HI_hints_va47d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2100,10 +2100,10 @@ pub(super) fn PACIAZ_HI_hints_va47d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);
@@ -2149,7 +2149,7 @@ pub(super) fn PACIAZ_HI_hints_va39d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2181,10 +2181,10 @@ pub(super) fn PACIAZ_HI_hints_va39d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);
@@ -2277,7 +2277,7 @@ pub(super) fn PACIB1716_HI_hints_va47d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2309,10 +2309,10 @@ pub(super) fn PACIB1716_HI_hints_va47d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);
@@ -2358,7 +2358,7 @@ pub(super) fn PACIB1716_HI_hints_va39d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2390,10 +2390,10 @@ pub(super) fn PACIB1716_HI_hints_va39d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);
@@ -2486,7 +2486,7 @@ pub(super) fn PACIBSP_HI_hints_va47d(
     let s22: bool = !s21;
     let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
     let s27: bool = s26 == 0x1u128;
-    let s31: i128 = if s27 { (55i128) } else { (63i128) };
+    let s31: i128 = if s27 { 55i128 } else { 63i128 };
     v[32] = b.extract(v[4], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2518,10 +2518,10 @@ pub(super) fn PACIBSP_HI_hints_va47d(
     }
     let s68: bool = st.has(Feature::PAuth2);
     let s69: bool = !s68;
-    let s71: i128 = s31.wrapping_sub((1i128));
+    let s71: i128 = s31.wrapping_sub(1i128);
     v[72] = b.konst(Width::new(128), (s71) as u128);
     tab::run(b, &mut v, &T53);
-    let s76: i128 = s31.wrapping_sub((1i128));
+    let s76: i128 = s31.wrapping_sub(1i128);
     let s77: u128 = rt::shl(0x1u128, s76, 64);
     let s78: u128 = !s77 & 0xffffffffffffffff;
     v[79] = b.konst(Width::new(64), s78);
@@ -2567,7 +2567,7 @@ pub(super) fn PACIBSP_HI_hints_va39d(
     let s22: bool = !s21;
     let s26: u128 = if s22 { 0x1u128 } else { 0x0u128 };
     let s27: bool = s26 == 0x1u128;
-    let s31: i128 = if s27 { (55i128) } else { (63i128) };
+    let s31: i128 = if s27 { 55i128 } else { 63i128 };
     v[32] = b.extract(v[4], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2599,10 +2599,10 @@ pub(super) fn PACIBSP_HI_hints_va39d(
     }
     let s68: bool = st.has(Feature::PAuth2);
     let s69: bool = !s68;
-    let s71: i128 = s31.wrapping_sub((1i128));
+    let s71: i128 = s31.wrapping_sub(1i128);
     v[72] = b.konst(Width::new(128), (s71) as u128);
     tab::run(b, &mut v, &T53);
-    let s76: i128 = s31.wrapping_sub((1i128));
+    let s76: i128 = s31.wrapping_sub(1i128);
     let s77: u128 = rt::shl(0x1u128, s76, 64);
     let s78: u128 = !s77 & 0xffffffffffffffff;
     v[79] = b.konst(Width::new(64), s78);
@@ -2695,7 +2695,7 @@ pub(super) fn PACIBZ_HI_hints_va47d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2727,10 +2727,10 @@ pub(super) fn PACIBZ_HI_hints_va47d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);
@@ -2776,7 +2776,7 @@ pub(super) fn PACIBZ_HI_hints_va39d(
     let s20: bool = !s19;
     let s24: u128 = if s20 { 0x1u128 } else { 0x0u128 };
     let s25: bool = s24 == 0x1u128;
-    let s29: i128 = if s25 { (55i128) } else { (63i128) };
+    let s29: i128 = if s25 { 55i128 } else { 63i128 };
     v[30] = b.extract(v[2], 63, Width::new(1));
     if st.has(Feature::CONSTPACFIELD) {
         return Err(LiftError::Unsupported(ENC));
@@ -2808,10 +2808,10 @@ pub(super) fn PACIBZ_HI_hints_va39d(
     }
     let s66: bool = st.has(Feature::PAuth2);
     let s67: bool = !s66;
-    let s69: i128 = s29.wrapping_sub((1i128));
+    let s69: i128 = s29.wrapping_sub(1i128);
     v[70] = b.konst(Width::new(128), (s69) as u128);
     tab::run(b, &mut v, &T36);
-    let s74: i128 = s29.wrapping_sub((1i128));
+    let s74: i128 = s29.wrapping_sub(1i128);
     let s75: u128 = rt::shl(0x1u128, s74, 64);
     let s76: u128 = !s75 & 0xffffffffffffffff;
     v[77] = b.konst(Width::new(64), s76);

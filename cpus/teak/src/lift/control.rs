@@ -21651,7 +21651,7 @@ fn control_4(b: &mut Builder, id: usize, w: u128, _next: &mut Next) -> bool {
             let s16: u128 = 0x0u128.wrapping_sub(s5) & 0xffff;
             let s18: u128 = if s12 { s16 } else { s5 };
             let s19: i128 = s18 as i128;
-            let s20: bool = s19 < (40i128);
+            let s20: bool = s19 < 40i128;
             let s22: u128 = if s20 { s18 } else { 0x28u128 };
             let s23: i128 = s22 as i128;
             let v24 = b.extract(v4, 0, Width::new(40));
@@ -73530,7 +73530,7 @@ fn stage_290_0(b: &mut Builder, w: u128) {
     let s19: u128 = 0x0u128.wrapping_sub(s7) & 0xffff;
     let s21: u128 = if s15 { s19 } else { s7 };
     let s22: i128 = s21 as i128;
-    let s23: bool = s22 < (40i128);
+    let s23: bool = s22 < 40i128;
     let s25: u128 = if s23 { s21 } else { 0x28u128 };
     let s26: i128 = s25 as i128;
     let v27 = b.extract(v8, 0, Width::new(40));

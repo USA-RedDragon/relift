@@ -36,8 +36,8 @@ pub(super) fn X000_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     st.cycles(4);
     let s23: i128 = s2 as i128;
     v[24] = st.xin(b, 7);
-    let s25: bool = s23 == (2i128);
-    let s26: bool = s23 == (3i128);
+    let s25: bool = s23 == 2i128;
+    let s26: bool = s23 == 3i128;
     let s27: bool = s25 || s26;
     v[28] = st.get(b, regs::T1);
     tab::run(b, &mut v, &T2);
@@ -291,7 +291,7 @@ pub(super) fn X000_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     if s27 {
         st.write(b, v[438], 2, v[415], v[439], None);
     }
-    let s440: i128 = (4i128).wrapping_mul(s23);
+    let s440: i128 = 4i128.wrapping_mul(s23);
     let s441: u128 = ((s440 >> 0) as u128) & 0xffffffff;
     let s442: u128 = 0x0u128.wrapping_add(s441) & 0xffffffff;
     v[443] = st.get(b, regs::S);
@@ -326,12 +326,12 @@ pub(super) fn X000_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         b.konst(Width::new(32), 0)
     };
     let s483: bool = !s27;
-    let s486: bool = s23 == (48i128);
-    let s491: bool = s23 == (4i128);
-    let s492: bool = s23 == (8i128);
-    let s493: bool = s23 == (10i128);
-    let s494: bool = s23 == (11i128);
-    let s495: bool = s23 == (14i128);
+    let s486: bool = s23 == 48i128;
+    let s491: bool = s23 == 4i128;
+    let s492: bool = s23 == 8i128;
+    let s493: bool = s23 == 10i128;
+    let s494: bool = s23 == 11i128;
+    let s495: bool = s23 == 14i128;
     let s496: bool = s494 || s495;
     let s497: bool = s493 || s496;
     let s498: bool = s492 || s497;
@@ -1311,7 +1311,7 @@ pub(super) fn X000_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     if s483 {
         st.write(b, v[2076], 2, v[1597], v[2077], None);
     }
-    let s2078: i128 = (4i128).wrapping_mul(s23);
+    let s2078: i128 = 4i128.wrapping_mul(s23);
     let s2079: u128 = ((s2078 >> 0) as u128) & 0xffffffff;
     let s2080: u128 = 0x0u128.wrapping_add(s2079) & 0xffffffff;
     v[2081] = st.get(b, regs::S);
@@ -2023,11 +2023,11 @@ pub(super) fn X100_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         st.write(b, v[602], 2, v[126], v[603], None);
     }
     let s604: i128 = s1 as i128;
-    let s605: bool = s604 == (15i128);
-    let s606: bool = s604 >= (24i128);
-    let s607: bool = s604 <= (31i128);
+    let s605: bool = s604 == 15i128;
+    let s606: bool = s604 >= 24i128;
+    let s607: bool = s604 <= 31i128;
     let s608: bool = s606 && s607;
-    let s609: bool = s604 >= (64i128);
+    let s609: bool = s604 >= 64i128;
     let s610: bool = s608 || s609;
     let s611: bool = s605 || s610;
     let s612: bool = s44 && s611;
@@ -2677,7 +2677,7 @@ pub(super) fn X100_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         st.set(b, regs::ISP, v[1605], Some(v[1608]));
     }
     let s1609: i128 = s1 as i128;
-    let s1610: i128 = (4i128).wrapping_mul(s1609);
+    let s1610: i128 = 4i128.wrapping_mul(s1609);
     let s1611: u128 = ((s1610 >> 0) as u128) & 0xffffffff;
     let s1612: u128 = 0x0u128.wrapping_add(s1611) & 0xffffffff;
     v[1613] = st.get(b, regs::S);
@@ -3338,11 +3338,11 @@ pub(super) fn X110_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     tab::run(b, &mut v, &T545);
     st.write(b, v[557], 2, v[83], v[558], None);
     let s559: i128 = s1 as i128;
-    let s560: bool = s559 == (15i128);
-    let s561: bool = s559 >= (24i128);
-    let s562: bool = s559 <= (31i128);
+    let s560: bool = s559 == 15i128;
+    let s561: bool = s559 >= 24i128;
+    let s562: bool = s559 <= 31i128;
     let s563: bool = s561 && s562;
-    let s564: bool = s559 >= (64i128);
+    let s564: bool = s559 >= 64i128;
     let s565: bool = s563 || s564;
     let s566: bool = s560 || s565;
     if s566 {
@@ -3973,7 +3973,7 @@ pub(super) fn X110_1F0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     v[1557] = b.not(v[1556]);
     st.set(b, regs::ISP, v[1554], Some(v[1557]));
     let s1558: i128 = s1 as i128;
-    let s1559: i128 = (4i128).wrapping_mul(s1558);
+    let s1559: i128 = 4i128.wrapping_mul(s1558);
     let s1560: u128 = ((s1559 >> 0) as u128) & 0xffffffff;
     let s1561: u128 = 0x0u128.wrapping_add(s1560) & 0xffffffff;
     v[1562] = st.get(b, regs::S);

@@ -73,7 +73,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -100,7 +100,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -128,7 +128,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -156,7 +156,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -183,7 +183,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -210,7 +210,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -238,7 +238,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -266,7 +266,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -293,7 +293,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -316,7 +316,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -339,7 +339,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -362,7 +362,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -385,7 +385,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -408,7 +408,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -431,7 +431,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -454,7 +454,7 @@ pub(super) fn SQDMLAL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -543,7 +543,7 @@ pub(super) fn SQDMLAL_asisdelem_L(
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 64);
             v[15] = st.v_read(b, s9 as u32, 32);
-            let s19: i128 = s8.wrapping_mul((16i128));
+            let s19: i128 = s8.wrapping_mul(16i128);
             v[25] = b.konst(Width::new(128), (s19) as u128);
             tab::run(b, &mut v, &T16);
             st.set_qc(b, Some(v[72]));
@@ -565,7 +565,7 @@ pub(super) fn SQDMLAL_asisdelem_L(
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 128);
             v[15] = st.v_read(b, s9 as u32, 32);
-            let s19: i128 = s8.wrapping_mul((16i128));
+            let s19: i128 = s8.wrapping_mul(16i128);
             v[25] = b.konst(Width::new(128), (s19) as u128);
             tab::run(b, &mut v, &T16);
             st.set_qc(b, Some(v[72]));
@@ -586,7 +586,7 @@ pub(super) fn SQDMLAL_asisdelem_L(
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 64);
             v[14] = st.v_read(b, s8 as u32, 64);
-            let s18: i128 = s7.wrapping_mul((32i128));
+            let s18: i128 = s7.wrapping_mul(32i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T17);
             st.set_qc(b, Some(v[71]));
@@ -608,7 +608,7 @@ pub(super) fn SQDMLAL_asisdelem_L(
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 128);
             v[14] = st.v_read(b, s8 as u32, 64);
-            let s18: i128 = s7.wrapping_mul((32i128));
+            let s18: i128 = s7.wrapping_mul(32i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T17);
             st.set_qc(b, Some(v[71]));
@@ -683,7 +683,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -710,7 +710,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -738,7 +738,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -766,7 +766,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -793,7 +793,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -820,7 +820,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -848,7 +848,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -876,7 +876,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -903,7 +903,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -926,7 +926,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -949,7 +949,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -972,7 +972,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -995,7 +995,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -1018,7 +1018,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -1041,7 +1041,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -1064,7 +1064,7 @@ pub(super) fn SQDMLSL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -1153,7 +1153,7 @@ pub(super) fn SQDMLSL_asisdelem_L(
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 64);
             v[15] = st.v_read(b, s9 as u32, 32);
-            let s19: i128 = s8.wrapping_mul((16i128));
+            let s19: i128 = s8.wrapping_mul(16i128);
             v[25] = b.konst(Width::new(128), (s19) as u128);
             tab::run(b, &mut v, &T34);
             st.set_qc(b, Some(v[72]));
@@ -1175,7 +1175,7 @@ pub(super) fn SQDMLSL_asisdelem_L(
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 128);
             v[15] = st.v_read(b, s9 as u32, 32);
-            let s19: i128 = s8.wrapping_mul((16i128));
+            let s19: i128 = s8.wrapping_mul(16i128);
             v[25] = b.konst(Width::new(128), (s19) as u128);
             tab::run(b, &mut v, &T34);
             st.set_qc(b, Some(v[72]));
@@ -1196,7 +1196,7 @@ pub(super) fn SQDMLSL_asisdelem_L(
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 64);
             v[14] = st.v_read(b, s8 as u32, 64);
-            let s18: i128 = s7.wrapping_mul((32i128));
+            let s18: i128 = s7.wrapping_mul(32i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T35);
             st.set_qc(b, Some(v[71]));
@@ -1218,7 +1218,7 @@ pub(super) fn SQDMLSL_asisdelem_L(
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 128);
             v[14] = st.v_read(b, s8 as u32, 64);
-            let s18: i128 = s7.wrapping_mul((32i128));
+            let s18: i128 = s7.wrapping_mul(32i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T35);
             st.set_qc(b, Some(v[71]));
@@ -2102,7 +2102,7 @@ pub(super) fn SQDMULH_asisdelem_R(
             let s12: i128 = s11 as i128;
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 64);
-            let s18: i128 = s8.wrapping_mul((16i128));
+            let s18: i128 = s8.wrapping_mul(16i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T74);
             st.set_qc(b, Some(v[50]));
@@ -2123,7 +2123,7 @@ pub(super) fn SQDMULH_asisdelem_R(
             let s12: i128 = s11 as i128;
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 128);
-            let s18: i128 = s8.wrapping_mul((16i128));
+            let s18: i128 = s8.wrapping_mul(16i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T74);
             st.set_qc(b, Some(v[50]));
@@ -2143,7 +2143,7 @@ pub(super) fn SQDMULH_asisdelem_R(
             let s11: i128 = s10 as i128;
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 64);
-            let s17: i128 = s7.wrapping_mul((32i128));
+            let s17: i128 = s7.wrapping_mul(32i128);
             v[23] = b.konst(Width::new(128), (s17) as u128);
             tab::run(b, &mut v, &T75);
             st.set_qc(b, Some(v[49]));
@@ -2164,7 +2164,7 @@ pub(super) fn SQDMULH_asisdelem_R(
             let s11: i128 = s10 as i128;
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 128);
-            let s17: i128 = s7.wrapping_mul((32i128));
+            let s17: i128 = s7.wrapping_mul(32i128);
             v[23] = b.konst(Width::new(128), (s17) as u128);
             tab::run(b, &mut v, &T75);
             st.set_qc(b, Some(v[49]));
@@ -2239,7 +2239,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2265,7 +2265,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2292,7 +2292,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2319,7 +2319,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2345,7 +2345,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2371,7 +2371,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2398,7 +2398,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2425,7 +2425,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (0x0u128 << 4) | s3;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2451,7 +2451,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2473,7 +2473,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2495,7 +2495,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2517,7 +2517,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2539,7 +2539,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2561,7 +2561,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2583,7 +2583,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2605,7 +2605,7 @@ pub(super) fn SQDMULL_asimdelem_L(
             let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
-            let s10: bool = s9 == (0i128);
+            let s10: bool = s9 == 0i128;
             v[11] = st.v_read(b, s6 as u32, 64);
             v[13] = st.v_read(b, s6 as u32, 128);
             v[14] = b.extract(v[13], 64, Width::new(64));
@@ -2692,7 +2692,7 @@ pub(super) fn SQDMULL_asisdelem_L(
             let s12: i128 = s11 as i128;
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 64);
-            let s18: i128 = s8.wrapping_mul((16i128));
+            let s18: i128 = s8.wrapping_mul(16i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T92);
             st.set_qc(b, Some(v[48]));
@@ -2713,7 +2713,7 @@ pub(super) fn SQDMULL_asisdelem_L(
             let s12: i128 = s11 as i128;
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 128);
-            let s18: i128 = s8.wrapping_mul((16i128));
+            let s18: i128 = s8.wrapping_mul(16i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T92);
             st.set_qc(b, Some(v[48]));
@@ -2733,7 +2733,7 @@ pub(super) fn SQDMULL_asisdelem_L(
             let s11: i128 = s10 as i128;
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 64);
-            let s17: i128 = s7.wrapping_mul((32i128));
+            let s17: i128 = s7.wrapping_mul(32i128);
             v[23] = b.konst(Width::new(128), (s17) as u128);
             tab::run(b, &mut v, &T93);
             st.set_qc(b, Some(v[47]));
@@ -2754,7 +2754,7 @@ pub(super) fn SQDMULL_asisdelem_L(
             let s11: i128 = s10 as i128;
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 128);
-            let s17: i128 = s7.wrapping_mul((32i128));
+            let s17: i128 = s7.wrapping_mul(32i128);
             v[23] = b.konst(Width::new(128), (s17) as u128);
             tab::run(b, &mut v, &T93);
             st.set_qc(b, Some(v[47]));
@@ -4781,7 +4781,7 @@ pub(super) fn SQRDMLAH_asisdelem_R(
             v[16] = st.v_read(b, s13 as u32, 16);
             v[17] = st.v_read(b, s15 as u32, 64);
             v[18] = st.v_read(b, s12 as u32, 16);
-            let s22: i128 = s11.wrapping_mul((16i128));
+            let s22: i128 = s11.wrapping_mul(16i128);
             v[28] = b.konst(Width::new(128), (s22) as u128);
             tab::run(b, &mut v, &T134);
             v[35] = rt::shl_int_ir(b, v[33], v[34]);
@@ -4815,7 +4815,7 @@ pub(super) fn SQRDMLAH_asisdelem_R(
             v[16] = st.v_read(b, s13 as u32, 16);
             v[17] = st.v_read(b, s15 as u32, 128);
             v[18] = st.v_read(b, s12 as u32, 16);
-            let s22: i128 = s11.wrapping_mul((16i128));
+            let s22: i128 = s11.wrapping_mul(16i128);
             v[28] = b.konst(Width::new(128), (s22) as u128);
             tab::run(b, &mut v, &T134);
             v[35] = rt::shl_int_ir(b, v[33], v[34]);
@@ -4848,7 +4848,7 @@ pub(super) fn SQRDMLAH_asisdelem_R(
             v[15] = st.v_read(b, s12 as u32, 32);
             v[16] = st.v_read(b, s14 as u32, 64);
             v[17] = st.v_read(b, s11 as u32, 32);
-            let s21: i128 = s10.wrapping_mul((32i128));
+            let s21: i128 = s10.wrapping_mul(32i128);
             v[27] = b.konst(Width::new(128), (s21) as u128);
             tab::run(b, &mut v, &T136);
             v[34] = rt::shl_int_ir(b, v[32], v[33]);
@@ -4882,7 +4882,7 @@ pub(super) fn SQRDMLAH_asisdelem_R(
             v[15] = st.v_read(b, s12 as u32, 32);
             v[16] = st.v_read(b, s14 as u32, 128);
             v[17] = st.v_read(b, s11 as u32, 32);
-            let s21: i128 = s10.wrapping_mul((32i128));
+            let s21: i128 = s10.wrapping_mul(32i128);
             v[27] = b.konst(Width::new(128), (s21) as u128);
             tab::run(b, &mut v, &T136);
             v[34] = rt::shl_int_ir(b, v[32], v[33]);
@@ -6931,7 +6931,7 @@ pub(super) fn SQRDMLSH_asisdelem_R(
             v[16] = st.v_read(b, s13 as u32, 16);
             v[17] = st.v_read(b, s15 as u32, 64);
             v[18] = st.v_read(b, s12 as u32, 16);
-            let s22: i128 = s11.wrapping_mul((16i128));
+            let s22: i128 = s11.wrapping_mul(16i128);
             v[28] = b.konst(Width::new(128), (s22) as u128);
             tab::run(b, &mut v, &T134);
             v[35] = rt::shl_int_ir(b, v[33], v[34]);
@@ -6965,7 +6965,7 @@ pub(super) fn SQRDMLSH_asisdelem_R(
             v[16] = st.v_read(b, s13 as u32, 16);
             v[17] = st.v_read(b, s15 as u32, 128);
             v[18] = st.v_read(b, s12 as u32, 16);
-            let s22: i128 = s11.wrapping_mul((16i128));
+            let s22: i128 = s11.wrapping_mul(16i128);
             v[28] = b.konst(Width::new(128), (s22) as u128);
             tab::run(b, &mut v, &T134);
             v[35] = rt::shl_int_ir(b, v[33], v[34]);
@@ -6998,7 +6998,7 @@ pub(super) fn SQRDMLSH_asisdelem_R(
             v[15] = st.v_read(b, s12 as u32, 32);
             v[16] = st.v_read(b, s14 as u32, 64);
             v[17] = st.v_read(b, s11 as u32, 32);
-            let s21: i128 = s10.wrapping_mul((32i128));
+            let s21: i128 = s10.wrapping_mul(32i128);
             v[27] = b.konst(Width::new(128), (s21) as u128);
             tab::run(b, &mut v, &T136);
             v[34] = rt::shl_int_ir(b, v[32], v[33]);
@@ -7032,7 +7032,7 @@ pub(super) fn SQRDMLSH_asisdelem_R(
             v[15] = st.v_read(b, s12 as u32, 32);
             v[16] = st.v_read(b, s14 as u32, 128);
             v[17] = st.v_read(b, s11 as u32, 32);
-            let s21: i128 = s10.wrapping_mul((32i128));
+            let s21: i128 = s10.wrapping_mul(32i128);
             v[27] = b.konst(Width::new(128), (s21) as u128);
             tab::run(b, &mut v, &T136);
             v[34] = rt::shl_int_ir(b, v[32], v[33]);
@@ -7938,7 +7938,7 @@ pub(super) fn SQRDMULH_asisdelem_R(
             let s12: i128 = s11 as i128;
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 64);
-            let s18: i128 = s8.wrapping_mul((16i128));
+            let s18: i128 = s8.wrapping_mul(16i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T196);
             st.set_qc(b, Some(v[52]));
@@ -7959,7 +7959,7 @@ pub(super) fn SQRDMULH_asisdelem_R(
             let s12: i128 = s11 as i128;
             v[13] = st.v_read(b, s10 as u32, 16);
             v[14] = st.v_read(b, s12 as u32, 128);
-            let s18: i128 = s8.wrapping_mul((16i128));
+            let s18: i128 = s8.wrapping_mul(16i128);
             v[24] = b.konst(Width::new(128), (s18) as u128);
             tab::run(b, &mut v, &T196);
             st.set_qc(b, Some(v[52]));
@@ -7979,7 +7979,7 @@ pub(super) fn SQRDMULH_asisdelem_R(
             let s11: i128 = s10 as i128;
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 64);
-            let s17: i128 = s7.wrapping_mul((32i128));
+            let s17: i128 = s7.wrapping_mul(32i128);
             v[23] = b.konst(Width::new(128), (s17) as u128);
             tab::run(b, &mut v, &T197);
             st.set_qc(b, Some(v[51]));
@@ -8000,7 +8000,7 @@ pub(super) fn SQRDMULH_asisdelem_R(
             let s11: i128 = s10 as i128;
             v[12] = st.v_read(b, s9 as u32, 32);
             v[13] = st.v_read(b, s11 as u32, 128);
-            let s17: i128 = s7.wrapping_mul((32i128));
+            let s17: i128 = s7.wrapping_mul(32i128);
             v[23] = b.konst(Width::new(128), (s17) as u128);
             tab::run(b, &mut v, &T197);
             st.set_qc(b, Some(v[51]));

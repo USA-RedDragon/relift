@@ -15880,7 +15880,7 @@ pub(super) fn Cflts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s3: u128 = (w >> 0) & 0x7f;
     let v4 = st.gpr(b, (s2) as u8);
     let s5: i128 = s1 as i128;
-    let s6: i128 = (241i128).wrapping_add(s5);
+    let s6: i128 = 241i128.wrapping_add(s5);
     let v7 = b.extract(v4, 119, Width::new(8));
     let v11 = b.zext(v7, Width::W128);
     let v12 = b.konst(Width::new(128), (s6) as u128);
@@ -16034,7 +16034,7 @@ pub(super) fn Cfltu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s3: u128 = (w >> 0) & 0x7f;
     let v4 = st.gpr(b, (s2) as u8);
     let s5: i128 = s1 as i128;
-    let s6: i128 = (242i128).wrapping_add(s5);
+    let s6: i128 = 242i128.wrapping_add(s5);
     let v7 = b.extract(v4, 119, Width::new(8));
     let v8 = b.extract(v4, 127, Width::new(1));
     let v9 = b.konst(Width::new(1), 0x0);

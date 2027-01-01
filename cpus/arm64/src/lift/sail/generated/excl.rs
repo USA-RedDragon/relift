@@ -29,7 +29,7 @@ pub(super) fn LDARB_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -52,7 +52,7 @@ pub(super) fn LDARH_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -75,7 +75,7 @@ pub(super) fn LDAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -97,7 +97,7 @@ pub(super) fn LDAR_LR64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -123,7 +123,7 @@ pub(super) fn LDAXRB_LR32_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -150,7 +150,7 @@ pub(super) fn LDAXRH_LR32_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -177,7 +177,7 @@ pub(super) fn LDAXR_LR32_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -203,7 +203,7 @@ pub(super) fn LDAXR_LR64_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -229,7 +229,7 @@ pub(super) fn LDLARB_LR32_ldstord(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -256,7 +256,7 @@ pub(super) fn LDLARH_LR32_ldstord(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -279,7 +279,7 @@ pub(super) fn LDLAR_LR32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -301,7 +301,7 @@ pub(super) fn LDLAR_LR64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -327,7 +327,7 @@ pub(super) fn LDXRB_LR32_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -354,7 +354,7 @@ pub(super) fn LDXRH_LR32_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -381,7 +381,7 @@ pub(super) fn LDXR_LR32_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -407,7 +407,7 @@ pub(super) fn LDXR_LR64_ldstexclr(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -433,7 +433,7 @@ pub(super) fn STLLRB_SL32_ldstord(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -460,7 +460,7 @@ pub(super) fn STLLRH_SL32_ldstord(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -483,7 +483,7 @@ pub(super) fn STLLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -506,7 +506,7 @@ pub(super) fn STLLR_SL64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -529,7 +529,7 @@ pub(super) fn STLRB_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -552,7 +552,7 @@ pub(super) fn STLRH_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -575,7 +575,7 @@ pub(super) fn STLR_SL32_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -598,7 +598,7 @@ pub(super) fn STLR_SL64_ldstord(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s6: bool = s3 == (31i128);
+    let s6: bool = s3 == 31i128;
     v[7] = st.sp_read(b);
     v[9] = st.x_read(b, s3 as u32, 64);
     v[10] = if s6 { v[7] } else { v[9] };
@@ -633,7 +633,7 @@ pub(super) fn STLXRB_SR32_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -641,7 +641,7 @@ pub(super) fn STLXRB_SR32_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -687,7 +687,7 @@ pub(super) fn STLXRH_SR32_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -695,7 +695,7 @@ pub(super) fn STLXRH_SR32_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -741,7 +741,7 @@ pub(super) fn STLXR_SR32_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -749,7 +749,7 @@ pub(super) fn STLXR_SR32_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -795,7 +795,7 @@ pub(super) fn STLXR_SR64_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -803,7 +803,7 @@ pub(super) fn STLXR_SR64_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -849,7 +849,7 @@ pub(super) fn STXRB_SR32_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -857,7 +857,7 @@ pub(super) fn STXRB_SR32_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -903,7 +903,7 @@ pub(super) fn STXRH_SR32_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -911,7 +911,7 @@ pub(super) fn STXRH_SR32_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -957,7 +957,7 @@ pub(super) fn STXR_SR32_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -965,7 +965,7 @@ pub(super) fn STXR_SR32_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -1011,7 +1011,7 @@ pub(super) fn STXR_SR64_ldstexclr(
     }
     let s9: bool = !s8;
     let s10: bool = s6 == s4;
-    let s11: bool = s4 != (31i128);
+    let s11: bool = s4 != 31i128;
     let s12: bool = s10 && s11;
     let s13: bool = s9 && s12;
     if s13 {
@@ -1019,7 +1019,7 @@ pub(super) fn STXR_SR64_ldstexclr(
     }
     let s14: bool = !s12;
     let s15: bool = s9 && s14;
-    let s16: bool = s4 == (31i128);
+    let s16: bool = s4 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s4 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };

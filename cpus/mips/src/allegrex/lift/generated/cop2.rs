@@ -414,7 +414,7 @@ pub(super) fn VrndiP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s122: u128 = (w >> 2) & 0x7;
     let s123: u128 = (w >> 0) & 0x3;
     let s125: u128 = (w >> 6) & 0x1;
-    let s126: u128 = rt::shl(s125, (1i128), 2);
+    let s126: u128 = rt::shl(s125, 1i128, 2);
     let s127: u128 = s126.wrapping_add(0x1u128) & 0x3;
     let s128: u128 = (w >> 5) & 0x1;
     let s129: bool = s128 == 0x1u128;
@@ -592,7 +592,7 @@ pub(super) fn VrndiP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s312: u128 = (w >> 2) & 0x7;
     let s313: u128 = (w >> 0) & 0x3;
     let s315: u128 = (w >> 6) & 0x1;
-    let s316: u128 = rt::shl(s315, (1i128), 2);
+    let s316: u128 = rt::shl(s315, 1i128, 2);
     let s317: u128 = s316.wrapping_add(0x0u128) & 0x3;
     let s318: u128 = (w >> 5) & 0x1;
     let s319: bool = s318 == 0x1u128;
@@ -2024,7 +2024,7 @@ pub(super) fn Vrndf1P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s126: u128 = (w >> 2) & 0x7;
     let s127: u128 = (w >> 0) & 0x3;
     let s129: u128 = (w >> 6) & 0x1;
-    let s130: u128 = rt::shl(s129, (1i128), 2);
+    let s130: u128 = rt::shl(s129, 1i128, 2);
     let s131: u128 = s130.wrapping_add(0x1u128) & 0x3;
     let s132: u128 = (w >> 5) & 0x1;
     let s133: bool = s132 == 0x1u128;
@@ -2206,7 +2206,7 @@ pub(super) fn Vrndf1P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s320: u128 = (w >> 2) & 0x7;
     let s321: u128 = (w >> 0) & 0x3;
     let s323: u128 = (w >> 6) & 0x1;
-    let s324: u128 = rt::shl(s323, (1i128), 2);
+    let s324: u128 = rt::shl(s323, 1i128, 2);
     let s325: u128 = s324.wrapping_add(0x0u128) & 0x3;
     let s326: u128 = (w >> 5) & 0x1;
     let s327: bool = s326 == 0x1u128;
@@ -3666,7 +3666,7 @@ pub(super) fn Vrndf2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s126: u128 = (w >> 2) & 0x7;
     let s127: u128 = (w >> 0) & 0x3;
     let s129: u128 = (w >> 6) & 0x1;
-    let s130: u128 = rt::shl(s129, (1i128), 2);
+    let s130: u128 = rt::shl(s129, 1i128, 2);
     let s131: u128 = s130.wrapping_add(0x1u128) & 0x3;
     let s132: u128 = (w >> 5) & 0x1;
     let s133: bool = s132 == 0x1u128;
@@ -3848,7 +3848,7 @@ pub(super) fn Vrndf2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s320: u128 = (w >> 2) & 0x7;
     let s321: u128 = (w >> 0) & 0x3;
     let s323: u128 = (w >> 6) & 0x1;
-    let s324: u128 = rt::shl(s323, (1i128), 2);
+    let s324: u128 = rt::shl(s323, 1i128, 2);
     let s325: u128 = s324.wrapping_add(0x0u128) & 0x3;
     let s326: u128 = (w >> 5) & 0x1;
     let s327: bool = s326 == 0x1u128;
@@ -5054,7 +5054,7 @@ pub(super) fn VrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -5069,7 +5069,7 @@ pub(super) fn VrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -5168,7 +5168,7 @@ pub(super) fn VrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s156: u128 = (w >> 2) & 0x7;
     let s157: u128 = (w >> 0) & 0x3;
     let s159: u128 = (w >> 6) & 0x1;
-    let s160: u128 = rt::shl(s159, (1i128), 2);
+    let s160: u128 = rt::shl(s159, 1i128, 2);
     let s161: u128 = s160.wrapping_add(0x0u128) & 0x3;
     let s162: u128 = (w >> 5) & 0x1;
     let s163: bool = s162 == 0x1u128;
@@ -5182,7 +5182,7 @@ pub(super) fn VrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s179: u128 = (w >> 2) & 0x7;
     let s180: u128 = (w >> 0) & 0x3;
     let s182: u128 = (w >> 6) & 0x1;
-    let s183: u128 = rt::shl(s182, (1i128), 2);
+    let s183: u128 = rt::shl(s182, 1i128, 2);
     let s184: u128 = s183.wrapping_add(0x1u128) & 0x3;
     let s185: u128 = (w >> 5) & 0x1;
     let s186: bool = s185 == 0x1u128;
@@ -5799,7 +5799,7 @@ pub(super) fn VrsqP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -5814,7 +5814,7 @@ pub(super) fn VrsqP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -5935,7 +5935,7 @@ pub(super) fn VrsqP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s168: u128 = (w >> 2) & 0x7;
     let s169: u128 = (w >> 0) & 0x3;
     let s171: u128 = (w >> 6) & 0x1;
-    let s172: u128 = rt::shl(s171, (1i128), 2);
+    let s172: u128 = rt::shl(s171, 1i128, 2);
     let s173: u128 = s172.wrapping_add(0x0u128) & 0x3;
     let s174: u128 = (w >> 5) & 0x1;
     let s175: bool = s174 == 0x1u128;
@@ -5949,7 +5949,7 @@ pub(super) fn VrsqP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s191: u128 = (w >> 2) & 0x7;
     let s192: u128 = (w >> 0) & 0x3;
     let s194: u128 = (w >> 6) & 0x1;
-    let s195: u128 = rt::shl(s194, (1i128), 2);
+    let s195: u128 = rt::shl(s194, 1i128, 2);
     let s196: u128 = s195.wrapping_add(0x1u128) & 0x3;
     let s197: u128 = (w >> 5) & 0x1;
     let s198: bool = s197 == 0x1u128;
@@ -6626,7 +6626,7 @@ pub(super) fn VsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -6641,7 +6641,7 @@ pub(super) fn VsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -6728,7 +6728,7 @@ pub(super) fn VsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s132: u128 = (w >> 2) & 0x7;
     let s133: u128 = (w >> 0) & 0x3;
     let s135: u128 = (w >> 6) & 0x1;
-    let s136: u128 = rt::shl(s135, (1i128), 2);
+    let s136: u128 = rt::shl(s135, 1i128, 2);
     let s137: u128 = s136.wrapping_add(0x0u128) & 0x3;
     let s138: u128 = (w >> 5) & 0x1;
     let s139: bool = s138 == 0x1u128;
@@ -6742,7 +6742,7 @@ pub(super) fn VsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s155: u128 = (w >> 2) & 0x7;
     let s156: u128 = (w >> 0) & 0x3;
     let s158: u128 = (w >> 6) & 0x1;
-    let s159: u128 = rt::shl(s158, (1i128), 2);
+    let s159: u128 = rt::shl(s158, 1i128, 2);
     let s160: u128 = s159.wrapping_add(0x1u128) & 0x3;
     let s161: u128 = (w >> 5) & 0x1;
     let s162: bool = s161 == 0x1u128;
@@ -7297,7 +7297,7 @@ pub(super) fn VcosP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -7312,7 +7312,7 @@ pub(super) fn VcosP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -7393,7 +7393,7 @@ pub(super) fn VcosP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s130: u128 = (w >> 2) & 0x7;
     let s131: u128 = (w >> 0) & 0x3;
     let s133: u128 = (w >> 6) & 0x1;
-    let s134: u128 = rt::shl(s133, (1i128), 2);
+    let s134: u128 = rt::shl(s133, 1i128, 2);
     let s135: u128 = s134.wrapping_add(0x0u128) & 0x3;
     let s136: u128 = (w >> 5) & 0x1;
     let s137: bool = s136 == 0x1u128;
@@ -7407,7 +7407,7 @@ pub(super) fn VcosP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s153: u128 = (w >> 2) & 0x7;
     let s154: u128 = (w >> 0) & 0x3;
     let s156: u128 = (w >> 6) & 0x1;
-    let s157: u128 = rt::shl(s156, (1i128), 2);
+    let s157: u128 = rt::shl(s156, 1i128, 2);
     let s158: u128 = s157.wrapping_add(0x1u128) & 0x3;
     let s159: u128 = (w >> 5) & 0x1;
     let s160: bool = s159 == 0x1u128;
@@ -7946,7 +7946,7 @@ pub(super) fn Vexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -7961,7 +7961,7 @@ pub(super) fn Vexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -8052,7 +8052,7 @@ pub(super) fn Vexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s152: u128 = (w >> 2) & 0x7;
     let s153: u128 = (w >> 0) & 0x3;
     let s155: u128 = (w >> 6) & 0x1;
-    let s156: u128 = rt::shl(s155, (1i128), 2);
+    let s156: u128 = rt::shl(s155, 1i128, 2);
     let s157: u128 = s156.wrapping_add(0x0u128) & 0x3;
     let s158: u128 = (w >> 5) & 0x1;
     let s159: bool = s158 == 0x1u128;
@@ -8066,7 +8066,7 @@ pub(super) fn Vexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s175: u128 = (w >> 2) & 0x7;
     let s176: u128 = (w >> 0) & 0x3;
     let s178: u128 = (w >> 6) & 0x1;
-    let s179: u128 = rt::shl(s178, (1i128), 2);
+    let s179: u128 = rt::shl(s178, 1i128, 2);
     let s180: u128 = s179.wrapping_add(0x1u128) & 0x3;
     let s181: u128 = (w >> 5) & 0x1;
     let s182: bool = s181 == 0x1u128;
@@ -8649,7 +8649,7 @@ pub(super) fn Vlog2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -8664,7 +8664,7 @@ pub(super) fn Vlog2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -8773,7 +8773,7 @@ pub(super) fn Vlog2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s154: u128 = (w >> 2) & 0x7;
     let s155: u128 = (w >> 0) & 0x3;
     let s157: u128 = (w >> 6) & 0x1;
-    let s158: u128 = rt::shl(s157, (1i128), 2);
+    let s158: u128 = rt::shl(s157, 1i128, 2);
     let s159: u128 = s158.wrapping_add(0x0u128) & 0x3;
     let s160: u128 = (w >> 5) & 0x1;
     let s161: bool = s160 == 0x1u128;
@@ -8787,7 +8787,7 @@ pub(super) fn Vlog2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s177: u128 = (w >> 2) & 0x7;
     let s178: u128 = (w >> 0) & 0x3;
     let s180: u128 = (w >> 6) & 0x1;
-    let s181: u128 = rt::shl(s180, (1i128), 2);
+    let s181: u128 = rt::shl(s180, 1i128, 2);
     let s182: u128 = s181.wrapping_add(0x1u128) & 0x3;
     let s183: u128 = (w >> 5) & 0x1;
     let s184: bool = s183 == 0x1u128;
@@ -9433,7 +9433,7 @@ pub(super) fn VsqrtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -9448,7 +9448,7 @@ pub(super) fn VsqrtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -9557,7 +9557,7 @@ pub(super) fn VsqrtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s154: u128 = (w >> 2) & 0x7;
     let s155: u128 = (w >> 0) & 0x3;
     let s157: u128 = (w >> 6) & 0x1;
-    let s158: u128 = rt::shl(s157, (1i128), 2);
+    let s158: u128 = rt::shl(s157, 1i128, 2);
     let s159: u128 = s158.wrapping_add(0x0u128) & 0x3;
     let s160: u128 = (w >> 5) & 0x1;
     let s161: bool = s160 == 0x1u128;
@@ -9571,7 +9571,7 @@ pub(super) fn VsqrtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s177: u128 = (w >> 2) & 0x7;
     let s178: u128 = (w >> 0) & 0x3;
     let s180: u128 = (w >> 6) & 0x1;
-    let s181: u128 = rt::shl(s180, (1i128), 2);
+    let s181: u128 = rt::shl(s180, 1i128, 2);
     let s182: u128 = s181.wrapping_add(0x1u128) & 0x3;
     let s183: u128 = (w >> 5) & 0x1;
     let s184: bool = s183 == 0x1u128;
@@ -10204,7 +10204,7 @@ pub(super) fn VasinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -10219,7 +10219,7 @@ pub(super) fn VasinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -10302,7 +10302,7 @@ pub(super) fn VasinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s128: u128 = (w >> 2) & 0x7;
     let s129: u128 = (w >> 0) & 0x3;
     let s131: u128 = (w >> 6) & 0x1;
-    let s132: u128 = rt::shl(s131, (1i128), 2);
+    let s132: u128 = rt::shl(s131, 1i128, 2);
     let s133: u128 = s132.wrapping_add(0x0u128) & 0x3;
     let s134: u128 = (w >> 5) & 0x1;
     let s135: bool = s134 == 0x1u128;
@@ -10316,7 +10316,7 @@ pub(super) fn VasinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s151: u128 = (w >> 2) & 0x7;
     let s152: u128 = (w >> 0) & 0x3;
     let s154: u128 = (w >> 6) & 0x1;
-    let s155: u128 = rt::shl(s154, (1i128), 2);
+    let s155: u128 = rt::shl(s154, 1i128, 2);
     let s156: u128 = s155.wrapping_add(0x1u128) & 0x3;
     let s157: u128 = (w >> 5) & 0x1;
     let s158: bool = s157 == 0x1u128;
@@ -10868,7 +10868,7 @@ pub(super) fn VnrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -10883,7 +10883,7 @@ pub(super) fn VnrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -10986,7 +10986,7 @@ pub(super) fn VnrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s160: u128 = (w >> 2) & 0x7;
     let s161: u128 = (w >> 0) & 0x3;
     let s163: u128 = (w >> 6) & 0x1;
-    let s164: u128 = rt::shl(s163, (1i128), 2);
+    let s164: u128 = rt::shl(s163, 1i128, 2);
     let s165: u128 = s164.wrapping_add(0x0u128) & 0x3;
     let s166: u128 = (w >> 5) & 0x1;
     let s167: bool = s166 == 0x1u128;
@@ -11000,7 +11000,7 @@ pub(super) fn VnrcpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s183: u128 = (w >> 2) & 0x7;
     let s184: u128 = (w >> 0) & 0x3;
     let s186: u128 = (w >> 6) & 0x1;
-    let s187: u128 = rt::shl(s186, (1i128), 2);
+    let s187: u128 = rt::shl(s186, 1i128, 2);
     let s188: u128 = s187.wrapping_add(0x1u128) & 0x3;
     let s189: u128 = (w >> 5) & 0x1;
     let s190: bool = s189 == 0x1u128;
@@ -11616,7 +11616,7 @@ pub(super) fn VnsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -11631,7 +11631,7 @@ pub(super) fn VnsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -11722,7 +11722,7 @@ pub(super) fn VnsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s136: u128 = (w >> 2) & 0x7;
     let s137: u128 = (w >> 0) & 0x3;
     let s139: u128 = (w >> 6) & 0x1;
-    let s140: u128 = rt::shl(s139, (1i128), 2);
+    let s140: u128 = rt::shl(s139, 1i128, 2);
     let s141: u128 = s140.wrapping_add(0x0u128) & 0x3;
     let s142: u128 = (w >> 5) & 0x1;
     let s143: bool = s142 == 0x1u128;
@@ -11736,7 +11736,7 @@ pub(super) fn VnsinP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s159: u128 = (w >> 2) & 0x7;
     let s160: u128 = (w >> 0) & 0x3;
     let s162: u128 = (w >> 6) & 0x1;
-    let s163: u128 = rt::shl(s162, (1i128), 2);
+    let s163: u128 = rt::shl(s162, 1i128, 2);
     let s164: u128 = s163.wrapping_add(0x1u128) & 0x3;
     let s165: u128 = (w >> 5) & 0x1;
     let s166: bool = s165 == 0x1u128;
@@ -12312,7 +12312,7 @@ pub(super) fn Vrexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s6: u128 = (w >> 10) & 0x7;
     let s7: u128 = (w >> 8) & 0x3;
     let s9: u128 = (w >> 14) & 0x1;
-    let s10: u128 = rt::shl(s9, (1i128), 2);
+    let s10: u128 = rt::shl(s9, 1i128, 2);
     let s11: u128 = s10.wrapping_add(0x0u128) & 0x3;
     let s12: u128 = (w >> 13) & 0x1;
     let s13: bool = s12 == 0x1u128;
@@ -12327,7 +12327,7 @@ pub(super) fn Vrexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s23: u128 = (w >> 10) & 0x7;
     let s24: u128 = (w >> 8) & 0x3;
     let s26: u128 = (w >> 14) & 0x1;
-    let s27: u128 = rt::shl(s26, (1i128), 2);
+    let s27: u128 = rt::shl(s26, 1i128, 2);
     let s28: u128 = s27.wrapping_add(0x1u128) & 0x3;
     let s29: u128 = (w >> 13) & 0x1;
     let s30: bool = s29 == 0x1u128;
@@ -12422,7 +12422,7 @@ pub(super) fn Vrexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s156: u128 = (w >> 2) & 0x7;
     let s157: u128 = (w >> 0) & 0x3;
     let s159: u128 = (w >> 6) & 0x1;
-    let s160: u128 = rt::shl(s159, (1i128), 2);
+    let s160: u128 = rt::shl(s159, 1i128, 2);
     let s161: u128 = s160.wrapping_add(0x0u128) & 0x3;
     let s162: u128 = (w >> 5) & 0x1;
     let s163: bool = s162 == 0x1u128;
@@ -12436,7 +12436,7 @@ pub(super) fn Vrexp2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s179: u128 = (w >> 2) & 0x7;
     let s180: u128 = (w >> 0) & 0x3;
     let s182: u128 = (w >> 6) & 0x1;
-    let s183: u128 = rt::shl(s182, (1i128), 2);
+    let s183: u128 = rt::shl(s182, 1i128, 2);
     let s184: u128 = s183.wrapping_add(0x1u128) & 0x3;
     let s185: u128 = (w >> 5) & 0x1;
     let s186: bool = s185 == 0x1u128;
@@ -12961,7 +12961,7 @@ pub(super) fn Vf2hP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -12976,7 +12976,7 @@ pub(super) fn Vf2hP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -13918,7 +13918,7 @@ pub(super) fn Vf2hQ(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s710: u128 = (w >> 2) & 0x7;
     let s711: u128 = (w >> 0) & 0x3;
     let s713: u128 = (w >> 6) & 0x1;
-    let s714: u128 = rt::shl(s713, (1i128), 2);
+    let s714: u128 = rt::shl(s713, 1i128, 2);
     let s715: u128 = s714.wrapping_add(0x0u128) & 0x3;
     let s716: u128 = (w >> 5) & 0x1;
     let s717: bool = s716 == 0x1u128;
@@ -13970,7 +13970,7 @@ pub(super) fn Vf2hQ(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s782: u128 = (w >> 2) & 0x7;
     let s783: u128 = (w >> 0) & 0x3;
     let s785: u128 = (w >> 6) & 0x1;
-    let s786: u128 = rt::shl(s785, (1i128), 2);
+    let s786: u128 = rt::shl(s785, 1i128, 2);
     let s787: u128 = s786.wrapping_add(0x1u128) & 0x3;
     let s788: u128 = (w >> 5) & 0x1;
     let s789: bool = s788 == 0x1u128;
@@ -14194,7 +14194,7 @@ pub(super) fn Vh2fS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s204: u128 = (w >> 2) & 0x7;
     let s205: u128 = (w >> 0) & 0x3;
     let s207: u128 = (w >> 6) & 0x1;
-    let s208: u128 = rt::shl(s207, (1i128), 2);
+    let s208: u128 = rt::shl(s207, 1i128, 2);
     let s209: u128 = s208.wrapping_add(0x0u128) & 0x3;
     let s210: u128 = (w >> 5) & 0x1;
     let s211: bool = s210 == 0x1u128;
@@ -14246,7 +14246,7 @@ pub(super) fn Vh2fS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s276: u128 = (w >> 2) & 0x7;
     let s277: u128 = (w >> 0) & 0x3;
     let s279: u128 = (w >> 6) & 0x1;
-    let s280: u128 = rt::shl(s279, (1i128), 2);
+    let s280: u128 = rt::shl(s279, 1i128, 2);
     let s281: u128 = s280.wrapping_add(0x1u128) & 0x3;
     let s282: u128 = (w >> 5) & 0x1;
     let s283: bool = s282 == 0x1u128;
@@ -14316,7 +14316,7 @@ pub(super) fn Vh2fP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -14331,7 +14331,7 @@ pub(super) fn Vh2fP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -15595,7 +15595,7 @@ pub(super) fn Vuc2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -15610,7 +15610,7 @@ pub(super) fn Vuc2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -17631,7 +17631,7 @@ pub(super) fn Vc2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -17646,7 +17646,7 @@ pub(super) fn Vc2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -19291,7 +19291,7 @@ pub(super) fn Vus2iS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s144: u128 = (w >> 2) & 0x7;
     let s145: u128 = (w >> 0) & 0x3;
     let s147: u128 = (w >> 6) & 0x1;
-    let s148: u128 = rt::shl(s147, (1i128), 2);
+    let s148: u128 = rt::shl(s147, 1i128, 2);
     let s149: u128 = s148.wrapping_add(0x0u128) & 0x3;
     let s150: u128 = (w >> 5) & 0x1;
     let s151: bool = s150 == 0x1u128;
@@ -19343,7 +19343,7 @@ pub(super) fn Vus2iS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s216: u128 = (w >> 2) & 0x7;
     let s217: u128 = (w >> 0) & 0x3;
     let s219: u128 = (w >> 6) & 0x1;
-    let s220: u128 = rt::shl(s219, (1i128), 2);
+    let s220: u128 = rt::shl(s219, 1i128, 2);
     let s221: u128 = s220.wrapping_add(0x1u128) & 0x3;
     let s222: u128 = (w >> 5) & 0x1;
     let s223: bool = s222 == 0x1u128;
@@ -19413,7 +19413,7 @@ pub(super) fn Vus2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -19428,7 +19428,7 @@ pub(super) fn Vus2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -19951,7 +19951,7 @@ pub(super) fn Vs2iS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s144: u128 = (w >> 2) & 0x7;
     let s145: u128 = (w >> 0) & 0x3;
     let s147: u128 = (w >> 6) & 0x1;
-    let s148: u128 = rt::shl(s147, (1i128), 2);
+    let s148: u128 = rt::shl(s147, 1i128, 2);
     let s149: u128 = s148.wrapping_add(0x0u128) & 0x3;
     let s150: u128 = (w >> 5) & 0x1;
     let s151: bool = s150 == 0x1u128;
@@ -20003,7 +20003,7 @@ pub(super) fn Vs2iS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s216: u128 = (w >> 2) & 0x7;
     let s217: u128 = (w >> 0) & 0x3;
     let s219: u128 = (w >> 6) & 0x1;
-    let s220: u128 = rt::shl(s219, (1i128), 2);
+    let s220: u128 = rt::shl(s219, 1i128, 2);
     let s221: u128 = s220.wrapping_add(0x1u128) & 0x3;
     let s222: u128 = (w >> 5) & 0x1;
     let s223: bool = s222 == 0x1u128;
@@ -20073,7 +20073,7 @@ pub(super) fn Vs2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -20088,7 +20088,7 @@ pub(super) fn Vs2iP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -21395,7 +21395,7 @@ pub(super) fn Vi2usP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -21410,7 +21410,7 @@ pub(super) fn Vi2usP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -22064,7 +22064,7 @@ pub(super) fn Vi2usQ(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s538: u128 = (w >> 2) & 0x7;
     let s539: u128 = (w >> 0) & 0x3;
     let s541: u128 = (w >> 6) & 0x1;
-    let s542: u128 = rt::shl(s541, (1i128), 2);
+    let s542: u128 = rt::shl(s541, 1i128, 2);
     let s543: u128 = s542.wrapping_add(0x0u128) & 0x3;
     let s544: u128 = (w >> 5) & 0x1;
     let s545: bool = s544 == 0x1u128;
@@ -22116,7 +22116,7 @@ pub(super) fn Vi2usQ(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s610: u128 = (w >> 2) & 0x7;
     let s611: u128 = (w >> 0) & 0x3;
     let s613: u128 = (w >> 6) & 0x1;
-    let s614: u128 = rt::shl(s613, (1i128), 2);
+    let s614: u128 = rt::shl(s613, 1i128, 2);
     let s615: u128 = s614.wrapping_add(0x1u128) & 0x3;
     let s616: u128 = (w >> 5) & 0x1;
     let s617: bool = s616 == 0x1u128;
@@ -22186,7 +22186,7 @@ pub(super) fn Vi2sP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -22201,7 +22201,7 @@ pub(super) fn Vi2sP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -22815,7 +22815,7 @@ pub(super) fn Vi2sQ(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s514: u128 = (w >> 2) & 0x7;
     let s515: u128 = (w >> 0) & 0x3;
     let s517: u128 = (w >> 6) & 0x1;
-    let s518: u128 = rt::shl(s517, (1i128), 2);
+    let s518: u128 = rt::shl(s517, 1i128, 2);
     let s519: u128 = s518.wrapping_add(0x0u128) & 0x3;
     let s520: u128 = (w >> 5) & 0x1;
     let s521: bool = s520 == 0x1u128;
@@ -22867,7 +22867,7 @@ pub(super) fn Vi2sQ(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s586: u128 = (w >> 2) & 0x7;
     let s587: u128 = (w >> 0) & 0x3;
     let s589: u128 = (w >> 6) & 0x1;
-    let s590: u128 = rt::shl(s589, (1i128), 2);
+    let s590: u128 = rt::shl(s589, 1i128, 2);
     let s591: u128 = s590.wrapping_add(0x1u128) & 0x3;
     let s592: u128 = (w >> 5) & 0x1;
     let s593: bool = s592 == 0x1u128;
@@ -24335,7 +24335,7 @@ pub(super) fn Vbfy1P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -24350,7 +24350,7 @@ pub(super) fn Vbfy1P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -24663,7 +24663,7 @@ pub(super) fn Vbfy1P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s420: u128 = (w >> 2) & 0x7;
     let s421: u128 = (w >> 0) & 0x3;
     let s423: u128 = (w >> 6) & 0x1;
-    let s424: u128 = rt::shl(s423, (1i128), 2);
+    let s424: u128 = rt::shl(s423, 1i128, 2);
     let s425: u128 = s424.wrapping_add(0x0u128) & 0x3;
     let s426: u128 = (w >> 5) & 0x1;
     let s427: bool = s426 == 0x1u128;
@@ -24715,7 +24715,7 @@ pub(super) fn Vbfy1P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s492: u128 = (w >> 2) & 0x7;
     let s493: u128 = (w >> 0) & 0x3;
     let s495: u128 = (w >> 6) & 0x1;
-    let s496: u128 = rt::shl(s495, (1i128), 2);
+    let s496: u128 = rt::shl(s495, 1i128, 2);
     let s497: u128 = s496.wrapping_add(0x1u128) & 0x3;
     let s498: u128 = (w >> 5) & 0x1;
     let s499: bool = s498 == 0x1u128;
@@ -26382,7 +26382,7 @@ pub(super) fn VocpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s9: u128 = (w >> 10) & 0x7;
     let s10: u128 = (w >> 8) & 0x3;
     let s12: u128 = (w >> 14) & 0x1;
-    let s13: u128 = rt::shl(s12, (1i128), 2);
+    let s13: u128 = rt::shl(s12, 1i128, 2);
     let s14: u128 = s13.wrapping_add(0x0u128) & 0x3;
     let s15: u128 = (w >> 13) & 0x1;
     let s16: bool = s15 == 0x1u128;
@@ -26397,7 +26397,7 @@ pub(super) fn VocpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s26: u128 = (w >> 10) & 0x7;
     let s27: u128 = (w >> 8) & 0x3;
     let s29: u128 = (w >> 14) & 0x1;
-    let s30: u128 = rt::shl(s29, (1i128), 2);
+    let s30: u128 = rt::shl(s29, 1i128, 2);
     let s31: u128 = s30.wrapping_add(0x1u128) & 0x3;
     let s32: u128 = (w >> 13) & 0x1;
     let s33: bool = s32 == 0x1u128;
@@ -26624,7 +26624,7 @@ pub(super) fn VocpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s360: u128 = (w >> 2) & 0x7;
     let s361: u128 = (w >> 0) & 0x3;
     let s363: u128 = (w >> 6) & 0x1;
-    let s364: u128 = rt::shl(s363, (1i128), 2);
+    let s364: u128 = rt::shl(s363, 1i128, 2);
     let s365: u128 = s364.wrapping_add(0x0u128) & 0x3;
     let s366: u128 = (w >> 5) & 0x1;
     let s367: bool = s366 == 0x1u128;
@@ -26676,7 +26676,7 @@ pub(super) fn VocpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s432: u128 = (w >> 2) & 0x7;
     let s433: u128 = (w >> 0) & 0x3;
     let s435: u128 = (w >> 6) & 0x1;
-    let s436: u128 = rt::shl(s435, (1i128), 2);
+    let s436: u128 = rt::shl(s435, 1i128, 2);
     let s437: u128 = s436.wrapping_add(0x1u128) & 0x3;
     let s438: u128 = (w >> 5) & 0x1;
     let s439: bool = s438 == 0x1u128;
@@ -28131,7 +28131,7 @@ pub(super) fn VsocpS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s231: u128 = (w >> 2) & 0x7;
     let s232: u128 = (w >> 0) & 0x3;
     let s234: u128 = (w >> 6) & 0x1;
-    let s235: u128 = rt::shl(s234, (1i128), 2);
+    let s235: u128 = rt::shl(s234, 1i128, 2);
     let s236: u128 = s235.wrapping_add(0x0u128) & 0x3;
     let s237: u128 = (w >> 5) & 0x1;
     let s238: bool = s237 == 0x1u128;
@@ -28183,7 +28183,7 @@ pub(super) fn VsocpS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s303: u128 = (w >> 2) & 0x7;
     let s304: u128 = (w >> 0) & 0x3;
     let s306: u128 = (w >> 6) & 0x1;
-    let s307: u128 = rt::shl(s306, (1i128), 2);
+    let s307: u128 = rt::shl(s306, 1i128, 2);
     let s308: u128 = s307.wrapping_add(0x1u128) & 0x3;
     let s309: u128 = (w >> 5) & 0x1;
     let s310: bool = s309 == 0x1u128;
@@ -28253,7 +28253,7 @@ pub(super) fn VsocpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (w >> 10) & 0x7;
     let s8: u128 = (w >> 8) & 0x3;
     let s10: u128 = (w >> 14) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (w >> 13) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -28268,7 +28268,7 @@ pub(super) fn VsocpP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s24: u128 = (w >> 10) & 0x7;
     let s25: u128 = (w >> 8) & 0x3;
     let s27: u128 = (w >> 14) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (w >> 13) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -30707,7 +30707,7 @@ pub(super) fn Vt4444Q(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s638: u128 = (w >> 2) & 0x7;
     let s639: u128 = (w >> 0) & 0x3;
     let s641: u128 = (w >> 6) & 0x1;
-    let s642: u128 = rt::shl(s641, (1i128), 2);
+    let s642: u128 = rt::shl(s641, 1i128, 2);
     let s643: u128 = s642.wrapping_add(0x0u128) & 0x3;
     let s644: u128 = (w >> 5) & 0x1;
     let s645: bool = s644 == 0x1u128;
@@ -30759,7 +30759,7 @@ pub(super) fn Vt4444Q(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s710: u128 = (w >> 2) & 0x7;
     let s711: u128 = (w >> 0) & 0x3;
     let s713: u128 = (w >> 6) & 0x1;
-    let s714: u128 = rt::shl(s713, (1i128), 2);
+    let s714: u128 = rt::shl(s713, 1i128, 2);
     let s715: u128 = s714.wrapping_add(0x1u128) & 0x3;
     let s716: u128 = (w >> 5) & 0x1;
     let s717: bool = s716 == 0x1u128;
@@ -31319,7 +31319,7 @@ pub(super) fn Vt5551Q(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s638: u128 = (w >> 2) & 0x7;
     let s639: u128 = (w >> 0) & 0x3;
     let s641: u128 = (w >> 6) & 0x1;
-    let s642: u128 = rt::shl(s641, (1i128), 2);
+    let s642: u128 = rt::shl(s641, 1i128, 2);
     let s643: u128 = s642.wrapping_add(0x0u128) & 0x3;
     let s644: u128 = (w >> 5) & 0x1;
     let s645: bool = s644 == 0x1u128;
@@ -31371,7 +31371,7 @@ pub(super) fn Vt5551Q(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s710: u128 = (w >> 2) & 0x7;
     let s711: u128 = (w >> 0) & 0x3;
     let s713: u128 = (w >> 6) & 0x1;
-    let s714: u128 = rt::shl(s713, (1i128), 2);
+    let s714: u128 = rt::shl(s713, 1i128, 2);
     let s715: u128 = s714.wrapping_add(0x1u128) & 0x3;
     let s716: u128 = (w >> 5) & 0x1;
     let s717: bool = s716 == 0x1u128;
@@ -31895,7 +31895,7 @@ pub(super) fn Vt5650Q(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s610: u128 = (w >> 2) & 0x7;
     let s611: u128 = (w >> 0) & 0x3;
     let s613: u128 = (w >> 6) & 0x1;
-    let s614: u128 = rt::shl(s613, (1i128), 2);
+    let s614: u128 = rt::shl(s613, 1i128, 2);
     let s615: u128 = s614.wrapping_add(0x0u128) & 0x3;
     let s616: u128 = (w >> 5) & 0x1;
     let s617: bool = s616 == 0x1u128;
@@ -31947,7 +31947,7 @@ pub(super) fn Vt5650Q(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s682: u128 = (w >> 2) & 0x7;
     let s683: u128 = (w >> 0) & 0x3;
     let s685: u128 = (w >> 6) & 0x1;
-    let s686: u128 = rt::shl(s685, (1i128), 2);
+    let s686: u128 = rt::shl(s685, 1i128, 2);
     let s687: u128 = s686.wrapping_add(0x1u128) & 0x3;
     let s688: u128 = (w >> 5) & 0x1;
     let s689: bool = s688 == 0x1u128;
@@ -32094,7 +32094,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[108] = b.concat(v[107], v[106]);
             v[109] = b.extract(v[108], 0, Width::new(32));
             su[110] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[111] = rt::shl(su[110], (23i128), 32);
+            su[111] = rt::shl(su[110], 23i128, 32);
             v[112] = b.extract(v[109], 23, Width::new(8));
             v[113] = b.konst(Width::new(8), 0x0);
             v[114] = b.cmp(CmpOp::Eq, v[112], v[113]);
@@ -32226,7 +32226,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[8] = (w >> 10) & 0x7;
             su[9] = (w >> 8) & 0x3;
             su[11] = (w >> 14) & 0x1;
-            su[12] = rt::shl(su[11], (1i128), 2);
+            su[12] = rt::shl(su[11], 1i128, 2);
             su[13] = su[12].wrapping_add(0x0u128) & 0x3;
             su[14] = (w >> 13) & 0x1;
             sb[15] = su[14] == 0x1u128;
@@ -32241,7 +32241,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[25] = (w >> 10) & 0x7;
             su[26] = (w >> 8) & 0x3;
             su[28] = (w >> 14) & 0x1;
-            su[29] = rt::shl(su[28], (1i128), 2);
+            su[29] = rt::shl(su[28], 1i128, 2);
             su[30] = su[29].wrapping_add(0x1u128) & 0x3;
             su[31] = (w >> 13) & 0x1;
             sb[32] = su[31] == 0x1u128;
@@ -32383,7 +32383,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[231] = b.concat(v[229], v[230]);
             v[232] = b.extract(v[231], 0, Width::new(32));
             su[233] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[234] = rt::shl(su[233], (23i128), 32);
+            su[234] = rt::shl(su[233], 23i128, 32);
             v[235] = b.extract(v[232], 23, Width::new(8));
             v[236] = b.konst(Width::new(8), 0x0);
             v[237] = b.cmp(CmpOp::Eq, v[235], v[236]);
@@ -32441,7 +32441,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[295] = b.concat(v[294], v[293]);
             v[296] = b.extract(v[231], 32, Width::new(32));
             su[297] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[298] = rt::shl(su[297], (23i128), 32);
+            su[298] = rt::shl(su[297], 23i128, 32);
             v[299] = b.extract(v[296], 23, Width::new(8));
             v[300] = b.konst(Width::new(8), 0x0);
             v[301] = b.cmp(CmpOp::Eq, v[299], v[300]);
@@ -32528,7 +32528,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[391] = (w >> 2) & 0x7;
             su[392] = (w >> 0) & 0x3;
             su[394] = (w >> 6) & 0x1;
-            su[395] = rt::shl(su[394], (1i128), 2);
+            su[395] = rt::shl(su[394], 1i128, 2);
             su[396] = su[395].wrapping_add(0x0u128) & 0x3;
             su[397] = (w >> 5) & 0x1;
             sb[398] = su[397] == 0x1u128;
@@ -32580,7 +32580,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[463] = (w >> 2) & 0x7;
             su[464] = (w >> 0) & 0x3;
             su[466] = (w >> 6) & 0x1;
-            su[467] = rt::shl(su[466], (1i128), 2);
+            su[467] = rt::shl(su[466], 1i128, 2);
             su[468] = su[467].wrapping_add(0x1u128) & 0x3;
             su[469] = (w >> 5) & 0x1;
             sb[470] = su[469] == 0x1u128;
@@ -32879,7 +32879,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[342] = b.concat(v[340], v[341]);
             v[343] = b.extract(v[342], 0, Width::new(32));
             su[344] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[345] = rt::shl(su[344], (23i128), 32);
+            su[345] = rt::shl(su[344], 23i128, 32);
             v[346] = b.extract(v[343], 23, Width::new(8));
             v[347] = b.konst(Width::new(8), 0x0);
             v[348] = b.cmp(CmpOp::Eq, v[346], v[347]);
@@ -32937,7 +32937,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[406] = b.concat(v[405], v[404]);
             v[407] = b.extract(v[342], 32, Width::new(32));
             su[408] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[409] = rt::shl(su[408], (23i128), 32);
+            su[409] = rt::shl(su[408], 23i128, 32);
             v[410] = b.extract(v[407], 23, Width::new(8));
             v[411] = b.konst(Width::new(8), 0x0);
             v[412] = b.cmp(CmpOp::Eq, v[410], v[411]);
@@ -32997,7 +32997,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[472] = b.concat(v[470], v[471]);
             v[473] = b.extract(v[342], 64, Width::new(32));
             su[474] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[475] = rt::shl(su[474], (23i128), 32);
+            su[475] = rt::shl(su[474], 23i128, 32);
             v[476] = b.extract(v[473], 23, Width::new(8));
             v[477] = b.konst(Width::new(8), 0x0);
             v[478] = b.cmp(CmpOp::Eq, v[476], v[477]);
@@ -33562,7 +33562,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[447] = b.concat(v[445], v[446]);
             v[448] = b.extract(v[447], 0, Width::new(32));
             su[449] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[450] = rt::shl(su[449], (23i128), 32);
+            su[450] = rt::shl(su[449], 23i128, 32);
             v[451] = b.extract(v[448], 23, Width::new(8));
             v[452] = b.konst(Width::new(8), 0x0);
             v[453] = b.cmp(CmpOp::Eq, v[451], v[452]);
@@ -33620,7 +33620,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[511] = b.concat(v[510], v[509]);
             v[512] = b.extract(v[447], 32, Width::new(32));
             su[513] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[514] = rt::shl(su[513], (23i128), 32);
+            su[514] = rt::shl(su[513], 23i128, 32);
             v[515] = b.extract(v[512], 23, Width::new(8));
             v[516] = b.konst(Width::new(8), 0x0);
             v[517] = b.cmp(CmpOp::Eq, v[515], v[516]);
@@ -33680,7 +33680,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[577] = b.concat(v[575], v[576]);
             v[578] = b.extract(v[447], 64, Width::new(32));
             su[579] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[580] = rt::shl(su[579], (23i128), 32);
+            su[580] = rt::shl(su[579], 23i128, 32);
             v[581] = b.extract(v[578], 23, Width::new(8));
             v[582] = b.konst(Width::new(8), 0x0);
             v[583] = b.cmp(CmpOp::Eq, v[581], v[582]);
@@ -33740,7 +33740,7 @@ pub(super) fn Vf2in(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[643] = b.concat(v[641], v[642]);
             v[644] = b.extract(v[447], 96, Width::new(32));
             su[645] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[646] = rt::shl(su[645], (23i128), 32);
+            su[646] = rt::shl(su[645], 23i128, 32);
             v[647] = b.extract(v[644], 23, Width::new(8));
             v[648] = b.konst(Width::new(8), 0x0);
             v[649] = b.cmp(CmpOp::Eq, v[647], v[648]);
@@ -34139,7 +34139,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[108] = b.concat(v[107], v[106]);
             v[109] = b.extract(v[108], 0, Width::new(32));
             su[110] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[111] = rt::shl(su[110], (23i128), 32);
+            su[111] = rt::shl(su[110], 23i128, 32);
             v[112] = b.extract(v[109], 23, Width::new(8));
             v[113] = b.konst(Width::new(8), 0x0);
             v[114] = b.cmp(CmpOp::Eq, v[112], v[113]);
@@ -34271,7 +34271,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[8] = (w >> 10) & 0x7;
             su[9] = (w >> 8) & 0x3;
             su[11] = (w >> 14) & 0x1;
-            su[12] = rt::shl(su[11], (1i128), 2);
+            su[12] = rt::shl(su[11], 1i128, 2);
             su[13] = su[12].wrapping_add(0x0u128) & 0x3;
             su[14] = (w >> 13) & 0x1;
             sb[15] = su[14] == 0x1u128;
@@ -34286,7 +34286,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[25] = (w >> 10) & 0x7;
             su[26] = (w >> 8) & 0x3;
             su[28] = (w >> 14) & 0x1;
-            su[29] = rt::shl(su[28], (1i128), 2);
+            su[29] = rt::shl(su[28], 1i128, 2);
             su[30] = su[29].wrapping_add(0x1u128) & 0x3;
             su[31] = (w >> 13) & 0x1;
             sb[32] = su[31] == 0x1u128;
@@ -34428,7 +34428,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[231] = b.concat(v[229], v[230]);
             v[232] = b.extract(v[231], 0, Width::new(32));
             su[233] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[234] = rt::shl(su[233], (23i128), 32);
+            su[234] = rt::shl(su[233], 23i128, 32);
             v[235] = b.extract(v[232], 23, Width::new(8));
             v[236] = b.konst(Width::new(8), 0x0);
             v[237] = b.cmp(CmpOp::Eq, v[235], v[236]);
@@ -34486,7 +34486,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[295] = b.concat(v[294], v[293]);
             v[296] = b.extract(v[231], 32, Width::new(32));
             su[297] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[298] = rt::shl(su[297], (23i128), 32);
+            su[298] = rt::shl(su[297], 23i128, 32);
             v[299] = b.extract(v[296], 23, Width::new(8));
             v[300] = b.konst(Width::new(8), 0x0);
             v[301] = b.cmp(CmpOp::Eq, v[299], v[300]);
@@ -34573,7 +34573,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[391] = (w >> 2) & 0x7;
             su[392] = (w >> 0) & 0x3;
             su[394] = (w >> 6) & 0x1;
-            su[395] = rt::shl(su[394], (1i128), 2);
+            su[395] = rt::shl(su[394], 1i128, 2);
             su[396] = su[395].wrapping_add(0x0u128) & 0x3;
             su[397] = (w >> 5) & 0x1;
             sb[398] = su[397] == 0x1u128;
@@ -34625,7 +34625,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[463] = (w >> 2) & 0x7;
             su[464] = (w >> 0) & 0x3;
             su[466] = (w >> 6) & 0x1;
-            su[467] = rt::shl(su[466], (1i128), 2);
+            su[467] = rt::shl(su[466], 1i128, 2);
             su[468] = su[467].wrapping_add(0x1u128) & 0x3;
             su[469] = (w >> 5) & 0x1;
             sb[470] = su[469] == 0x1u128;
@@ -34924,7 +34924,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[342] = b.concat(v[340], v[341]);
             v[343] = b.extract(v[342], 0, Width::new(32));
             su[344] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[345] = rt::shl(su[344], (23i128), 32);
+            su[345] = rt::shl(su[344], 23i128, 32);
             v[346] = b.extract(v[343], 23, Width::new(8));
             v[347] = b.konst(Width::new(8), 0x0);
             v[348] = b.cmp(CmpOp::Eq, v[346], v[347]);
@@ -34982,7 +34982,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[406] = b.concat(v[405], v[404]);
             v[407] = b.extract(v[342], 32, Width::new(32));
             su[408] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[409] = rt::shl(su[408], (23i128), 32);
+            su[409] = rt::shl(su[408], 23i128, 32);
             v[410] = b.extract(v[407], 23, Width::new(8));
             v[411] = b.konst(Width::new(8), 0x0);
             v[412] = b.cmp(CmpOp::Eq, v[410], v[411]);
@@ -35042,7 +35042,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[472] = b.concat(v[470], v[471]);
             v[473] = b.extract(v[342], 64, Width::new(32));
             su[474] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[475] = rt::shl(su[474], (23i128), 32);
+            su[475] = rt::shl(su[474], 23i128, 32);
             v[476] = b.extract(v[473], 23, Width::new(8));
             v[477] = b.konst(Width::new(8), 0x0);
             v[478] = b.cmp(CmpOp::Eq, v[476], v[477]);
@@ -35607,7 +35607,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[447] = b.concat(v[445], v[446]);
             v[448] = b.extract(v[447], 0, Width::new(32));
             su[449] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[450] = rt::shl(su[449], (23i128), 32);
+            su[450] = rt::shl(su[449], 23i128, 32);
             v[451] = b.extract(v[448], 23, Width::new(8));
             v[452] = b.konst(Width::new(8), 0x0);
             v[453] = b.cmp(CmpOp::Eq, v[451], v[452]);
@@ -35665,7 +35665,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[511] = b.concat(v[510], v[509]);
             v[512] = b.extract(v[447], 32, Width::new(32));
             su[513] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[514] = rt::shl(su[513], (23i128), 32);
+            su[514] = rt::shl(su[513], 23i128, 32);
             v[515] = b.extract(v[512], 23, Width::new(8));
             v[516] = b.konst(Width::new(8), 0x0);
             v[517] = b.cmp(CmpOp::Eq, v[515], v[516]);
@@ -35725,7 +35725,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[577] = b.concat(v[575], v[576]);
             v[578] = b.extract(v[447], 64, Width::new(32));
             su[579] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[580] = rt::shl(su[579], (23i128), 32);
+            su[580] = rt::shl(su[579], 23i128, 32);
             v[581] = b.extract(v[578], 23, Width::new(8));
             v[582] = b.konst(Width::new(8), 0x0);
             v[583] = b.cmp(CmpOp::Eq, v[581], v[582]);
@@ -35785,7 +35785,7 @@ pub(super) fn Vf2iz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[643] = b.concat(v[641], v[642]);
             v[644] = b.extract(v[447], 96, Width::new(32));
             su[645] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[646] = rt::shl(su[645], (23i128), 32);
+            su[646] = rt::shl(su[645], 23i128, 32);
             v[647] = b.extract(v[644], 23, Width::new(8));
             v[648] = b.konst(Width::new(8), 0x0);
             v[649] = b.cmp(CmpOp::Eq, v[647], v[648]);
@@ -36184,7 +36184,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[108] = b.concat(v[107], v[106]);
             v[109] = b.extract(v[108], 0, Width::new(32));
             su[110] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[111] = rt::shl(su[110], (23i128), 32);
+            su[111] = rt::shl(su[110], 23i128, 32);
             v[112] = b.extract(v[109], 23, Width::new(8));
             v[113] = b.konst(Width::new(8), 0x0);
             v[114] = b.cmp(CmpOp::Eq, v[112], v[113]);
@@ -36316,7 +36316,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[8] = (w >> 10) & 0x7;
             su[9] = (w >> 8) & 0x3;
             su[11] = (w >> 14) & 0x1;
-            su[12] = rt::shl(su[11], (1i128), 2);
+            su[12] = rt::shl(su[11], 1i128, 2);
             su[13] = su[12].wrapping_add(0x0u128) & 0x3;
             su[14] = (w >> 13) & 0x1;
             sb[15] = su[14] == 0x1u128;
@@ -36331,7 +36331,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[25] = (w >> 10) & 0x7;
             su[26] = (w >> 8) & 0x3;
             su[28] = (w >> 14) & 0x1;
-            su[29] = rt::shl(su[28], (1i128), 2);
+            su[29] = rt::shl(su[28], 1i128, 2);
             su[30] = su[29].wrapping_add(0x1u128) & 0x3;
             su[31] = (w >> 13) & 0x1;
             sb[32] = su[31] == 0x1u128;
@@ -36473,7 +36473,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[231] = b.concat(v[229], v[230]);
             v[232] = b.extract(v[231], 0, Width::new(32));
             su[233] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[234] = rt::shl(su[233], (23i128), 32);
+            su[234] = rt::shl(su[233], 23i128, 32);
             v[235] = b.extract(v[232], 23, Width::new(8));
             v[236] = b.konst(Width::new(8), 0x0);
             v[237] = b.cmp(CmpOp::Eq, v[235], v[236]);
@@ -36531,7 +36531,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[295] = b.concat(v[294], v[293]);
             v[296] = b.extract(v[231], 32, Width::new(32));
             su[297] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[298] = rt::shl(su[297], (23i128), 32);
+            su[298] = rt::shl(su[297], 23i128, 32);
             v[299] = b.extract(v[296], 23, Width::new(8));
             v[300] = b.konst(Width::new(8), 0x0);
             v[301] = b.cmp(CmpOp::Eq, v[299], v[300]);
@@ -36618,7 +36618,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[391] = (w >> 2) & 0x7;
             su[392] = (w >> 0) & 0x3;
             su[394] = (w >> 6) & 0x1;
-            su[395] = rt::shl(su[394], (1i128), 2);
+            su[395] = rt::shl(su[394], 1i128, 2);
             su[396] = su[395].wrapping_add(0x0u128) & 0x3;
             su[397] = (w >> 5) & 0x1;
             sb[398] = su[397] == 0x1u128;
@@ -36670,7 +36670,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[463] = (w >> 2) & 0x7;
             su[464] = (w >> 0) & 0x3;
             su[466] = (w >> 6) & 0x1;
-            su[467] = rt::shl(su[466], (1i128), 2);
+            su[467] = rt::shl(su[466], 1i128, 2);
             su[468] = su[467].wrapping_add(0x1u128) & 0x3;
             su[469] = (w >> 5) & 0x1;
             sb[470] = su[469] == 0x1u128;
@@ -36969,7 +36969,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[342] = b.concat(v[340], v[341]);
             v[343] = b.extract(v[342], 0, Width::new(32));
             su[344] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[345] = rt::shl(su[344], (23i128), 32);
+            su[345] = rt::shl(su[344], 23i128, 32);
             v[346] = b.extract(v[343], 23, Width::new(8));
             v[347] = b.konst(Width::new(8), 0x0);
             v[348] = b.cmp(CmpOp::Eq, v[346], v[347]);
@@ -37027,7 +37027,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[406] = b.concat(v[405], v[404]);
             v[407] = b.extract(v[342], 32, Width::new(32));
             su[408] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[409] = rt::shl(su[408], (23i128), 32);
+            su[409] = rt::shl(su[408], 23i128, 32);
             v[410] = b.extract(v[407], 23, Width::new(8));
             v[411] = b.konst(Width::new(8), 0x0);
             v[412] = b.cmp(CmpOp::Eq, v[410], v[411]);
@@ -37087,7 +37087,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[472] = b.concat(v[470], v[471]);
             v[473] = b.extract(v[342], 64, Width::new(32));
             su[474] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[475] = rt::shl(su[474], (23i128), 32);
+            su[475] = rt::shl(su[474], 23i128, 32);
             v[476] = b.extract(v[473], 23, Width::new(8));
             v[477] = b.konst(Width::new(8), 0x0);
             v[478] = b.cmp(CmpOp::Eq, v[476], v[477]);
@@ -37652,7 +37652,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[447] = b.concat(v[445], v[446]);
             v[448] = b.extract(v[447], 0, Width::new(32));
             su[449] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[450] = rt::shl(su[449], (23i128), 32);
+            su[450] = rt::shl(su[449], 23i128, 32);
             v[451] = b.extract(v[448], 23, Width::new(8));
             v[452] = b.konst(Width::new(8), 0x0);
             v[453] = b.cmp(CmpOp::Eq, v[451], v[452]);
@@ -37710,7 +37710,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[511] = b.concat(v[510], v[509]);
             v[512] = b.extract(v[447], 32, Width::new(32));
             su[513] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[514] = rt::shl(su[513], (23i128), 32);
+            su[514] = rt::shl(su[513], 23i128, 32);
             v[515] = b.extract(v[512], 23, Width::new(8));
             v[516] = b.konst(Width::new(8), 0x0);
             v[517] = b.cmp(CmpOp::Eq, v[515], v[516]);
@@ -37770,7 +37770,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[577] = b.concat(v[575], v[576]);
             v[578] = b.extract(v[447], 64, Width::new(32));
             su[579] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[580] = rt::shl(su[579], (23i128), 32);
+            su[580] = rt::shl(su[579], 23i128, 32);
             v[581] = b.extract(v[578], 23, Width::new(8));
             v[582] = b.konst(Width::new(8), 0x0);
             v[583] = b.cmp(CmpOp::Eq, v[581], v[582]);
@@ -37830,7 +37830,7 @@ pub(super) fn Vf2iu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[643] = b.concat(v[641], v[642]);
             v[644] = b.extract(v[447], 96, Width::new(32));
             su[645] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[646] = rt::shl(su[645], (23i128), 32);
+            su[646] = rt::shl(su[645], 23i128, 32);
             v[647] = b.extract(v[644], 23, Width::new(8));
             v[648] = b.konst(Width::new(8), 0x0);
             v[649] = b.cmp(CmpOp::Eq, v[647], v[648]);
@@ -38229,7 +38229,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[108] = b.concat(v[107], v[106]);
             v[109] = b.extract(v[108], 0, Width::new(32));
             su[110] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[111] = rt::shl(su[110], (23i128), 32);
+            su[111] = rt::shl(su[110], 23i128, 32);
             v[112] = b.extract(v[109], 23, Width::new(8));
             v[113] = b.konst(Width::new(8), 0x0);
             v[114] = b.cmp(CmpOp::Eq, v[112], v[113]);
@@ -38361,7 +38361,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[8] = (w >> 10) & 0x7;
             su[9] = (w >> 8) & 0x3;
             su[11] = (w >> 14) & 0x1;
-            su[12] = rt::shl(su[11], (1i128), 2);
+            su[12] = rt::shl(su[11], 1i128, 2);
             su[13] = su[12].wrapping_add(0x0u128) & 0x3;
             su[14] = (w >> 13) & 0x1;
             sb[15] = su[14] == 0x1u128;
@@ -38376,7 +38376,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[25] = (w >> 10) & 0x7;
             su[26] = (w >> 8) & 0x3;
             su[28] = (w >> 14) & 0x1;
-            su[29] = rt::shl(su[28], (1i128), 2);
+            su[29] = rt::shl(su[28], 1i128, 2);
             su[30] = su[29].wrapping_add(0x1u128) & 0x3;
             su[31] = (w >> 13) & 0x1;
             sb[32] = su[31] == 0x1u128;
@@ -38518,7 +38518,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[231] = b.concat(v[229], v[230]);
             v[232] = b.extract(v[231], 0, Width::new(32));
             su[233] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[234] = rt::shl(su[233], (23i128), 32);
+            su[234] = rt::shl(su[233], 23i128, 32);
             v[235] = b.extract(v[232], 23, Width::new(8));
             v[236] = b.konst(Width::new(8), 0x0);
             v[237] = b.cmp(CmpOp::Eq, v[235], v[236]);
@@ -38576,7 +38576,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[295] = b.concat(v[294], v[293]);
             v[296] = b.extract(v[231], 32, Width::new(32));
             su[297] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[298] = rt::shl(su[297], (23i128), 32);
+            su[298] = rt::shl(su[297], 23i128, 32);
             v[299] = b.extract(v[296], 23, Width::new(8));
             v[300] = b.konst(Width::new(8), 0x0);
             v[301] = b.cmp(CmpOp::Eq, v[299], v[300]);
@@ -38663,7 +38663,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[391] = (w >> 2) & 0x7;
             su[392] = (w >> 0) & 0x3;
             su[394] = (w >> 6) & 0x1;
-            su[395] = rt::shl(su[394], (1i128), 2);
+            su[395] = rt::shl(su[394], 1i128, 2);
             su[396] = su[395].wrapping_add(0x0u128) & 0x3;
             su[397] = (w >> 5) & 0x1;
             sb[398] = su[397] == 0x1u128;
@@ -38715,7 +38715,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[463] = (w >> 2) & 0x7;
             su[464] = (w >> 0) & 0x3;
             su[466] = (w >> 6) & 0x1;
-            su[467] = rt::shl(su[466], (1i128), 2);
+            su[467] = rt::shl(su[466], 1i128, 2);
             su[468] = su[467].wrapping_add(0x1u128) & 0x3;
             su[469] = (w >> 5) & 0x1;
             sb[470] = su[469] == 0x1u128;
@@ -39014,7 +39014,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[342] = b.concat(v[340], v[341]);
             v[343] = b.extract(v[342], 0, Width::new(32));
             su[344] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[345] = rt::shl(su[344], (23i128), 32);
+            su[345] = rt::shl(su[344], 23i128, 32);
             v[346] = b.extract(v[343], 23, Width::new(8));
             v[347] = b.konst(Width::new(8), 0x0);
             v[348] = b.cmp(CmpOp::Eq, v[346], v[347]);
@@ -39072,7 +39072,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[406] = b.concat(v[405], v[404]);
             v[407] = b.extract(v[342], 32, Width::new(32));
             su[408] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[409] = rt::shl(su[408], (23i128), 32);
+            su[409] = rt::shl(su[408], 23i128, 32);
             v[410] = b.extract(v[407], 23, Width::new(8));
             v[411] = b.konst(Width::new(8), 0x0);
             v[412] = b.cmp(CmpOp::Eq, v[410], v[411]);
@@ -39132,7 +39132,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[472] = b.concat(v[470], v[471]);
             v[473] = b.extract(v[342], 64, Width::new(32));
             su[474] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[475] = rt::shl(su[474], (23i128), 32);
+            su[475] = rt::shl(su[474], 23i128, 32);
             v[476] = b.extract(v[473], 23, Width::new(8));
             v[477] = b.konst(Width::new(8), 0x0);
             v[478] = b.cmp(CmpOp::Eq, v[476], v[477]);
@@ -39697,7 +39697,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[447] = b.concat(v[445], v[446]);
             v[448] = b.extract(v[447], 0, Width::new(32));
             su[449] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[450] = rt::shl(su[449], (23i128), 32);
+            su[450] = rt::shl(su[449], 23i128, 32);
             v[451] = b.extract(v[448], 23, Width::new(8));
             v[452] = b.konst(Width::new(8), 0x0);
             v[453] = b.cmp(CmpOp::Eq, v[451], v[452]);
@@ -39755,7 +39755,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[511] = b.concat(v[510], v[509]);
             v[512] = b.extract(v[447], 32, Width::new(32));
             su[513] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[514] = rt::shl(su[513], (23i128), 32);
+            su[514] = rt::shl(su[513], 23i128, 32);
             v[515] = b.extract(v[512], 23, Width::new(8));
             v[516] = b.konst(Width::new(8), 0x0);
             v[517] = b.cmp(CmpOp::Eq, v[515], v[516]);
@@ -39815,7 +39815,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[577] = b.concat(v[575], v[576]);
             v[578] = b.extract(v[447], 64, Width::new(32));
             su[579] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[580] = rt::shl(su[579], (23i128), 32);
+            su[580] = rt::shl(su[579], 23i128, 32);
             v[581] = b.extract(v[578], 23, Width::new(8));
             v[582] = b.konst(Width::new(8), 0x0);
             v[583] = b.cmp(CmpOp::Eq, v[581], v[582]);
@@ -39875,7 +39875,7 @@ pub(super) fn Vf2id(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             v[643] = b.concat(v[641], v[642]);
             v[644] = b.extract(v[447], 96, Width::new(32));
             su[645] = 0x7fu128.wrapping_add(su[1]) & 0xffffffff;
-            su[646] = rt::shl(su[645], (23i128), 32);
+            su[646] = rt::shl(su[645], 23i128, 32);
             v[647] = b.extract(v[644], 23, Width::new(8));
             v[648] = b.konst(Width::new(8), 0x0);
             v[649] = b.cmp(CmpOp::Eq, v[647], v[648]);
@@ -40278,7 +40278,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[112] = st.fp(b, 0x20, 0x14, v[110], v[111], None);
             v[113] = b.extract(v[112], 0, Width::new(32));
             su[114] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[115] = rt::shl(su[114], (23i128), 32);
+            su[115] = rt::shl(su[114], 23i128, 32);
             v[116] = b.extract(v[113], 23, Width::new(8));
             v[117] = b.konst(Width::new(8), 0x0);
             v[118] = b.cmp(CmpOp::Eq, v[116], v[117]);
@@ -40391,7 +40391,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[8] = (w >> 10) & 0x7;
             su[9] = (w >> 8) & 0x3;
             su[11] = (w >> 14) & 0x1;
-            su[12] = rt::shl(su[11], (1i128), 2);
+            su[12] = rt::shl(su[11], 1i128, 2);
             su[13] = su[12].wrapping_add(0x0u128) & 0x3;
             su[14] = (w >> 13) & 0x1;
             sb[15] = su[14] == 0x1u128;
@@ -40406,7 +40406,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[25] = (w >> 10) & 0x7;
             su[26] = (w >> 8) & 0x3;
             su[28] = (w >> 14) & 0x1;
-            su[29] = rt::shl(su[28], (1i128), 2);
+            su[29] = rt::shl(su[28], 1i128, 2);
             su[30] = su[29].wrapping_add(0x1u128) & 0x3;
             su[31] = (w >> 13) & 0x1;
             sb[32] = su[31] == 0x1u128;
@@ -40552,7 +40552,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[235] = st.fp(b, 0x20, 0x14, v[233], v[234], None);
             v[236] = b.extract(v[235], 0, Width::new(32));
             su[237] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[238] = rt::shl(su[237], (23i128), 32);
+            su[238] = rt::shl(su[237], 23i128, 32);
             v[239] = b.extract(v[236], 23, Width::new(8));
             v[240] = b.konst(Width::new(8), 0x0);
             v[241] = b.cmp(CmpOp::Eq, v[239], v[240]);
@@ -40595,7 +40595,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[282] = st.fp(b, 0x20, 0x14, v[280], v[281], None);
             v[283] = b.extract(v[282], 0, Width::new(32));
             su[284] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[285] = rt::shl(su[284], (23i128), 32);
+            su[285] = rt::shl(su[284], 23i128, 32);
             v[286] = b.extract(v[283], 23, Width::new(8));
             v[287] = b.konst(Width::new(8), 0x0);
             v[288] = b.cmp(CmpOp::Eq, v[286], v[287]);
@@ -40663,7 +40663,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[357] = (w >> 2) & 0x7;
             su[358] = (w >> 0) & 0x3;
             su[360] = (w >> 6) & 0x1;
-            su[361] = rt::shl(su[360], (1i128), 2);
+            su[361] = rt::shl(su[360], 1i128, 2);
             su[362] = su[361].wrapping_add(0x0u128) & 0x3;
             su[363] = (w >> 5) & 0x1;
             sb[364] = su[363] == 0x1u128;
@@ -40715,7 +40715,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[429] = (w >> 2) & 0x7;
             su[430] = (w >> 0) & 0x3;
             su[432] = (w >> 6) & 0x1;
-            su[433] = rt::shl(su[432], (1i128), 2);
+            su[433] = rt::shl(su[432], 1i128, 2);
             su[434] = su[433].wrapping_add(0x1u128) & 0x3;
             su[435] = (w >> 5) & 0x1;
             sb[436] = su[435] == 0x1u128;
@@ -41018,7 +41018,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[346] = st.fp(b, 0x20, 0x14, v[344], v[345], None);
             v[347] = b.extract(v[346], 0, Width::new(32));
             su[348] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[349] = rt::shl(su[348], (23i128), 32);
+            su[349] = rt::shl(su[348], 23i128, 32);
             v[350] = b.extract(v[347], 23, Width::new(8));
             v[351] = b.konst(Width::new(8), 0x0);
             v[352] = b.cmp(CmpOp::Eq, v[350], v[351]);
@@ -41061,7 +41061,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[393] = st.fp(b, 0x20, 0x14, v[391], v[392], None);
             v[394] = b.extract(v[393], 0, Width::new(32));
             su[395] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[396] = rt::shl(su[395], (23i128), 32);
+            su[396] = rt::shl(su[395], 23i128, 32);
             v[397] = b.extract(v[394], 23, Width::new(8));
             v[398] = b.konst(Width::new(8), 0x0);
             v[399] = b.cmp(CmpOp::Eq, v[397], v[398]);
@@ -41106,7 +41106,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[442] = st.fp(b, 0x20, 0x14, v[440], v[441], None);
             v[443] = b.extract(v[442], 0, Width::new(32));
             su[444] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[445] = rt::shl(su[444], (23i128), 32);
+            su[445] = rt::shl(su[444], 23i128, 32);
             v[446] = b.extract(v[443], 23, Width::new(8));
             v[447] = b.konst(Width::new(8), 0x0);
             v[448] = b.cmp(CmpOp::Eq, v[446], v[447]);
@@ -41656,7 +41656,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[451] = st.fp(b, 0x20, 0x14, v[449], v[450], None);
             v[452] = b.extract(v[451], 0, Width::new(32));
             su[453] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[454] = rt::shl(su[453], (23i128), 32);
+            su[454] = rt::shl(su[453], 23i128, 32);
             v[455] = b.extract(v[452], 23, Width::new(8));
             v[456] = b.konst(Width::new(8), 0x0);
             v[457] = b.cmp(CmpOp::Eq, v[455], v[456]);
@@ -41699,7 +41699,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[498] = st.fp(b, 0x20, 0x14, v[496], v[497], None);
             v[499] = b.extract(v[498], 0, Width::new(32));
             su[500] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[501] = rt::shl(su[500], (23i128), 32);
+            su[501] = rt::shl(su[500], 23i128, 32);
             v[502] = b.extract(v[499], 23, Width::new(8));
             v[503] = b.konst(Width::new(8), 0x0);
             v[504] = b.cmp(CmpOp::Eq, v[502], v[503]);
@@ -41744,7 +41744,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[547] = st.fp(b, 0x20, 0x14, v[545], v[546], None);
             v[548] = b.extract(v[547], 0, Width::new(32));
             su[549] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[550] = rt::shl(su[549], (23i128), 32);
+            su[550] = rt::shl(su[549], 23i128, 32);
             v[551] = b.extract(v[548], 23, Width::new(8));
             v[552] = b.konst(Width::new(8), 0x0);
             v[553] = b.cmp(CmpOp::Eq, v[551], v[552]);
@@ -41789,7 +41789,7 @@ pub(super) fn Vi2f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             v[596] = st.fp(b, 0x20, 0x14, v[594], v[595], None);
             v[597] = b.extract(v[596], 0, Width::new(32));
             su[598] = 0x7fu128.wrapping_sub(su[1]) & 0xffffffff;
-            su[599] = rt::shl(su[598], (23i128), 32);
+            su[599] = rt::shl(su[598], 23i128, 32);
             v[600] = b.extract(v[597], 23, Width::new(8));
             v[601] = b.konst(Width::new(8), 0x0);
             v[602] = b.cmp(CmpOp::Eq, v[600], v[601]);
@@ -42092,7 +42092,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s8: u128 = (s7 >> 2) & 0x7;
     let s9: u128 = (s7 >> 0) & 0x3;
     let s11: u128 = (s7 >> 6) & 0x1;
-    let s12: u128 = rt::shl(s11, (1i128), 2);
+    let s12: u128 = rt::shl(s11, 1i128, 2);
     let s13: u128 = s12.wrapping_add(0x0u128) & 0x3;
     let s14: u128 = (s7 >> 5) & 0x1;
     let s15: bool = s14 == 0x1u128;
@@ -42107,7 +42107,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s25: u128 = (s7 >> 2) & 0x7;
     let s26: u128 = (s7 >> 0) & 0x3;
     let s28: u128 = (s7 >> 6) & 0x1;
-    let s29: u128 = rt::shl(s28, (1i128), 2);
+    let s29: u128 = rt::shl(s28, 1i128, 2);
     let s30: u128 = s29.wrapping_add(0x1u128) & 0x3;
     let s31: u128 = (s7 >> 5) & 0x1;
     let s32: bool = s31 == 0x1u128;
@@ -42128,7 +42128,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s48: u128 = (s47 >> 2) & 0x7;
     let s49: u128 = (s47 >> 0) & 0x3;
     let s51: u128 = (s47 >> 6) & 0x1;
-    let s52: u128 = rt::shl(s51, (1i128), 2);
+    let s52: u128 = rt::shl(s51, 1i128, 2);
     let s53: u128 = s52.wrapping_add(0x0u128) & 0x3;
     let s54: u128 = (s47 >> 5) & 0x1;
     let s55: bool = s54 == 0x1u128;
@@ -42143,7 +42143,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s65: u128 = (s47 >> 2) & 0x7;
     let s66: u128 = (s47 >> 0) & 0x3;
     let s68: u128 = (s47 >> 6) & 0x1;
-    let s69: u128 = rt::shl(s68, (1i128), 2);
+    let s69: u128 = rt::shl(s68, 1i128, 2);
     let s70: u128 = s69.wrapping_add(0x1u128) & 0x3;
     let s71: u128 = (s47 >> 5) & 0x1;
     let s72: bool = s71 == 0x1u128;
@@ -42164,7 +42164,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s88: u128 = (s87 >> 2) & 0x7;
     let s89: u128 = (s87 >> 0) & 0x3;
     let s91: u128 = (s87 >> 6) & 0x1;
-    let s92: u128 = rt::shl(s91, (1i128), 2);
+    let s92: u128 = rt::shl(s91, 1i128, 2);
     let s93: u128 = s92.wrapping_add(0x0u128) & 0x3;
     let s94: u128 = (s87 >> 5) & 0x1;
     let s95: bool = s94 == 0x1u128;
@@ -42179,7 +42179,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s105: u128 = (s87 >> 2) & 0x7;
     let s106: u128 = (s87 >> 0) & 0x3;
     let s108: u128 = (s87 >> 6) & 0x1;
-    let s109: u128 = rt::shl(s108, (1i128), 2);
+    let s109: u128 = rt::shl(s108, 1i128, 2);
     let s110: u128 = s109.wrapping_add(0x1u128) & 0x3;
     let s111: u128 = (s87 >> 5) & 0x1;
     let s112: bool = s111 == 0x1u128;
@@ -42200,7 +42200,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s128: u128 = (s127 >> 2) & 0x7;
     let s129: u128 = (s127 >> 0) & 0x3;
     let s131: u128 = (s127 >> 6) & 0x1;
-    let s132: u128 = rt::shl(s131, (1i128), 2);
+    let s132: u128 = rt::shl(s131, 1i128, 2);
     let s133: u128 = s132.wrapping_add(0x0u128) & 0x3;
     let s134: u128 = (s127 >> 5) & 0x1;
     let s135: bool = s134 == 0x1u128;
@@ -42215,7 +42215,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s145: u128 = (s127 >> 2) & 0x7;
     let s146: u128 = (s127 >> 0) & 0x3;
     let s148: u128 = (s127 >> 6) & 0x1;
-    let s149: u128 = rt::shl(s148, (1i128), 2);
+    let s149: u128 = rt::shl(s148, 1i128, 2);
     let s150: u128 = s149.wrapping_add(0x1u128) & 0x3;
     let s151: u128 = (s127 >> 5) & 0x1;
     let s152: bool = s151 == 0x1u128;
@@ -42452,7 +42452,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s408: u128 = (s407 >> 2) & 0x7;
     let s409: u128 = (s407 >> 0) & 0x3;
     let s411: u128 = (s407 >> 6) & 0x1;
-    let s412: u128 = rt::shl(s411, (1i128), 2);
+    let s412: u128 = rt::shl(s411, 1i128, 2);
     let s413: u128 = s412.wrapping_add(0x0u128) & 0x3;
     let s414: u128 = (s407 >> 5) & 0x1;
     let s415: bool = s414 == 0x1u128;
@@ -42466,7 +42466,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s431: u128 = (s407 >> 2) & 0x7;
     let s432: u128 = (s407 >> 0) & 0x3;
     let s434: u128 = (s407 >> 6) & 0x1;
-    let s435: u128 = rt::shl(s434, (1i128), 2);
+    let s435: u128 = rt::shl(s434, 1i128, 2);
     let s436: u128 = s435.wrapping_add(0x1u128) & 0x3;
     let s437: u128 = (s407 >> 5) & 0x1;
     let s438: bool = s437 == 0x1u128;
@@ -42700,7 +42700,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s698: u128 = (s697 >> 2) & 0x7;
     let s699: u128 = (s697 >> 0) & 0x3;
     let s701: u128 = (s697 >> 6) & 0x1;
-    let s702: u128 = rt::shl(s701, (1i128), 2);
+    let s702: u128 = rt::shl(s701, 1i128, 2);
     let s703: u128 = s702.wrapping_add(0x0u128) & 0x3;
     let s704: u128 = (s697 >> 5) & 0x1;
     let s705: bool = s704 == 0x1u128;
@@ -42714,7 +42714,7 @@ pub(super) fn VmmulP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s721: u128 = (s697 >> 2) & 0x7;
     let s722: u128 = (s697 >> 0) & 0x3;
     let s724: u128 = (s697 >> 6) & 0x1;
-    let s725: u128 = rt::shl(s724, (1i128), 2);
+    let s725: u128 = rt::shl(s724, 1i128, 2);
     let s726: u128 = s725.wrapping_add(0x1u128) & 0x3;
     let s727: u128 = (s697 >> 5) & 0x1;
     let s728: bool = s727 == 0x1u128;
@@ -49351,7 +49351,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s9: u128 = (s8 >> 2) & 0x7;
     let s10: u128 = (s8 >> 0) & 0x3;
     let s12: u128 = (s8 >> 6) & 0x1;
-    let s13: u128 = rt::shl(s12, (1i128), 2);
+    let s13: u128 = rt::shl(s12, 1i128, 2);
     let s14: u128 = s13.wrapping_add(0x0u128) & 0x3;
     let s15: u128 = (s8 >> 5) & 0x1;
     let s16: bool = s15 == 0x1u128;
@@ -49366,7 +49366,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s26: u128 = (s8 >> 2) & 0x7;
     let s27: u128 = (s8 >> 0) & 0x3;
     let s29: u128 = (s8 >> 6) & 0x1;
-    let s30: u128 = rt::shl(s29, (1i128), 2);
+    let s30: u128 = rt::shl(s29, 1i128, 2);
     let s31: u128 = s30.wrapping_add(0x1u128) & 0x3;
     let s32: u128 = (s8 >> 5) & 0x1;
     let s33: bool = s32 == 0x1u128;
@@ -49387,7 +49387,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s49: u128 = (s48 >> 2) & 0x7;
     let s50: u128 = (s48 >> 0) & 0x3;
     let s52: u128 = (s48 >> 6) & 0x1;
-    let s53: u128 = rt::shl(s52, (1i128), 2);
+    let s53: u128 = rt::shl(s52, 1i128, 2);
     let s54: u128 = s53.wrapping_add(0x0u128) & 0x3;
     let s55: u128 = (s48 >> 5) & 0x1;
     let s56: bool = s55 == 0x1u128;
@@ -49402,7 +49402,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s66: u128 = (s48 >> 2) & 0x7;
     let s67: u128 = (s48 >> 0) & 0x3;
     let s69: u128 = (s48 >> 6) & 0x1;
-    let s70: u128 = rt::shl(s69, (1i128), 2);
+    let s70: u128 = rt::shl(s69, 1i128, 2);
     let s71: u128 = s70.wrapping_add(0x1u128) & 0x3;
     let s72: u128 = (s48 >> 5) & 0x1;
     let s73: bool = s72 == 0x1u128;
@@ -49423,7 +49423,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s89: u128 = (s88 >> 2) & 0x7;
     let s90: u128 = (s88 >> 0) & 0x3;
     let s92: u128 = (s88 >> 6) & 0x1;
-    let s93: u128 = rt::shl(s92, (1i128), 2);
+    let s93: u128 = rt::shl(s92, 1i128, 2);
     let s94: u128 = s93.wrapping_add(0x0u128) & 0x3;
     let s95: u128 = (s88 >> 5) & 0x1;
     let s96: bool = s95 == 0x1u128;
@@ -49438,7 +49438,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s106: u128 = (s88 >> 2) & 0x7;
     let s107: u128 = (s88 >> 0) & 0x3;
     let s109: u128 = (s88 >> 6) & 0x1;
-    let s110: u128 = rt::shl(s109, (1i128), 2);
+    let s110: u128 = rt::shl(s109, 1i128, 2);
     let s111: u128 = s110.wrapping_add(0x1u128) & 0x3;
     let s112: u128 = (s88 >> 5) & 0x1;
     let s113: bool = s112 == 0x1u128;
@@ -49671,7 +49671,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s405: u128 = (w >> 2) & 0x7;
     let s406: u128 = (w >> 0) & 0x3;
     let s408: u128 = (w >> 6) & 0x1;
-    let s409: u128 = rt::shl(s408, (1i128), 2);
+    let s409: u128 = rt::shl(s408, 1i128, 2);
     let s410: u128 = s409.wrapping_add(0x0u128) & 0x3;
     let s411: u128 = (w >> 5) & 0x1;
     let s412: bool = s411 == 0x1u128;
@@ -49685,7 +49685,7 @@ pub(super) fn Vtfm2P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s428: u128 = (w >> 2) & 0x7;
     let s429: u128 = (w >> 0) & 0x3;
     let s431: u128 = (w >> 6) & 0x1;
-    let s432: u128 = rt::shl(s431, (1i128), 2);
+    let s432: u128 = rt::shl(s431, 1i128, 2);
     let s433: u128 = s432.wrapping_add(0x1u128) & 0x3;
     let s434: u128 = (w >> 5) & 0x1;
     let s435: bool = s434 == 0x1u128;
@@ -49722,7 +49722,7 @@ pub(super) fn Vhtfm2S(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s9: u128 = (s8 >> 2) & 0x7;
     let s10: u128 = (s8 >> 0) & 0x3;
     let s12: u128 = (s8 >> 6) & 0x1;
-    let s13: u128 = rt::shl(s12, (1i128), 2);
+    let s13: u128 = rt::shl(s12, 1i128, 2);
     let s14: u128 = s13.wrapping_add(0x0u128) & 0x3;
     let s15: u128 = (s8 >> 5) & 0x1;
     let s16: bool = s15 == 0x1u128;
@@ -49737,7 +49737,7 @@ pub(super) fn Vhtfm2S(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s26: u128 = (s8 >> 2) & 0x7;
     let s27: u128 = (s8 >> 0) & 0x3;
     let s29: u128 = (s8 >> 6) & 0x1;
-    let s30: u128 = rt::shl(s29, (1i128), 2);
+    let s30: u128 = rt::shl(s29, 1i128, 2);
     let s31: u128 = s30.wrapping_add(0x1u128) & 0x3;
     let s32: u128 = (s8 >> 5) & 0x1;
     let s33: bool = s32 == 0x1u128;
@@ -49758,7 +49758,7 @@ pub(super) fn Vhtfm2S(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s49: u128 = (s48 >> 2) & 0x7;
     let s50: u128 = (s48 >> 0) & 0x3;
     let s52: u128 = (s48 >> 6) & 0x1;
-    let s53: u128 = rt::shl(s52, (1i128), 2);
+    let s53: u128 = rt::shl(s52, 1i128, 2);
     let s54: u128 = s53.wrapping_add(0x0u128) & 0x3;
     let s55: u128 = (s48 >> 5) & 0x1;
     let s56: bool = s55 == 0x1u128;
@@ -49773,7 +49773,7 @@ pub(super) fn Vhtfm2S(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s66: u128 = (s48 >> 2) & 0x7;
     let s67: u128 = (s48 >> 0) & 0x3;
     let s69: u128 = (s48 >> 6) & 0x1;
-    let s70: u128 = rt::shl(s69, (1i128), 2);
+    let s70: u128 = rt::shl(s69, 1i128, 2);
     let s71: u128 = s70.wrapping_add(0x1u128) & 0x3;
     let s72: u128 = (s48 >> 5) & 0x1;
     let s73: bool = s72 == 0x1u128;
@@ -50023,7 +50023,7 @@ pub(super) fn Vhtfm2S(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s354: u128 = (w >> 2) & 0x7;
     let s355: u128 = (w >> 0) & 0x3;
     let s357: u128 = (w >> 6) & 0x1;
-    let s358: u128 = rt::shl(s357, (1i128), 2);
+    let s358: u128 = rt::shl(s357, 1i128, 2);
     let s359: u128 = s358.wrapping_add(0x0u128) & 0x3;
     let s360: u128 = (w >> 5) & 0x1;
     let s361: bool = s360 == 0x1u128;
@@ -50037,7 +50037,7 @@ pub(super) fn Vhtfm2S(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s377: u128 = (w >> 2) & 0x7;
     let s378: u128 = (w >> 0) & 0x3;
     let s380: u128 = (w >> 6) & 0x1;
-    let s381: u128 = rt::shl(s380, (1i128), 2);
+    let s381: u128 = rt::shl(s380, 1i128, 2);
     let s382: u128 = s381.wrapping_add(0x1u128) & 0x3;
     let s383: u128 = (w >> 5) & 0x1;
     let s384: bool = s383 == 0x1u128;
@@ -51011,7 +51011,7 @@ pub(super) fn Vhtfm3P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s177: u128 = (s176 >> 2) & 0x7;
     let s178: u128 = (s176 >> 0) & 0x3;
     let s180: u128 = (s176 >> 6) & 0x1;
-    let s181: u128 = rt::shl(s180, (1i128), 2);
+    let s181: u128 = rt::shl(s180, 1i128, 2);
     let s182: u128 = s181.wrapping_add(0x0u128) & 0x3;
     let s183: u128 = (s176 >> 5) & 0x1;
     let s184: bool = s183 == 0x1u128;
@@ -51026,7 +51026,7 @@ pub(super) fn Vhtfm3P(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s194: u128 = (s176 >> 2) & 0x7;
     let s195: u128 = (s176 >> 0) & 0x3;
     let s197: u128 = (s176 >> 6) & 0x1;
-    let s198: u128 = rt::shl(s197, (1i128), 2);
+    let s198: u128 = rt::shl(s197, 1i128, 2);
     let s199: u128 = s198.wrapping_add(0x1u128) & 0x3;
     let s200: u128 = (s176 >> 5) & 0x1;
     let s201: bool = s200 == 0x1u128;
@@ -54278,7 +54278,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s8: u128 = (s7 >> 2) & 0x7;
     let s9: u128 = (s7 >> 0) & 0x3;
     let s11: u128 = (s7 >> 6) & 0x1;
-    let s12: u128 = rt::shl(s11, (1i128), 2);
+    let s12: u128 = rt::shl(s11, 1i128, 2);
     let s13: u128 = s12.wrapping_add(0x0u128) & 0x3;
     let s14: u128 = (s7 >> 5) & 0x1;
     let s15: bool = s14 == 0x1u128;
@@ -54293,7 +54293,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s25: u128 = (s7 >> 2) & 0x7;
     let s26: u128 = (s7 >> 0) & 0x3;
     let s28: u128 = (s7 >> 6) & 0x1;
-    let s29: u128 = rt::shl(s28, (1i128), 2);
+    let s29: u128 = rt::shl(s28, 1i128, 2);
     let s30: u128 = s29.wrapping_add(0x1u128) & 0x3;
     let s31: u128 = (s7 >> 5) & 0x1;
     let s32: bool = s31 == 0x1u128;
@@ -54314,7 +54314,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s48: u128 = (s47 >> 2) & 0x7;
     let s49: u128 = (s47 >> 0) & 0x3;
     let s51: u128 = (s47 >> 6) & 0x1;
-    let s52: u128 = rt::shl(s51, (1i128), 2);
+    let s52: u128 = rt::shl(s51, 1i128, 2);
     let s53: u128 = s52.wrapping_add(0x0u128) & 0x3;
     let s54: u128 = (s47 >> 5) & 0x1;
     let s55: bool = s54 == 0x1u128;
@@ -54329,7 +54329,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s65: u128 = (s47 >> 2) & 0x7;
     let s66: u128 = (s47 >> 0) & 0x3;
     let s68: u128 = (s47 >> 6) & 0x1;
-    let s69: u128 = rt::shl(s68, (1i128), 2);
+    let s69: u128 = rt::shl(s68, 1i128, 2);
     let s70: u128 = s69.wrapping_add(0x1u128) & 0x3;
     let s71: u128 = (s47 >> 5) & 0x1;
     let s72: bool = s71 == 0x1u128;
@@ -54350,7 +54350,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s88: u128 = (s87 >> 2) & 0x7;
     let s89: u128 = (s87 >> 0) & 0x3;
     let s91: u128 = (s87 >> 6) & 0x1;
-    let s92: u128 = rt::shl(s91, (1i128), 2);
+    let s92: u128 = rt::shl(s91, 1i128, 2);
     let s93: u128 = s92.wrapping_add(0x0u128) & 0x3;
     let s94: u128 = (s87 >> 5) & 0x1;
     let s95: bool = s94 == 0x1u128;
@@ -54365,7 +54365,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s105: u128 = (s87 >> 2) & 0x7;
     let s106: u128 = (s87 >> 0) & 0x3;
     let s108: u128 = (s87 >> 6) & 0x1;
-    let s109: u128 = rt::shl(s108, (1i128), 2);
+    let s109: u128 = rt::shl(s108, 1i128, 2);
     let s110: u128 = s109.wrapping_add(0x1u128) & 0x3;
     let s111: u128 = (s87 >> 5) & 0x1;
     let s112: bool = s111 == 0x1u128;
@@ -54466,7 +54466,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s256: u128 = (s255 >> 2) & 0x7;
     let s257: u128 = (s255 >> 0) & 0x3;
     let s259: u128 = (s255 >> 6) & 0x1;
-    let s260: u128 = rt::shl(s259, (1i128), 2);
+    let s260: u128 = rt::shl(s259, 1i128, 2);
     let s261: u128 = s260.wrapping_add(0x0u128) & 0x3;
     let s262: u128 = (s255 >> 5) & 0x1;
     let s263: bool = s262 == 0x1u128;
@@ -54480,7 +54480,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s279: u128 = (s255 >> 2) & 0x7;
     let s280: u128 = (s255 >> 0) & 0x3;
     let s282: u128 = (s255 >> 6) & 0x1;
-    let s283: u128 = rt::shl(s282, (1i128), 2);
+    let s283: u128 = rt::shl(s282, 1i128, 2);
     let s284: u128 = s283.wrapping_add(0x1u128) & 0x3;
     let s285: u128 = (s255 >> 5) & 0x1;
     let s286: bool = s285 == 0x1u128;
@@ -54578,7 +54578,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s394: u128 = (s393 >> 2) & 0x7;
     let s395: u128 = (s393 >> 0) & 0x3;
     let s397: u128 = (s393 >> 6) & 0x1;
-    let s398: u128 = rt::shl(s397, (1i128), 2);
+    let s398: u128 = rt::shl(s397, 1i128, 2);
     let s399: u128 = s398.wrapping_add(0x0u128) & 0x3;
     let s400: u128 = (s393 >> 5) & 0x1;
     let s401: bool = s400 == 0x1u128;
@@ -54592,7 +54592,7 @@ pub(super) fn VmsclP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s417: u128 = (s393 >> 2) & 0x7;
     let s418: u128 = (s393 >> 0) & 0x3;
     let s420: u128 = (s393 >> 6) & 0x1;
-    let s421: u128 = rt::shl(s420, (1i128), 2);
+    let s421: u128 = rt::shl(s420, 1i128, 2);
     let s422: u128 = s421.wrapping_add(0x1u128) & 0x3;
     let s423: u128 = (s393 >> 5) & 0x1;
     let s424: bool = s423 == 0x1u128;
@@ -57655,7 +57655,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s7: u128 = (s6 >> 2) & 0x7;
     let s8: u128 = (s6 >> 0) & 0x3;
     let s10: u128 = (s6 >> 6) & 0x1;
-    let s11: u128 = rt::shl(s10, (1i128), 2);
+    let s11: u128 = rt::shl(s10, 1i128, 2);
     let s12: u128 = s11.wrapping_add(0x0u128) & 0x3;
     let s13: u128 = (s6 >> 5) & 0x1;
     let s14: bool = s13 == 0x1u128;
@@ -57670,7 +57670,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s24: u128 = (s6 >> 2) & 0x7;
     let s25: u128 = (s6 >> 0) & 0x3;
     let s27: u128 = (s6 >> 6) & 0x1;
-    let s28: u128 = rt::shl(s27, (1i128), 2);
+    let s28: u128 = rt::shl(s27, 1i128, 2);
     let s29: u128 = s28.wrapping_add(0x1u128) & 0x3;
     let s30: u128 = (s6 >> 5) & 0x1;
     let s31: bool = s30 == 0x1u128;
@@ -57691,7 +57691,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s47: u128 = (s46 >> 2) & 0x7;
     let s48: u128 = (s46 >> 0) & 0x3;
     let s50: u128 = (s46 >> 6) & 0x1;
-    let s51: u128 = rt::shl(s50, (1i128), 2);
+    let s51: u128 = rt::shl(s50, 1i128, 2);
     let s52: u128 = s51.wrapping_add(0x0u128) & 0x3;
     let s53: u128 = (s46 >> 5) & 0x1;
     let s54: bool = s53 == 0x1u128;
@@ -57706,7 +57706,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s64: u128 = (s46 >> 2) & 0x7;
     let s65: u128 = (s46 >> 0) & 0x3;
     let s67: u128 = (s46 >> 6) & 0x1;
-    let s68: u128 = rt::shl(s67, (1i128), 2);
+    let s68: u128 = rt::shl(s67, 1i128, 2);
     let s69: u128 = s68.wrapping_add(0x1u128) & 0x3;
     let s70: u128 = (s46 >> 5) & 0x1;
     let s71: bool = s70 == 0x1u128;
@@ -57735,7 +57735,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s111: u128 = (s110 >> 2) & 0x7;
     let s112: u128 = (s110 >> 0) & 0x3;
     let s114: u128 = (s110 >> 6) & 0x1;
-    let s115: u128 = rt::shl(s114, (1i128), 2);
+    let s115: u128 = rt::shl(s114, 1i128, 2);
     let s116: u128 = s115.wrapping_add(0x0u128) & 0x3;
     let s117: u128 = (s110 >> 5) & 0x1;
     let s118: bool = s117 == 0x1u128;
@@ -57749,7 +57749,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s134: u128 = (s110 >> 2) & 0x7;
     let s135: u128 = (s110 >> 0) & 0x3;
     let s137: u128 = (s110 >> 6) & 0x1;
-    let s138: u128 = rt::shl(s137, (1i128), 2);
+    let s138: u128 = rt::shl(s137, 1i128, 2);
     let s139: u128 = s138.wrapping_add(0x1u128) & 0x3;
     let s140: u128 = (s110 >> 5) & 0x1;
     let s141: bool = s140 == 0x1u128;
@@ -57775,7 +57775,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s169: u128 = (s168 >> 2) & 0x7;
     let s170: u128 = (s168 >> 0) & 0x3;
     let s172: u128 = (s168 >> 6) & 0x1;
-    let s173: u128 = rt::shl(s172, (1i128), 2);
+    let s173: u128 = rt::shl(s172, 1i128, 2);
     let s174: u128 = s173.wrapping_add(0x0u128) & 0x3;
     let s175: u128 = (s168 >> 5) & 0x1;
     let s176: bool = s175 == 0x1u128;
@@ -57789,7 +57789,7 @@ pub(super) fn VmmovP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s192: u128 = (s168 >> 2) & 0x7;
     let s193: u128 = (s168 >> 0) & 0x3;
     let s195: u128 = (s168 >> 6) & 0x1;
-    let s196: u128 = rt::shl(s195, (1i128), 2);
+    let s196: u128 = rt::shl(s195, 1i128, 2);
     let s197: u128 = s196.wrapping_add(0x1u128) & 0x3;
     let s198: u128 = (s168 >> 5) & 0x1;
     let s199: bool = s198 == 0x1u128;
@@ -58656,7 +58656,7 @@ pub(super) fn VmidtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s38: u128 = (s37 >> 2) & 0x7;
     let s39: u128 = (s37 >> 0) & 0x3;
     let s41: u128 = (s37 >> 6) & 0x1;
-    let s42: u128 = rt::shl(s41, (1i128), 2);
+    let s42: u128 = rt::shl(s41, 1i128, 2);
     let s43: u128 = s42.wrapping_add(0x0u128) & 0x3;
     let s44: u128 = (s37 >> 5) & 0x1;
     let s45: bool = s44 == 0x1u128;
@@ -58670,7 +58670,7 @@ pub(super) fn VmidtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s53: u128 = (s37 >> 2) & 0x7;
     let s54: u128 = (s37 >> 0) & 0x3;
     let s56: u128 = (s37 >> 6) & 0x1;
-    let s57: u128 = rt::shl(s56, (1i128), 2);
+    let s57: u128 = rt::shl(s56, 1i128, 2);
     let s58: u128 = s57.wrapping_add(0x1u128) & 0x3;
     let s59: u128 = (s37 >> 5) & 0x1;
     let s60: bool = s59 == 0x1u128;
@@ -58688,7 +58688,7 @@ pub(super) fn VmidtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s72: u128 = (s71 >> 2) & 0x7;
     let s73: u128 = (s71 >> 0) & 0x3;
     let s75: u128 = (s71 >> 6) & 0x1;
-    let s76: u128 = rt::shl(s75, (1i128), 2);
+    let s76: u128 = rt::shl(s75, 1i128, 2);
     let s77: u128 = s76.wrapping_add(0x0u128) & 0x3;
     let s78: u128 = (s71 >> 5) & 0x1;
     let s79: bool = s78 == 0x1u128;
@@ -58702,7 +58702,7 @@ pub(super) fn VmidtP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s87: u128 = (s71 >> 2) & 0x7;
     let s88: u128 = (s71 >> 0) & 0x3;
     let s90: u128 = (s71 >> 6) & 0x1;
-    let s91: u128 = rt::shl(s90, (1i128), 2);
+    let s91: u128 = rt::shl(s90, 1i128, 2);
     let s92: u128 = s91.wrapping_add(0x1u128) & 0x3;
     let s93: u128 = (s71 >> 5) & 0x1;
     let s94: bool = s93 == 0x1u128;
@@ -59092,7 +59092,7 @@ pub(super) fn VmzeroP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s38: u128 = (s37 >> 2) & 0x7;
     let s39: u128 = (s37 >> 0) & 0x3;
     let s41: u128 = (s37 >> 6) & 0x1;
-    let s42: u128 = rt::shl(s41, (1i128), 2);
+    let s42: u128 = rt::shl(s41, 1i128, 2);
     let s43: u128 = s42.wrapping_add(0x0u128) & 0x3;
     let s44: u128 = (s37 >> 5) & 0x1;
     let s45: bool = s44 == 0x1u128;
@@ -59106,7 +59106,7 @@ pub(super) fn VmzeroP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s53: u128 = (s37 >> 2) & 0x7;
     let s54: u128 = (s37 >> 0) & 0x3;
     let s56: u128 = (s37 >> 6) & 0x1;
-    let s57: u128 = rt::shl(s56, (1i128), 2);
+    let s57: u128 = rt::shl(s56, 1i128, 2);
     let s58: u128 = s57.wrapping_add(0x1u128) & 0x3;
     let s59: u128 = (s37 >> 5) & 0x1;
     let s60: bool = s59 == 0x1u128;
@@ -59124,7 +59124,7 @@ pub(super) fn VmzeroP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s72: u128 = (s71 >> 2) & 0x7;
     let s73: u128 = (s71 >> 0) & 0x3;
     let s75: u128 = (s71 >> 6) & 0x1;
-    let s76: u128 = rt::shl(s75, (1i128), 2);
+    let s76: u128 = rt::shl(s75, 1i128, 2);
     let s77: u128 = s76.wrapping_add(0x0u128) & 0x3;
     let s78: u128 = (s71 >> 5) & 0x1;
     let s79: bool = s78 == 0x1u128;
@@ -59138,7 +59138,7 @@ pub(super) fn VmzeroP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s87: u128 = (s71 >> 2) & 0x7;
     let s88: u128 = (s71 >> 0) & 0x3;
     let s90: u128 = (s71 >> 6) & 0x1;
-    let s91: u128 = rt::shl(s90, (1i128), 2);
+    let s91: u128 = rt::shl(s90, 1i128, 2);
     let s92: u128 = s91.wrapping_add(0x1u128) & 0x3;
     let s93: u128 = (s71 >> 5) & 0x1;
     let s94: bool = s93 == 0x1u128;
@@ -59528,7 +59528,7 @@ pub(super) fn VmoneP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s38: u128 = (s37 >> 2) & 0x7;
     let s39: u128 = (s37 >> 0) & 0x3;
     let s41: u128 = (s37 >> 6) & 0x1;
-    let s42: u128 = rt::shl(s41, (1i128), 2);
+    let s42: u128 = rt::shl(s41, 1i128, 2);
     let s43: u128 = s42.wrapping_add(0x0u128) & 0x3;
     let s44: u128 = (s37 >> 5) & 0x1;
     let s45: bool = s44 == 0x1u128;
@@ -59542,7 +59542,7 @@ pub(super) fn VmoneP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s53: u128 = (s37 >> 2) & 0x7;
     let s54: u128 = (s37 >> 0) & 0x3;
     let s56: u128 = (s37 >> 6) & 0x1;
-    let s57: u128 = rt::shl(s56, (1i128), 2);
+    let s57: u128 = rt::shl(s56, 1i128, 2);
     let s58: u128 = s57.wrapping_add(0x1u128) & 0x3;
     let s59: u128 = (s37 >> 5) & 0x1;
     let s60: bool = s59 == 0x1u128;
@@ -59560,7 +59560,7 @@ pub(super) fn VmoneP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s72: u128 = (s71 >> 2) & 0x7;
     let s73: u128 = (s71 >> 0) & 0x3;
     let s75: u128 = (s71 >> 6) & 0x1;
-    let s76: u128 = rt::shl(s75, (1i128), 2);
+    let s76: u128 = rt::shl(s75, 1i128, 2);
     let s77: u128 = s76.wrapping_add(0x0u128) & 0x3;
     let s78: u128 = (s71 >> 5) & 0x1;
     let s79: bool = s78 == 0x1u128;
@@ -59574,7 +59574,7 @@ pub(super) fn VmoneP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s87: u128 = (s71 >> 2) & 0x7;
     let s88: u128 = (s71 >> 0) & 0x3;
     let s90: u128 = (s71 >> 6) & 0x1;
-    let s91: u128 = rt::shl(s90, (1i128), 2);
+    let s91: u128 = rt::shl(s90, 1i128, 2);
     let s92: u128 = s91.wrapping_add(0x1u128) & 0x3;
     let s93: u128 = (s71 >> 5) & 0x1;
     let s94: bool = s93 == 0x1u128;
@@ -60094,7 +60094,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[175] = (w >> 2) & 0x7;
             su[176] = (w >> 0) & 0x3;
             su[178] = (w >> 6) & 0x1;
-            su[179] = rt::shl(su[178], (1i128), 2);
+            su[179] = rt::shl(su[178], 1i128, 2);
             su[180] = su[179].wrapping_add(0x0u128) & 0x3;
             su[181] = (w >> 5) & 0x1;
             sb[182] = su[181] == 0x1u128;
@@ -60146,7 +60146,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[247] = (w >> 2) & 0x7;
             su[248] = (w >> 0) & 0x3;
             su[250] = (w >> 6) & 0x1;
-            su[251] = rt::shl(su[250], (1i128), 2);
+            su[251] = rt::shl(su[250], 1i128, 2);
             su[252] = su[251].wrapping_add(0x1u128) & 0x3;
             su[253] = (w >> 5) & 0x1;
             sb[254] = su[253] == 0x1u128;
@@ -60298,7 +60298,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[462] = (w >> 2) & 0x7;
             su[463] = (w >> 0) & 0x3;
             su[465] = (w >> 6) & 0x1;
-            su[466] = rt::shl(su[465], (1i128), 2);
+            su[466] = rt::shl(su[465], 1i128, 2);
             su[467] = su[466].wrapping_add(0x0u128) & 0x3;
             su[468] = (w >> 5) & 0x1;
             sb[469] = su[468] == 0x1u128;
@@ -60350,7 +60350,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[534] = (w >> 2) & 0x7;
             su[535] = (w >> 0) & 0x3;
             su[537] = (w >> 6) & 0x1;
-            su[538] = rt::shl(su[537], (1i128), 2);
+            su[538] = rt::shl(su[537], 1i128, 2);
             su[539] = su[538].wrapping_add(0x1u128) & 0x3;
             su[540] = (w >> 5) & 0x1;
             sb[541] = su[540] == 0x1u128;
@@ -60536,7 +60536,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[175] = (w >> 2) & 0x7;
             su[176] = (w >> 0) & 0x3;
             su[178] = (w >> 6) & 0x1;
-            su[179] = rt::shl(su[178], (1i128), 2);
+            su[179] = rt::shl(su[178], 1i128, 2);
             su[180] = su[179].wrapping_add(0x0u128) & 0x3;
             su[181] = (w >> 5) & 0x1;
             sb[182] = su[181] == 0x1u128;
@@ -60588,7 +60588,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[247] = (w >> 2) & 0x7;
             su[248] = (w >> 0) & 0x3;
             su[250] = (w >> 6) & 0x1;
-            su[251] = rt::shl(su[250], (1i128), 2);
+            su[251] = rt::shl(su[250], 1i128, 2);
             su[252] = su[251].wrapping_add(0x1u128) & 0x3;
             su[253] = (w >> 5) & 0x1;
             sb[254] = su[253] == 0x1u128;
@@ -60740,7 +60740,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[462] = (w >> 2) & 0x7;
             su[463] = (w >> 0) & 0x3;
             su[465] = (w >> 6) & 0x1;
-            su[466] = rt::shl(su[465], (1i128), 2);
+            su[466] = rt::shl(su[465], 1i128, 2);
             su[467] = su[466].wrapping_add(0x0u128) & 0x3;
             su[468] = (w >> 5) & 0x1;
             sb[469] = su[468] == 0x1u128;
@@ -60792,7 +60792,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[534] = (w >> 2) & 0x7;
             su[535] = (w >> 0) & 0x3;
             su[537] = (w >> 6) & 0x1;
-            su[538] = rt::shl(su[537], (1i128), 2);
+            su[538] = rt::shl(su[537], 1i128, 2);
             su[539] = su[538].wrapping_add(0x1u128) & 0x3;
             su[540] = (w >> 5) & 0x1;
             sb[541] = su[540] == 0x1u128;
@@ -60978,7 +60978,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[175] = (w >> 2) & 0x7;
             su[176] = (w >> 0) & 0x3;
             su[178] = (w >> 6) & 0x1;
-            su[179] = rt::shl(su[178], (1i128), 2);
+            su[179] = rt::shl(su[178], 1i128, 2);
             su[180] = su[179].wrapping_add(0x0u128) & 0x3;
             su[181] = (w >> 5) & 0x1;
             sb[182] = su[181] == 0x1u128;
@@ -61030,7 +61030,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[247] = (w >> 2) & 0x7;
             su[248] = (w >> 0) & 0x3;
             su[250] = (w >> 6) & 0x1;
-            su[251] = rt::shl(su[250], (1i128), 2);
+            su[251] = rt::shl(su[250], 1i128, 2);
             su[252] = su[251].wrapping_add(0x1u128) & 0x3;
             su[253] = (w >> 5) & 0x1;
             sb[254] = su[253] == 0x1u128;
@@ -61182,7 +61182,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[462] = (w >> 2) & 0x7;
             su[463] = (w >> 0) & 0x3;
             su[465] = (w >> 6) & 0x1;
-            su[466] = rt::shl(su[465], (1i128), 2);
+            su[466] = rt::shl(su[465], 1i128, 2);
             su[467] = su[466].wrapping_add(0x0u128) & 0x3;
             su[468] = (w >> 5) & 0x1;
             sb[469] = su[468] == 0x1u128;
@@ -61234,7 +61234,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[534] = (w >> 2) & 0x7;
             su[535] = (w >> 0) & 0x3;
             su[537] = (w >> 6) & 0x1;
-            su[538] = rt::shl(su[537], (1i128), 2);
+            su[538] = rt::shl(su[537], 1i128, 2);
             su[539] = su[538].wrapping_add(0x1u128) & 0x3;
             su[540] = (w >> 5) & 0x1;
             sb[541] = su[540] == 0x1u128;
@@ -61420,7 +61420,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[175] = (w >> 2) & 0x7;
             su[176] = (w >> 0) & 0x3;
             su[178] = (w >> 6) & 0x1;
-            su[179] = rt::shl(su[178], (1i128), 2);
+            su[179] = rt::shl(su[178], 1i128, 2);
             su[180] = su[179].wrapping_add(0x0u128) & 0x3;
             su[181] = (w >> 5) & 0x1;
             sb[182] = su[181] == 0x1u128;
@@ -61472,7 +61472,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[247] = (w >> 2) & 0x7;
             su[248] = (w >> 0) & 0x3;
             su[250] = (w >> 6) & 0x1;
-            su[251] = rt::shl(su[250], (1i128), 2);
+            su[251] = rt::shl(su[250], 1i128, 2);
             su[252] = su[251].wrapping_add(0x1u128) & 0x3;
             su[253] = (w >> 5) & 0x1;
             sb[254] = su[253] == 0x1u128;
@@ -61624,7 +61624,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[462] = (w >> 2) & 0x7;
             su[463] = (w >> 0) & 0x3;
             su[465] = (w >> 6) & 0x1;
-            su[466] = rt::shl(su[465], (1i128), 2);
+            su[466] = rt::shl(su[465], 1i128, 2);
             su[467] = su[466].wrapping_add(0x0u128) & 0x3;
             su[468] = (w >> 5) & 0x1;
             sb[469] = su[468] == 0x1u128;
@@ -61676,7 +61676,7 @@ pub(super) fn VrotP(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[534] = (w >> 2) & 0x7;
             su[535] = (w >> 0) & 0x3;
             su[537] = (w >> 6) & 0x1;
-            su[538] = rt::shl(su[537], (1i128), 2);
+            su[538] = rt::shl(su[537], 1i128, 2);
             su[539] = su[538].wrapping_add(0x1u128) & 0x3;
             su[540] = (w >> 5) & 0x1;
             sb[541] = su[540] == 0x1u128;
@@ -67112,8 +67112,8 @@ pub(super) fn Vfim(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s14: u128 = 0x7f800000u128 | s9;
     let s15: u128 = s7 | s14;
     let s18: u128 = s8.wrapping_add(0x70u128) & 0xffffffff;
-    let s19: u128 = rt::shl(s18, (23i128), 32);
-    let s20: u128 = rt::shl(s9, (13i128), 32);
+    let s19: u128 = rt::shl(s18, 23i128, 32);
+    let s20: u128 = rt::shl(s9, 13i128, 32);
     let s21: u128 = s19 | s20;
     let s22: u128 = s7 | s21;
     let s23: u128 = if s12 { s15 } else { s22 };
@@ -67138,14 +67138,14 @@ pub(super) fn Vfim(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s44: u128 = (s34 >> 31) & 0x1;
     let s45: bool = s44 == 0x1u128;
     let s49: i128 = s34 as i128;
-    let s50: bool = (1065353216i128) < s49;
+    let s50: bool = 1065353216i128 < s49;
     let s54: u128 = if s50 { 0x3f800000u128 } else { s34 };
     let s55: u128 = if s45 { 0x0u128 } else { s54 };
     let v58 = b.konst(Width::new(2), 0x3);
     let v59 = b.cmp(CmpOp::Eq, v33, v58);
     let s61: u128 = s34 & 0x7fffffffu128;
     let s62: i128 = s61 as i128;
-    let s63: bool = (1065353216i128) < s62;
+    let s63: bool = 1065353216i128 < s62;
     let s65: u128 = s34 & 0x80000000u128;
     let s66: u128 = s65 | 0x3f800000u128;
     let s69: u128 = if s63 { s66 } else { s34 };
@@ -67463,7 +67463,7 @@ pub(super) fn Vadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -67478,7 +67478,7 @@ pub(super) fn Vadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -67621,7 +67621,7 @@ pub(super) fn Vadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -67636,7 +67636,7 @@ pub(super) fn Vadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -67899,7 +67899,7 @@ pub(super) fn Vadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[592] = (w >> 2) & 0x7;
             su[593] = (w >> 0) & 0x3;
             su[595] = (w >> 6) & 0x1;
-            su[596] = rt::shl(su[595], (1i128), 2);
+            su[596] = rt::shl(su[595], 1i128, 2);
             su[597] = su[596].wrapping_add(0x0u128) & 0x3;
             su[598] = (w >> 5) & 0x1;
             sb[599] = su[598] == 0x1u128;
@@ -67951,7 +67951,7 @@ pub(super) fn Vadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[664] = (w >> 2) & 0x7;
             su[665] = (w >> 0) & 0x3;
             su[667] = (w >> 6) & 0x1;
-            su[668] = rt::shl(su[667], (1i128), 2);
+            su[668] = rt::shl(su[667], 1i128, 2);
             su[669] = su[668].wrapping_add(0x1u128) & 0x3;
             su[670] = (w >> 5) & 0x1;
             sb[671] = su[670] == 0x1u128;
@@ -70162,7 +70162,7 @@ pub(super) fn Vsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -70177,7 +70177,7 @@ pub(super) fn Vsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -70320,7 +70320,7 @@ pub(super) fn Vsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -70335,7 +70335,7 @@ pub(super) fn Vsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -70598,7 +70598,7 @@ pub(super) fn Vsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[592] = (w >> 2) & 0x7;
             su[593] = (w >> 0) & 0x3;
             su[595] = (w >> 6) & 0x1;
-            su[596] = rt::shl(su[595], (1i128), 2);
+            su[596] = rt::shl(su[595], 1i128, 2);
             su[597] = su[596].wrapping_add(0x0u128) & 0x3;
             su[598] = (w >> 5) & 0x1;
             sb[599] = su[598] == 0x1u128;
@@ -70650,7 +70650,7 @@ pub(super) fn Vsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[664] = (w >> 2) & 0x7;
             su[665] = (w >> 0) & 0x3;
             su[667] = (w >> 6) & 0x1;
-            su[668] = rt::shl(su[667], (1i128), 2);
+            su[668] = rt::shl(su[667], 1i128, 2);
             su[669] = su[668].wrapping_add(0x1u128) & 0x3;
             su[670] = (w >> 5) & 0x1;
             sb[671] = su[670] == 0x1u128;
@@ -72710,7 +72710,7 @@ pub(super) fn Vdiv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -72725,7 +72725,7 @@ pub(super) fn Vdiv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -72750,7 +72750,7 @@ pub(super) fn Vdiv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[55] = (w >> 18) & 0x7;
             su[56] = (w >> 16) & 0x3;
             su[58] = (w >> 22) & 0x1;
-            su[59] = rt::shl(su[58], (1i128), 2);
+            su[59] = rt::shl(su[58], 1i128, 2);
             su[60] = su[59].wrapping_add(0x0u128) & 0x3;
             su[61] = (w >> 21) & 0x1;
             sb[62] = su[61] == 0x1u128;
@@ -72765,7 +72765,7 @@ pub(super) fn Vdiv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[72] = (w >> 18) & 0x7;
             su[73] = (w >> 16) & 0x3;
             su[75] = (w >> 22) & 0x1;
-            su[76] = rt::shl(su[75], (1i128), 2);
+            su[76] = rt::shl(su[75], 1i128, 2);
             su[77] = su[76].wrapping_add(0x1u128) & 0x3;
             su[78] = (w >> 21) & 0x1;
             sb[79] = su[78] == 0x1u128;
@@ -72873,7 +72873,7 @@ pub(super) fn Vdiv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[190] = (w >> 2) & 0x7;
             su[191] = (w >> 0) & 0x3;
             su[193] = (w >> 6) & 0x1;
-            su[194] = rt::shl(su[193], (1i128), 2);
+            su[194] = rt::shl(su[193], 1i128, 2);
             su[195] = su[194].wrapping_add(0x0u128) & 0x3;
             su[196] = (w >> 5) & 0x1;
             sb[197] = su[196] == 0x1u128;
@@ -72925,7 +72925,7 @@ pub(super) fn Vdiv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[262] = (w >> 2) & 0x7;
             su[263] = (w >> 0) & 0x3;
             su[265] = (w >> 6) & 0x1;
-            su[266] = rt::shl(su[265], (1i128), 2);
+            su[266] = rt::shl(su[265], 1i128, 2);
             su[267] = su[266].wrapping_add(0x1u128) & 0x3;
             su[268] = (w >> 5) & 0x1;
             sb[269] = su[268] == 0x1u128;
@@ -74180,7 +74180,7 @@ pub(super) fn Vmul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -74195,7 +74195,7 @@ pub(super) fn Vmul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -74338,7 +74338,7 @@ pub(super) fn Vmul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -74353,7 +74353,7 @@ pub(super) fn Vmul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -74624,7 +74624,7 @@ pub(super) fn Vmul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[600] = (w >> 2) & 0x7;
             su[601] = (w >> 0) & 0x3;
             su[603] = (w >> 6) & 0x1;
-            su[604] = rt::shl(su[603], (1i128), 2);
+            su[604] = rt::shl(su[603], 1i128, 2);
             su[605] = su[604].wrapping_add(0x0u128) & 0x3;
             su[606] = (w >> 5) & 0x1;
             sb[607] = su[606] == 0x1u128;
@@ -74676,7 +74676,7 @@ pub(super) fn Vmul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[672] = (w >> 2) & 0x7;
             su[673] = (w >> 0) & 0x3;
             su[675] = (w >> 6) & 0x1;
-            su[676] = rt::shl(su[675], (1i128), 2);
+            su[676] = rt::shl(su[675], 1i128, 2);
             su[677] = su[676].wrapping_add(0x1u128) & 0x3;
             su[678] = (w >> 5) & 0x1;
             sb[679] = su[678] == 0x1u128;
@@ -77501,7 +77501,7 @@ pub(super) fn Vdot(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -77516,7 +77516,7 @@ pub(super) fn Vdot(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -77785,7 +77785,7 @@ pub(super) fn Vdot(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[423] = (w >> 18) & 0x7;
             su[424] = (w >> 16) & 0x3;
             su[426] = (w >> 22) & 0x1;
-            su[427] = rt::shl(su[426], (1i128), 2);
+            su[427] = rt::shl(su[426], 1i128, 2);
             su[428] = su[427].wrapping_add(0x0u128) & 0x3;
             su[429] = (w >> 21) & 0x1;
             sb[430] = su[429] == 0x1u128;
@@ -77800,7 +77800,7 @@ pub(super) fn Vdot(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[440] = (w >> 18) & 0x7;
             su[441] = (w >> 16) & 0x3;
             su[443] = (w >> 22) & 0x1;
-            su[444] = rt::shl(su[443], (1i128), 2);
+            su[444] = rt::shl(su[443], 1i128, 2);
             su[445] = su[444].wrapping_add(0x1u128) & 0x3;
             su[446] = (w >> 21) & 0x1;
             sb[447] = su[446] == 0x1u128;
@@ -80503,7 +80503,7 @@ pub(super) fn Vscl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[13] = (w >> 10) & 0x7;
             su[14] = (w >> 8) & 0x3;
             su[16] = (w >> 14) & 0x1;
-            su[17] = rt::shl(su[16], (1i128), 2);
+            su[17] = rt::shl(su[16], 1i128, 2);
             su[18] = su[17].wrapping_add(0x0u128) & 0x3;
             su[19] = (w >> 13) & 0x1;
             sb[20] = su[19] == 0x1u128;
@@ -80518,7 +80518,7 @@ pub(super) fn Vscl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[30] = (w >> 10) & 0x7;
             su[31] = (w >> 8) & 0x3;
             su[33] = (w >> 14) & 0x1;
-            su[34] = rt::shl(su[33], (1i128), 2);
+            su[34] = rt::shl(su[33], 1i128, 2);
             su[35] = su[34].wrapping_add(0x1u128) & 0x3;
             su[36] = (w >> 13) & 0x1;
             sb[37] = su[36] == 0x1u128;
@@ -80930,7 +80930,7 @@ pub(super) fn Vscl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[581] = (w >> 2) & 0x7;
             su[582] = (w >> 0) & 0x3;
             su[584] = (w >> 6) & 0x1;
-            su[585] = rt::shl(su[584], (1i128), 2);
+            su[585] = rt::shl(su[584], 1i128, 2);
             su[586] = su[585].wrapping_add(0x0u128) & 0x3;
             su[587] = (w >> 5) & 0x1;
             sb[588] = su[587] == 0x1u128;
@@ -80982,7 +80982,7 @@ pub(super) fn Vscl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[653] = (w >> 2) & 0x7;
             su[654] = (w >> 0) & 0x3;
             su[656] = (w >> 6) & 0x1;
-            su[657] = rt::shl(su[656], (1i128), 2);
+            su[657] = rt::shl(su[656], 1i128, 2);
             su[658] = su[657].wrapping_add(0x1u128) & 0x3;
             su[659] = (w >> 5) & 0x1;
             sb[660] = su[659] == 0x1u128;
@@ -83746,7 +83746,7 @@ pub(super) fn Vhdp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -83761,7 +83761,7 @@ pub(super) fn Vhdp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -84035,7 +84035,7 @@ pub(super) fn Vhdp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[428] = (w >> 18) & 0x7;
             su[429] = (w >> 16) & 0x3;
             su[431] = (w >> 22) & 0x1;
-            su[432] = rt::shl(su[431], (1i128), 2);
+            su[432] = rt::shl(su[431], 1i128, 2);
             su[433] = su[432].wrapping_add(0x0u128) & 0x3;
             su[434] = (w >> 21) & 0x1;
             sb[435] = su[434] == 0x1u128;
@@ -84050,7 +84050,7 @@ pub(super) fn Vhdp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[445] = (w >> 18) & 0x7;
             su[446] = (w >> 16) & 0x3;
             su[448] = (w >> 22) & 0x1;
-            su[449] = rt::shl(su[448], (1i128), 2);
+            su[449] = rt::shl(su[448], 1i128, 2);
             su[450] = su[449].wrapping_add(0x1u128) & 0x3;
             su[451] = (w >> 21) & 0x1;
             sb[452] = su[451] == 0x1u128;
@@ -87320,7 +87320,7 @@ pub(super) fn Vdet(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s11: u128 = (w >> 10) & 0x7;
     let s12: u128 = (w >> 8) & 0x3;
     let s14: u128 = (w >> 14) & 0x1;
-    let s15: u128 = rt::shl(s14, (1i128), 2);
+    let s15: u128 = rt::shl(s14, 1i128, 2);
     let s16: u128 = s15.wrapping_add(0x0u128) & 0x3;
     let s17: u128 = (w >> 13) & 0x1;
     let s18: bool = s17 == 0x1u128;
@@ -87335,7 +87335,7 @@ pub(super) fn Vdet(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s28: u128 = (w >> 10) & 0x7;
     let s29: u128 = (w >> 8) & 0x3;
     let s31: u128 = (w >> 14) & 0x1;
-    let s32: u128 = rt::shl(s31, (1i128), 2);
+    let s32: u128 = rt::shl(s31, 1i128, 2);
     let s33: u128 = s32.wrapping_add(0x1u128) & 0x3;
     let s34: u128 = (w >> 13) & 0x1;
     let s35: bool = s34 == 0x1u128;
@@ -87604,7 +87604,7 @@ pub(super) fn Vdet(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s423: u128 = (w >> 18) & 0x7;
     let s424: u128 = (w >> 16) & 0x3;
     let s426: u128 = (w >> 22) & 0x1;
-    let s427: u128 = rt::shl(s426, (1i128), 2);
+    let s427: u128 = rt::shl(s426, 1i128, 2);
     let s428: u128 = s427.wrapping_add(0x0u128) & 0x3;
     let s429: u128 = (w >> 21) & 0x1;
     let s430: bool = s429 == 0x1u128;
@@ -87619,7 +87619,7 @@ pub(super) fn Vdet(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s440: u128 = (w >> 18) & 0x7;
     let s441: u128 = (w >> 16) & 0x3;
     let s443: u128 = (w >> 22) & 0x1;
-    let s444: u128 = rt::shl(s443, (1i128), 2);
+    let s444: u128 = rt::shl(s443, 1i128, 2);
     let s445: u128 = s444.wrapping_add(0x1u128) & 0x3;
     let s446: u128 = (w >> 21) & 0x1;
     let s447: bool = s446 == 0x1u128;
@@ -88593,7 +88593,7 @@ pub(super) fn Vcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[12] = (w >> 10) & 0x7;
             su[13] = (w >> 8) & 0x3;
             su[15] = (w >> 14) & 0x1;
-            su[16] = rt::shl(su[15], (1i128), 2);
+            su[16] = rt::shl(su[15], 1i128, 2);
             su[17] = su[16].wrapping_add(0x0u128) & 0x3;
             su[18] = (w >> 13) & 0x1;
             sb[19] = su[18] == 0x1u128;
@@ -88608,7 +88608,7 @@ pub(super) fn Vcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[29] = (w >> 10) & 0x7;
             su[30] = (w >> 8) & 0x3;
             su[32] = (w >> 14) & 0x1;
-            su[33] = rt::shl(su[32], (1i128), 2);
+            su[33] = rt::shl(su[32], 1i128, 2);
             su[34] = su[33].wrapping_add(0x1u128) & 0x3;
             su[35] = (w >> 13) & 0x1;
             sb[36] = su[35] == 0x1u128;
@@ -88751,7 +88751,7 @@ pub(super) fn Vcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[236] = (w >> 18) & 0x7;
             su[237] = (w >> 16) & 0x3;
             su[239] = (w >> 22) & 0x1;
-            su[240] = rt::shl(su[239], (1i128), 2);
+            su[240] = rt::shl(su[239], 1i128, 2);
             su[241] = su[240].wrapping_add(0x0u128) & 0x3;
             su[242] = (w >> 21) & 0x1;
             sb[243] = su[242] == 0x1u128;
@@ -88766,7 +88766,7 @@ pub(super) fn Vcmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[253] = (w >> 18) & 0x7;
             su[254] = (w >> 16) & 0x3;
             su[256] = (w >> 22) & 0x1;
-            su[257] = rt::shl(su[256], (1i128), 2);
+            su[257] = rt::shl(su[256], 1i128, 2);
             su[258] = su[257].wrapping_add(0x1u128) & 0x3;
             su[259] = (w >> 21) & 0x1;
             sb[260] = su[259] == 0x1u128;
@@ -92220,7 +92220,7 @@ pub(super) fn Vmin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -92235,7 +92235,7 @@ pub(super) fn Vmin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -92378,7 +92378,7 @@ pub(super) fn Vmin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -92393,7 +92393,7 @@ pub(super) fn Vmin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -92658,7 +92658,7 @@ pub(super) fn Vmin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[596] = (w >> 2) & 0x7;
             su[597] = (w >> 0) & 0x3;
             su[599] = (w >> 6) & 0x1;
-            su[600] = rt::shl(su[599], (1i128), 2);
+            su[600] = rt::shl(su[599], 1i128, 2);
             su[601] = su[600].wrapping_add(0x0u128) & 0x3;
             su[602] = (w >> 5) & 0x1;
             sb[603] = su[602] == 0x1u128;
@@ -92710,7 +92710,7 @@ pub(super) fn Vmin(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[668] = (w >> 2) & 0x7;
             su[669] = (w >> 0) & 0x3;
             su[671] = (w >> 6) & 0x1;
-            su[672] = rt::shl(su[671], (1i128), 2);
+            su[672] = rt::shl(su[671], 1i128, 2);
             su[673] = su[672].wrapping_add(0x1u128) & 0x3;
             su[674] = (w >> 5) & 0x1;
             sb[675] = su[674] == 0x1u128;
@@ -94929,7 +94929,7 @@ pub(super) fn Vmax(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -94944,7 +94944,7 @@ pub(super) fn Vmax(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -95087,7 +95087,7 @@ pub(super) fn Vmax(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -95102,7 +95102,7 @@ pub(super) fn Vmax(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -95367,7 +95367,7 @@ pub(super) fn Vmax(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[596] = (w >> 2) & 0x7;
             su[597] = (w >> 0) & 0x3;
             su[599] = (w >> 6) & 0x1;
-            su[600] = rt::shl(su[599], (1i128), 2);
+            su[600] = rt::shl(su[599], 1i128, 2);
             su[601] = su[600].wrapping_add(0x0u128) & 0x3;
             su[602] = (w >> 5) & 0x1;
             sb[603] = su[602] == 0x1u128;
@@ -95419,7 +95419,7 @@ pub(super) fn Vmax(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[668] = (w >> 2) & 0x7;
             su[669] = (w >> 0) & 0x3;
             su[671] = (w >> 6) & 0x1;
-            su[672] = rt::shl(su[671], (1i128), 2);
+            su[672] = rt::shl(su[671], 1i128, 2);
             su[673] = su[672].wrapping_add(0x1u128) & 0x3;
             su[674] = (w >> 5) & 0x1;
             sb[675] = su[674] == 0x1u128;
@@ -97683,7 +97683,7 @@ pub(super) fn Vscmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -97698,7 +97698,7 @@ pub(super) fn Vscmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -97841,7 +97841,7 @@ pub(super) fn Vscmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -97856,7 +97856,7 @@ pub(super) fn Vscmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -98211,7 +98211,7 @@ pub(super) fn Vscmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[700] = (w >> 2) & 0x7;
             su[701] = (w >> 0) & 0x3;
             su[703] = (w >> 6) & 0x1;
-            su[704] = rt::shl(su[703], (1i128), 2);
+            su[704] = rt::shl(su[703], 1i128, 2);
             su[705] = su[704].wrapping_add(0x0u128) & 0x3;
             su[706] = (w >> 5) & 0x1;
             sb[707] = su[706] == 0x1u128;
@@ -98263,7 +98263,7 @@ pub(super) fn Vscmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[772] = (w >> 2) & 0x7;
             su[773] = (w >> 0) & 0x3;
             su[775] = (w >> 6) & 0x1;
-            su[776] = rt::shl(su[775], (1i128), 2);
+            su[776] = rt::shl(su[775], 1i128, 2);
             su[777] = su[776].wrapping_add(0x1u128) & 0x3;
             su[778] = (w >> 5) & 0x1;
             sb[779] = su[778] == 0x1u128;
@@ -100820,7 +100820,7 @@ pub(super) fn Vsge(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -100835,7 +100835,7 @@ pub(super) fn Vsge(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -100978,7 +100978,7 @@ pub(super) fn Vsge(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -100993,7 +100993,7 @@ pub(super) fn Vsge(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -101304,7 +101304,7 @@ pub(super) fn Vsge(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[638] = (w >> 2) & 0x7;
             su[639] = (w >> 0) & 0x3;
             su[641] = (w >> 6) & 0x1;
-            su[642] = rt::shl(su[641], (1i128), 2);
+            su[642] = rt::shl(su[641], 1i128, 2);
             su[643] = su[642].wrapping_add(0x0u128) & 0x3;
             su[644] = (w >> 5) & 0x1;
             sb[645] = su[644] == 0x1u128;
@@ -101356,7 +101356,7 @@ pub(super) fn Vsge(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[710] = (w >> 2) & 0x7;
             su[711] = (w >> 0) & 0x3;
             su[713] = (w >> 6) & 0x1;
-            su[714] = rt::shl(su[713], (1i128), 2);
+            su[714] = rt::shl(su[713], 1i128, 2);
             su[715] = su[714].wrapping_add(0x1u128) & 0x3;
             su[716] = (w >> 5) & 0x1;
             sb[717] = su[716] == 0x1u128;
@@ -103743,7 +103743,7 @@ pub(super) fn Vslt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[11] = (w >> 10) & 0x7;
             su[12] = (w >> 8) & 0x3;
             su[14] = (w >> 14) & 0x1;
-            su[15] = rt::shl(su[14], (1i128), 2);
+            su[15] = rt::shl(su[14], 1i128, 2);
             su[16] = su[15].wrapping_add(0x0u128) & 0x3;
             su[17] = (w >> 13) & 0x1;
             sb[18] = su[17] == 0x1u128;
@@ -103758,7 +103758,7 @@ pub(super) fn Vslt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[28] = (w >> 10) & 0x7;
             su[29] = (w >> 8) & 0x3;
             su[31] = (w >> 14) & 0x1;
-            su[32] = rt::shl(su[31], (1i128), 2);
+            su[32] = rt::shl(su[31], 1i128, 2);
             su[33] = su[32].wrapping_add(0x1u128) & 0x3;
             su[34] = (w >> 13) & 0x1;
             sb[35] = su[34] == 0x1u128;
@@ -103901,7 +103901,7 @@ pub(super) fn Vslt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[235] = (w >> 18) & 0x7;
             su[236] = (w >> 16) & 0x3;
             su[238] = (w >> 22) & 0x1;
-            su[239] = rt::shl(su[238], (1i128), 2);
+            su[239] = rt::shl(su[238], 1i128, 2);
             su[240] = su[239].wrapping_add(0x0u128) & 0x3;
             su[241] = (w >> 21) & 0x1;
             sb[242] = su[241] == 0x1u128;
@@ -103916,7 +103916,7 @@ pub(super) fn Vslt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[252] = (w >> 18) & 0x7;
             su[253] = (w >> 16) & 0x3;
             su[255] = (w >> 22) & 0x1;
-            su[256] = rt::shl(su[255], (1i128), 2);
+            su[256] = rt::shl(su[255], 1i128, 2);
             su[257] = su[256].wrapping_add(0x1u128) & 0x3;
             su[258] = (w >> 21) & 0x1;
             sb[259] = su[258] == 0x1u128;
@@ -104195,7 +104195,7 @@ pub(super) fn Vslt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[606] = (w >> 2) & 0x7;
             su[607] = (w >> 0) & 0x3;
             su[609] = (w >> 6) & 0x1;
-            su[610] = rt::shl(su[609], (1i128), 2);
+            su[610] = rt::shl(su[609], 1i128, 2);
             su[611] = su[610].wrapping_add(0x0u128) & 0x3;
             su[612] = (w >> 5) & 0x1;
             sb[613] = su[612] == 0x1u128;
@@ -104247,7 +104247,7 @@ pub(super) fn Vslt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[678] = (w >> 2) & 0x7;
             su[679] = (w >> 0) & 0x3;
             su[681] = (w >> 6) & 0x1;
-            su[682] = rt::shl(su[681], (1i128), 2);
+            su[682] = rt::shl(su[681], 1i128, 2);
             su[683] = su[682].wrapping_add(0x1u128) & 0x3;
             su[684] = (w >> 5) & 0x1;
             sb[685] = su[684] == 0x1u128;
@@ -106394,7 +106394,7 @@ pub(super) fn Vmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[10] = (w >> 10) & 0x7;
             su[11] = (w >> 8) & 0x3;
             su[13] = (w >> 14) & 0x1;
-            su[14] = rt::shl(su[13], (1i128), 2);
+            su[14] = rt::shl(su[13], 1i128, 2);
             su[15] = su[14].wrapping_add(0x0u128) & 0x3;
             su[16] = (w >> 13) & 0x1;
             sb[17] = su[16] == 0x1u128;
@@ -106409,7 +106409,7 @@ pub(super) fn Vmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[27] = (w >> 10) & 0x7;
             su[28] = (w >> 8) & 0x3;
             su[30] = (w >> 14) & 0x1;
-            su[31] = rt::shl(su[30], (1i128), 2);
+            su[31] = rt::shl(su[30], 1i128, 2);
             su[32] = su[31].wrapping_add(0x1u128) & 0x3;
             su[33] = (w >> 13) & 0x1;
             sb[34] = su[33] == 0x1u128;
@@ -106586,7 +106586,7 @@ pub(super) fn Vmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[469] = (w >> 2) & 0x7;
             su[470] = (w >> 0) & 0x3;
             su[472] = (w >> 6) & 0x1;
-            su[473] = rt::shl(su[472], (1i128), 2);
+            su[473] = rt::shl(su[472], 1i128, 2);
             su[474] = su[473].wrapping_add(0x0u128) & 0x3;
             su[475] = (w >> 5) & 0x1;
             sb[476] = su[475] == 0x1u128;
@@ -106638,7 +106638,7 @@ pub(super) fn Vmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[541] = (w >> 2) & 0x7;
             su[542] = (w >> 0) & 0x3;
             su[544] = (w >> 6) & 0x1;
-            su[545] = rt::shl(su[544], (1i128), 2);
+            su[545] = rt::shl(su[544], 1i128, 2);
             su[546] = su[545].wrapping_add(0x1u128) & 0x3;
             su[547] = (w >> 5) & 0x1;
             sb[548] = su[547] == 0x1u128;
@@ -107889,7 +107889,7 @@ pub(super) fn Vabs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[12] = (w >> 10) & 0x7;
             su[13] = (w >> 8) & 0x3;
             su[15] = (w >> 14) & 0x1;
-            su[16] = rt::shl(su[15], (1i128), 2);
+            su[16] = rt::shl(su[15], 1i128, 2);
             su[17] = su[16].wrapping_add(0x0u128) & 0x3;
             su[18] = (w >> 13) & 0x1;
             sb[19] = su[18] == 0x1u128;
@@ -107904,7 +107904,7 @@ pub(super) fn Vabs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[29] = (w >> 10) & 0x7;
             su[30] = (w >> 8) & 0x3;
             su[32] = (w >> 14) & 0x1;
-            su[33] = rt::shl(su[32], (1i128), 2);
+            su[33] = rt::shl(su[32], 1i128, 2);
             su[34] = su[33].wrapping_add(0x1u128) & 0x3;
             su[35] = (w >> 13) & 0x1;
             sb[36] = su[35] == 0x1u128;
@@ -108081,7 +108081,7 @@ pub(super) fn Vabs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[471] = (w >> 2) & 0x7;
             su[472] = (w >> 0) & 0x3;
             su[474] = (w >> 6) & 0x1;
-            su[475] = rt::shl(su[474], (1i128), 2);
+            su[475] = rt::shl(su[474], 1i128, 2);
             su[476] = su[475].wrapping_add(0x0u128) & 0x3;
             su[477] = (w >> 5) & 0x1;
             sb[478] = su[477] == 0x1u128;
@@ -108133,7 +108133,7 @@ pub(super) fn Vabs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[543] = (w >> 2) & 0x7;
             su[544] = (w >> 0) & 0x3;
             su[546] = (w >> 6) & 0x1;
-            su[547] = rt::shl(su[546], (1i128), 2);
+            su[547] = rt::shl(su[546], 1i128, 2);
             su[548] = su[547].wrapping_add(0x1u128) & 0x3;
             su[549] = (w >> 5) & 0x1;
             sb[550] = su[549] == 0x1u128;
@@ -109388,7 +109388,7 @@ pub(super) fn Vneg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[12] = (w >> 10) & 0x7;
             su[13] = (w >> 8) & 0x3;
             su[15] = (w >> 14) & 0x1;
-            su[16] = rt::shl(su[15], (1i128), 2);
+            su[16] = rt::shl(su[15], 1i128, 2);
             su[17] = su[16].wrapping_add(0x0u128) & 0x3;
             su[18] = (w >> 13) & 0x1;
             sb[19] = su[18] == 0x1u128;
@@ -109403,7 +109403,7 @@ pub(super) fn Vneg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[29] = (w >> 10) & 0x7;
             su[30] = (w >> 8) & 0x3;
             su[32] = (w >> 14) & 0x1;
-            su[33] = rt::shl(su[32], (1i128), 2);
+            su[33] = rt::shl(su[32], 1i128, 2);
             su[34] = su[33].wrapping_add(0x1u128) & 0x3;
             su[35] = (w >> 13) & 0x1;
             sb[36] = su[35] == 0x1u128;
@@ -109580,7 +109580,7 @@ pub(super) fn Vneg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[471] = (w >> 2) & 0x7;
             su[472] = (w >> 0) & 0x3;
             su[474] = (w >> 6) & 0x1;
-            su[475] = rt::shl(su[474], (1i128), 2);
+            su[475] = rt::shl(su[474], 1i128, 2);
             su[476] = su[475].wrapping_add(0x0u128) & 0x3;
             su[477] = (w >> 5) & 0x1;
             sb[478] = su[477] == 0x1u128;
@@ -109632,7 +109632,7 @@ pub(super) fn Vneg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[543] = (w >> 2) & 0x7;
             su[544] = (w >> 0) & 0x3;
             su[546] = (w >> 6) & 0x1;
-            su[547] = rt::shl(su[546], (1i128), 2);
+            su[547] = rt::shl(su[546], 1i128, 2);
             su[548] = su[547].wrapping_add(0x1u128) & 0x3;
             su[549] = (w >> 5) & 0x1;
             sb[550] = su[549] == 0x1u128;
@@ -111018,7 +111018,7 @@ pub(super) fn Vidt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[223] = (w >> 2) & 0x7;
             su[224] = (w >> 0) & 0x3;
             su[226] = (w >> 6) & 0x1;
-            su[227] = rt::shl(su[226], (1i128), 2);
+            su[227] = rt::shl(su[226], 1i128, 2);
             su[228] = su[227].wrapping_add(0x0u128) & 0x3;
             su[229] = (w >> 5) & 0x1;
             sb[230] = su[229] == 0x1u128;
@@ -111070,7 +111070,7 @@ pub(super) fn Vidt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[295] = (w >> 2) & 0x7;
             su[296] = (w >> 0) & 0x3;
             su[298] = (w >> 6) & 0x1;
-            su[299] = rt::shl(su[298], (1i128), 2);
+            su[299] = rt::shl(su[298], 1i128, 2);
             su[300] = su[299].wrapping_add(0x1u128) & 0x3;
             su[301] = (w >> 5) & 0x1;
             sb[302] = su[301] == 0x1u128;
@@ -112212,7 +112212,7 @@ pub(super) fn Vsat0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[12] = (w >> 10) & 0x7;
             su[13] = (w >> 8) & 0x3;
             su[15] = (w >> 14) & 0x1;
-            su[16] = rt::shl(su[15], (1i128), 2);
+            su[16] = rt::shl(su[15], 1i128, 2);
             su[17] = su[16].wrapping_add(0x0u128) & 0x3;
             su[18] = (w >> 13) & 0x1;
             sb[19] = su[18] == 0x1u128;
@@ -112227,7 +112227,7 @@ pub(super) fn Vsat0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[29] = (w >> 10) & 0x7;
             su[30] = (w >> 8) & 0x3;
             su[32] = (w >> 14) & 0x1;
-            su[33] = rt::shl(su[32], (1i128), 2);
+            su[33] = rt::shl(su[32], 1i128, 2);
             su[34] = su[33].wrapping_add(0x1u128) & 0x3;
             su[35] = (w >> 13) & 0x1;
             sb[36] = su[35] == 0x1u128;
@@ -112440,7 +112440,7 @@ pub(super) fn Vsat0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[521] = (w >> 2) & 0x7;
             su[522] = (w >> 0) & 0x3;
             su[524] = (w >> 6) & 0x1;
-            su[525] = rt::shl(su[524], (1i128), 2);
+            su[525] = rt::shl(su[524], 1i128, 2);
             su[526] = su[525].wrapping_add(0x0u128) & 0x3;
             su[527] = (w >> 5) & 0x1;
             sb[528] = su[527] == 0x1u128;
@@ -112492,7 +112492,7 @@ pub(super) fn Vsat0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[593] = (w >> 2) & 0x7;
             su[594] = (w >> 0) & 0x3;
             su[596] = (w >> 6) & 0x1;
-            su[597] = rt::shl(su[596], (1i128), 2);
+            su[597] = rt::shl(su[596], 1i128, 2);
             su[598] = su[597].wrapping_add(0x1u128) & 0x3;
             su[599] = (w >> 5) & 0x1;
             sb[600] = su[599] == 0x1u128;
@@ -113891,7 +113891,7 @@ pub(super) fn Vsat1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[12] = (w >> 10) & 0x7;
             su[13] = (w >> 8) & 0x3;
             su[15] = (w >> 14) & 0x1;
-            su[16] = rt::shl(su[15], (1i128), 2);
+            su[16] = rt::shl(su[15], 1i128, 2);
             su[17] = su[16].wrapping_add(0x0u128) & 0x3;
             su[18] = (w >> 13) & 0x1;
             sb[19] = su[18] == 0x1u128;
@@ -113906,7 +113906,7 @@ pub(super) fn Vsat1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[29] = (w >> 10) & 0x7;
             su[30] = (w >> 8) & 0x3;
             su[32] = (w >> 14) & 0x1;
-            su[33] = rt::shl(su[32], (1i128), 2);
+            su[33] = rt::shl(su[32], 1i128, 2);
             su[34] = su[33].wrapping_add(0x1u128) & 0x3;
             su[35] = (w >> 13) & 0x1;
             sb[36] = su[35] == 0x1u128;
@@ -114119,7 +114119,7 @@ pub(super) fn Vsat1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[515] = (w >> 2) & 0x7;
             su[516] = (w >> 0) & 0x3;
             su[518] = (w >> 6) & 0x1;
-            su[519] = rt::shl(su[518], (1i128), 2);
+            su[519] = rt::shl(su[518], 1i128, 2);
             su[520] = su[519].wrapping_add(0x0u128) & 0x3;
             su[521] = (w >> 5) & 0x1;
             sb[522] = su[521] == 0x1u128;
@@ -114171,7 +114171,7 @@ pub(super) fn Vsat1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[587] = (w >> 2) & 0x7;
             su[588] = (w >> 0) & 0x3;
             su[590] = (w >> 6) & 0x1;
-            su[591] = rt::shl(su[590], (1i128), 2);
+            su[591] = rt::shl(su[590], 1i128, 2);
             su[592] = su[591].wrapping_add(0x1u128) & 0x3;
             su[593] = (w >> 5) & 0x1;
             sb[594] = su[593] == 0x1u128;
@@ -115599,7 +115599,7 @@ pub(super) fn Vzero(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let s182: u128 = (w >> 2) & 0x7;
             let s183: u128 = (w >> 0) & 0x3;
             let s185: u128 = (w >> 6) & 0x1;
-            let s186: u128 = rt::shl(s185, (1i128), 2);
+            let s186: u128 = rt::shl(s185, 1i128, 2);
             let s187: u128 = s186.wrapping_add(0x0u128) & 0x3;
             let s188: u128 = (w >> 5) & 0x1;
             let s189: bool = s188 == 0x1u128;
@@ -115651,7 +115651,7 @@ pub(super) fn Vzero(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             let s254: u128 = (w >> 2) & 0x7;
             let s255: u128 = (w >> 0) & 0x3;
             let s257: u128 = (w >> 6) & 0x1;
-            let s258: u128 = rt::shl(s257, (1i128), 2);
+            let s258: u128 = rt::shl(s257, 1i128, 2);
             let s259: u128 = s258.wrapping_add(0x1u128) & 0x3;
             let s260: u128 = (w >> 5) & 0x1;
             let s261: bool = s260 == 0x1u128;
@@ -116665,7 +116665,7 @@ pub(super) fn Vone(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[196] = (w >> 2) & 0x7;
             su[197] = (w >> 0) & 0x3;
             su[199] = (w >> 6) & 0x1;
-            su[200] = rt::shl(su[199], (1i128), 2);
+            su[200] = rt::shl(su[199], 1i128, 2);
             su[201] = su[200].wrapping_add(0x0u128) & 0x3;
             su[202] = (w >> 5) & 0x1;
             sb[203] = su[202] == 0x1u128;
@@ -116717,7 +116717,7 @@ pub(super) fn Vone(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[268] = (w >> 2) & 0x7;
             su[269] = (w >> 0) & 0x3;
             su[271] = (w >> 6) & 0x1;
-            su[272] = rt::shl(su[271], (1i128), 2);
+            su[272] = rt::shl(su[271], 1i128, 2);
             su[273] = su[272].wrapping_add(0x1u128) & 0x3;
             su[274] = (w >> 5) & 0x1;
             sb[275] = su[274] == 0x1u128;
@@ -117708,7 +117708,7 @@ pub(super) fn Vsgn(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[10] = (w >> 10) & 0x7;
             su[11] = (w >> 8) & 0x3;
             su[13] = (w >> 14) & 0x1;
-            su[14] = rt::shl(su[13], (1i128), 2);
+            su[14] = rt::shl(su[13], 1i128, 2);
             su[15] = su[14].wrapping_add(0x0u128) & 0x3;
             su[16] = (w >> 13) & 0x1;
             sb[17] = su[16] == 0x1u128;
@@ -117723,7 +117723,7 @@ pub(super) fn Vsgn(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[27] = (w >> 10) & 0x7;
             su[28] = (w >> 8) & 0x3;
             su[30] = (w >> 14) & 0x1;
-            su[31] = rt::shl(su[30], (1i128), 2);
+            su[31] = rt::shl(su[30], 1i128, 2);
             su[32] = su[31].wrapping_add(0x1u128) & 0x3;
             su[33] = (w >> 13) & 0x1;
             sb[34] = su[33] == 0x1u128;
@@ -117930,7 +117930,7 @@ pub(super) fn Vsgn(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[503] = (w >> 2) & 0x7;
             su[504] = (w >> 0) & 0x3;
             su[506] = (w >> 6) & 0x1;
-            su[507] = rt::shl(su[506], (1i128), 2);
+            su[507] = rt::shl(su[506], 1i128, 2);
             su[508] = su[507].wrapping_add(0x0u128) & 0x3;
             su[509] = (w >> 5) & 0x1;
             sb[510] = su[509] == 0x1u128;
@@ -117982,7 +117982,7 @@ pub(super) fn Vsgn(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[575] = (w >> 2) & 0x7;
             su[576] = (w >> 0) & 0x3;
             su[578] = (w >> 6) & 0x1;
-            su[579] = rt::shl(su[578], (1i128), 2);
+            su[579] = rt::shl(su[578], 1i128, 2);
             su[580] = su[579].wrapping_add(0x1u128) & 0x3;
             su[581] = (w >> 5) & 0x1;
             sb[582] = su[581] == 0x1u128;
@@ -119618,7 +119618,7 @@ pub(super) fn Vfad(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[10] = (w >> 10) & 0x7;
             su[11] = (w >> 8) & 0x3;
             su[13] = (w >> 14) & 0x1;
-            su[14] = rt::shl(su[13], (1i128), 2);
+            su[14] = rt::shl(su[13], 1i128, 2);
             su[15] = su[14].wrapping_add(0x0u128) & 0x3;
             su[16] = (w >> 13) & 0x1;
             sb[17] = su[16] == 0x1u128;
@@ -119633,7 +119633,7 @@ pub(super) fn Vfad(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[27] = (w >> 10) & 0x7;
             su[28] = (w >> 8) & 0x3;
             su[30] = (w >> 14) & 0x1;
-            su[31] = rt::shl(su[30], (1i128), 2);
+            su[31] = rt::shl(su[30], 1i128, 2);
             su[32] = su[31].wrapping_add(0x1u128) & 0x3;
             su[33] = (w >> 13) & 0x1;
             sb[34] = su[33] == 0x1u128;
@@ -121472,7 +121472,7 @@ pub(super) fn Vavg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[10] = (w >> 10) & 0x7;
             su[11] = (w >> 8) & 0x3;
             su[13] = (w >> 14) & 0x1;
-            su[14] = rt::shl(su[13], (1i128), 2);
+            su[14] = rt::shl(su[13], 1i128, 2);
             su[15] = su[14].wrapping_add(0x0u128) & 0x3;
             su[16] = (w >> 13) & 0x1;
             sb[17] = su[16] == 0x1u128;
@@ -121487,7 +121487,7 @@ pub(super) fn Vavg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             su[27] = (w >> 10) & 0x7;
             su[28] = (w >> 8) & 0x3;
             su[30] = (w >> 14) & 0x1;
-            su[31] = rt::shl(su[30], (1i128), 2);
+            su[31] = rt::shl(su[30], 1i128, 2);
             su[32] = su[31].wrapping_add(0x1u128) & 0x3;
             su[33] = (w >> 13) & 0x1;
             sb[34] = su[33] == 0x1u128;
@@ -123028,14 +123028,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s125: u128 = (s115 >> 31) & 0x1;
             let s126: bool = s125 == 0x1u128;
             let s130: i128 = s115 as i128;
-            let s131: bool = (1065353216i128) < s130;
+            let s131: bool = 1065353216i128 < s130;
             let s135: u128 = if s131 { 0x3f800000u128 } else { s115 };
             let s136: u128 = if s126 { 0x0u128 } else { s135 };
             let v139 = b.konst(Width::new(2), 0x3);
             let v140 = b.cmp(CmpOp::Eq, v114, v139);
             let s142: u128 = s115 & 0x7fffffffu128;
             let s143: i128 = s142 as i128;
-            let s144: bool = (1065353216i128) < s143;
+            let s144: bool = 1065353216i128 < s143;
             let s146: u128 = s115 & 0x80000000u128;
             let s147: u128 = s146 | 0x3f800000u128;
             let s150: u128 = if s144 { s147 } else { s115 };
@@ -123149,7 +123149,7 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s207: u128 = (w >> 2) & 0x7;
             let s208: u128 = (w >> 0) & 0x3;
             let s210: u128 = (w >> 6) & 0x1;
-            let s211: u128 = rt::shl(s210, (1i128), 2);
+            let s211: u128 = rt::shl(s210, 1i128, 2);
             let s212: u128 = s211.wrapping_add(0x0u128) & 0x3;
             let s213: u128 = (w >> 5) & 0x1;
             let s214: bool = s213 == 0x1u128;
@@ -123170,14 +123170,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s232: u128 = (s222 >> 31) & 0x1;
             let s233: bool = s232 == 0x1u128;
             let s237: i128 = s222 as i128;
-            let s238: bool = (1065353216i128) < s237;
+            let s238: bool = 1065353216i128 < s237;
             let s242: u128 = if s238 { 0x3f800000u128 } else { s222 };
             let s243: u128 = if s233 { 0x0u128 } else { s242 };
             let v246 = b.konst(Width::new(2), 0x3);
             let v247 = b.cmp(CmpOp::Eq, v221, v246);
             let s249: u128 = s222 & 0x7fffffffu128;
             let s250: i128 = s249 as i128;
-            let s251: bool = (1065353216i128) < s250;
+            let s251: bool = 1065353216i128 < s250;
             let s253: u128 = s222 & 0x80000000u128;
             let s254: u128 = s253 | 0x3f800000u128;
             let s257: u128 = if s251 { s254 } else { s222 };
@@ -123195,7 +123195,7 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s271: u128 = (w >> 2) & 0x7;
             let s272: u128 = (w >> 0) & 0x3;
             let s274: u128 = (w >> 6) & 0x1;
-            let s275: u128 = rt::shl(s274, (1i128), 2);
+            let s275: u128 = rt::shl(s274, 1i128, 2);
             let s276: u128 = s275.wrapping_add(0x1u128) & 0x3;
             let s277: u128 = (w >> 5) & 0x1;
             let s278: bool = s277 == 0x1u128;
@@ -123216,14 +123216,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s296: u128 = (s286 >> 31) & 0x1;
             let s297: bool = s296 == 0x1u128;
             let s301: i128 = s286 as i128;
-            let s302: bool = (1065353216i128) < s301;
+            let s302: bool = 1065353216i128 < s301;
             let s306: u128 = if s302 { 0x3f800000u128 } else { s286 };
             let s307: u128 = if s297 { 0x0u128 } else { s306 };
             let v310 = b.konst(Width::new(2), 0x3);
             let v311 = b.cmp(CmpOp::Eq, v285, v310);
             let s313: u128 = s286 & 0x7fffffffu128;
             let s314: i128 = s313 as i128;
-            let s315: bool = (1065353216i128) < s314;
+            let s315: bool = 1065353216i128 < s314;
             let s317: u128 = s286 & 0x80000000u128;
             let s318: u128 = s317 | 0x3f800000u128;
             let s321: u128 = if s315 { s318 } else { s286 };
@@ -123400,14 +123400,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s329: u128 = (s319 >> 31) & 0x1;
             let s330: bool = s329 == 0x1u128;
             let s334: i128 = s319 as i128;
-            let s335: bool = (1065353216i128) < s334;
+            let s335: bool = 1065353216i128 < s334;
             let s339: u128 = if s335 { 0x3f800000u128 } else { s319 };
             let s340: u128 = if s330 { 0x0u128 } else { s339 };
             let v343 = b.konst(Width::new(2), 0x3);
             let v344 = b.cmp(CmpOp::Eq, v318, v343);
             let s346: u128 = s319 & 0x7fffffffu128;
             let s347: i128 = s346 as i128;
-            let s348: bool = (1065353216i128) < s347;
+            let s348: bool = 1065353216i128 < s347;
             let s350: u128 = s319 & 0x80000000u128;
             let s351: u128 = s350 | 0x3f800000u128;
             let s354: u128 = if s348 { s351 } else { s319 };
@@ -123445,14 +123445,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s392: u128 = (s382 >> 31) & 0x1;
             let s393: bool = s392 == 0x1u128;
             let s397: i128 = s382 as i128;
-            let s398: bool = (1065353216i128) < s397;
+            let s398: bool = 1065353216i128 < s397;
             let s402: u128 = if s398 { 0x3f800000u128 } else { s382 };
             let s403: u128 = if s393 { 0x0u128 } else { s402 };
             let v406 = b.konst(Width::new(2), 0x3);
             let v407 = b.cmp(CmpOp::Eq, v381, v406);
             let s409: u128 = s382 & 0x7fffffffu128;
             let s410: i128 = s409 as i128;
-            let s411: bool = (1065353216i128) < s410;
+            let s411: bool = 1065353216i128 < s410;
             let s413: u128 = s382 & 0x80000000u128;
             let s414: u128 = s413 | 0x3f800000u128;
             let s417: u128 = if s411 { s414 } else { s382 };
@@ -123490,14 +123490,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s455: u128 = (s445 >> 31) & 0x1;
             let s456: bool = s455 == 0x1u128;
             let s460: i128 = s445 as i128;
-            let s461: bool = (1065353216i128) < s460;
+            let s461: bool = 1065353216i128 < s460;
             let s465: u128 = if s461 { 0x3f800000u128 } else { s445 };
             let s466: u128 = if s456 { 0x0u128 } else { s465 };
             let v469 = b.konst(Width::new(2), 0x3);
             let v470 = b.cmp(CmpOp::Eq, v444, v469);
             let s472: u128 = s445 & 0x7fffffffu128;
             let s473: i128 = s472 as i128;
-            let s474: bool = (1065353216i128) < s473;
+            let s474: bool = 1065353216i128 < s473;
             let s476: u128 = s445 & 0x80000000u128;
             let s477: u128 = s476 | 0x3f800000u128;
             let s480: u128 = if s474 { s477 } else { s445 };
@@ -123713,14 +123713,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s424: u128 = (s414 >> 31) & 0x1;
             let s425: bool = s424 == 0x1u128;
             let s429: i128 = s414 as i128;
-            let s430: bool = (1065353216i128) < s429;
+            let s430: bool = 1065353216i128 < s429;
             let s434: u128 = if s430 { 0x3f800000u128 } else { s414 };
             let s435: u128 = if s425 { 0x0u128 } else { s434 };
             let v438 = b.konst(Width::new(2), 0x3);
             let v439 = b.cmp(CmpOp::Eq, v413, v438);
             let s441: u128 = s414 & 0x7fffffffu128;
             let s442: i128 = s441 as i128;
-            let s443: bool = (1065353216i128) < s442;
+            let s443: bool = 1065353216i128 < s442;
             let s445: u128 = s414 & 0x80000000u128;
             let s446: u128 = s445 | 0x3f800000u128;
             let s449: u128 = if s443 { s446 } else { s414 };
@@ -123756,14 +123756,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s486: u128 = (s476 >> 31) & 0x1;
             let s487: bool = s486 == 0x1u128;
             let s491: i128 = s476 as i128;
-            let s492: bool = (1065353216i128) < s491;
+            let s492: bool = 1065353216i128 < s491;
             let s496: u128 = if s492 { 0x3f800000u128 } else { s476 };
             let s497: u128 = if s487 { 0x0u128 } else { s496 };
             let v500 = b.konst(Width::new(2), 0x3);
             let v501 = b.cmp(CmpOp::Eq, v475, v500);
             let s503: u128 = s476 & 0x7fffffffu128;
             let s504: i128 = s503 as i128;
-            let s505: bool = (1065353216i128) < s504;
+            let s505: bool = 1065353216i128 < s504;
             let s507: u128 = s476 & 0x80000000u128;
             let s508: u128 = s507 | 0x3f800000u128;
             let s511: u128 = if s505 { s508 } else { s476 };
@@ -123799,14 +123799,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s548: u128 = (s538 >> 31) & 0x1;
             let s549: bool = s548 == 0x1u128;
             let s553: i128 = s538 as i128;
-            let s554: bool = (1065353216i128) < s553;
+            let s554: bool = 1065353216i128 < s553;
             let s558: u128 = if s554 { 0x3f800000u128 } else { s538 };
             let s559: u128 = if s549 { 0x0u128 } else { s558 };
             let v562 = b.konst(Width::new(2), 0x3);
             let v563 = b.cmp(CmpOp::Eq, v537, v562);
             let s565: u128 = s538 & 0x7fffffffu128;
             let s566: i128 = s565 as i128;
-            let s567: bool = (1065353216i128) < s566;
+            let s567: bool = 1065353216i128 < s566;
             let s569: u128 = s538 & 0x80000000u128;
             let s570: u128 = s569 | 0x3f800000u128;
             let s573: u128 = if s567 { s570 } else { s538 };
@@ -123842,14 +123842,14 @@ pub(super) fn Vcst(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s610: u128 = (s600 >> 31) & 0x1;
             let s611: bool = s610 == 0x1u128;
             let s615: i128 = s600 as i128;
-            let s616: bool = (1065353216i128) < s615;
+            let s616: bool = 1065353216i128 < s615;
             let s620: u128 = if s616 { 0x3f800000u128 } else { s600 };
             let s621: u128 = if s611 { 0x0u128 } else { s620 };
             let v624 = b.konst(Width::new(2), 0x3);
             let v625 = b.cmp(CmpOp::Eq, v599, v624);
             let s627: u128 = s600 & 0x7fffffffu128;
             let s628: i128 = s627 as i128;
-            let s629: bool = (1065353216i128) < s628;
+            let s629: bool = 1065353216i128 < s628;
             let s631: u128 = s600 & 0x80000000u128;
             let s632: u128 = s631 | 0x3f800000u128;
             let s635: u128 = if s629 { s632 } else { s600 };
@@ -124060,7 +124060,7 @@ pub(super) fn Vcmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[14] = (w >> 10) & 0x7;
             su[15] = (w >> 8) & 0x3;
             su[17] = (w >> 14) & 0x1;
-            su[18] = rt::shl(su[17], (1i128), 2);
+            su[18] = rt::shl(su[17], 1i128, 2);
             su[19] = su[18].wrapping_add(0x0u128) & 0x3;
             su[20] = (w >> 13) & 0x1;
             sb[21] = su[20] == 0x1u128;
@@ -124075,7 +124075,7 @@ pub(super) fn Vcmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[31] = (w >> 10) & 0x7;
             su[32] = (w >> 8) & 0x3;
             su[34] = (w >> 14) & 0x1;
-            su[35] = rt::shl(su[34], (1i128), 2);
+            su[35] = rt::shl(su[34], 1i128, 2);
             su[36] = su[35].wrapping_add(0x1u128) & 0x3;
             su[37] = (w >> 13) & 0x1;
             sb[38] = su[37] == 0x1u128;
@@ -124218,7 +124218,7 @@ pub(super) fn Vcmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[238] = (w >> 2) & 0x7;
             su[239] = (w >> 0) & 0x3;
             su[241] = (w >> 6) & 0x1;
-            su[242] = rt::shl(su[241], (1i128), 2);
+            su[242] = rt::shl(su[241], 1i128, 2);
             su[243] = su[242].wrapping_add(0x0u128) & 0x3;
             su[244] = (w >> 5) & 0x1;
             sb[245] = su[244] == 0x1u128;
@@ -124233,7 +124233,7 @@ pub(super) fn Vcmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[255] = (w >> 2) & 0x7;
             su[256] = (w >> 0) & 0x3;
             su[258] = (w >> 6) & 0x1;
-            su[259] = rt::shl(su[258], (1i128), 2);
+            su[259] = rt::shl(su[258], 1i128, 2);
             su[260] = su[259].wrapping_add(0x1u128) & 0x3;
             su[261] = (w >> 5) & 0x1;
             sb[262] = su[261] == 0x1u128;
@@ -124290,7 +124290,7 @@ pub(super) fn Vcmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[324] = (w >> 2) & 0x7;
             su[325] = (w >> 0) & 0x3;
             su[327] = (w >> 6) & 0x1;
-            su[328] = rt::shl(su[327], (1i128), 2);
+            su[328] = rt::shl(su[327], 1i128, 2);
             su[329] = su[328].wrapping_add(0x0u128) & 0x3;
             su[330] = (w >> 5) & 0x1;
             sb[331] = su[330] == 0x1u128;
@@ -124342,7 +124342,7 @@ pub(super) fn Vcmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             su[396] = (w >> 2) & 0x7;
             su[397] = (w >> 0) & 0x3;
             su[399] = (w >> 6) & 0x1;
-            su[400] = rt::shl(su[399], (1i128), 2);
+            su[400] = rt::shl(su[399], 1i128, 2);
             su[401] = su[400].wrapping_add(0x1u128) & 0x3;
             su[402] = (w >> 5) & 0x1;
             sb[403] = su[402] == 0x1u128;

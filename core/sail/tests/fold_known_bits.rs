@@ -82,3 +82,22 @@ fn known_bits_that_agree_leave_the_comparison_to_the_unknown_ones() {
     assert!(c.contains("st.mark(1)"), "{c}");
     assert!(c.contains("st.mark(2)"), "{c}");
 }
+
+#[test]
+fn integer_atoms_preserve_method_and_cast_precedence() {
+    use relift_sail::ir::{cast, method};
+
+    let m = Model::default();
+    let g: Gen<'_, Plain> = Gen::new(&m, 0, 0);
+    let int = |n| g.se(&V::Int(n)).unwrap();
+    assert_eq!(int(-1).to_string(), "(-1i128)");
+    assert_eq!(method(int(-1), "abs", vec![]).to_string(), "(-1i128).abs()");
+    assert_eq!(cast(int(-1), "u32").to_string(), "(-1i128) as u32");
+    assert_eq!(int(0).to_string(), "0i128");
+    assert_eq!(
+        method(int(2), "wrapping_add", vec![int(1)]).to_string(),
+        "2i128.wrapping_add(1i128)"
+    );
+    let member = g.se(&V::Enum("Mode".into(), 3)).unwrap();
+    assert_eq!(cast(member, "u32").to_string(), "3i128 as u32");
+}

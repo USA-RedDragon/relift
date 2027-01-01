@@ -40,7 +40,7 @@ pub(super) fn LDAXP_LP32_ldstexclp(
         return Err(LiftError::Unpredictable(ENC));
     }
     let s9: bool = !s8;
-    let s10: bool = s4 == (31i128);
+    let s10: bool = s4 == 31i128;
     v[12] = st.sp_read(b);
     v[15] = st.x_read(b, s4 as u32, 64);
     v[16] = if s10 { v[12] } else { v[15] };
@@ -86,7 +86,7 @@ pub(super) fn LDAXP_LP64_ldstexclp(
         return Err(LiftError::Unpredictable(ENC));
     }
     let s9: bool = !s8;
-    let s10: bool = s4 == (31i128);
+    let s10: bool = s4 == 31i128;
     v[12] = st.sp_read(b);
     v[15] = st.x_read(b, s4 as u32, 64);
     v[16] = if s10 { v[12] } else { v[15] };
@@ -134,13 +134,13 @@ pub(super) fn LDNP_32_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -186,13 +186,13 @@ pub(super) fn LDNP_64_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -238,13 +238,13 @@ pub(super) fn LDNP_D_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -290,13 +290,13 @@ pub(super) fn LDNP_Q_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -342,13 +342,13 @@ pub(super) fn LDNP_S_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -394,13 +394,13 @@ pub(super) fn LDPSW_64_ldstpair_off(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -448,11 +448,11 @@ pub(super) fn LDPSW_64_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
@@ -465,7 +465,7 @@ pub(super) fn LDPSW_64_ldstpair_post(
     }
     let s18: bool = !s16;
     let s19: bool = s15 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -491,7 +491,7 @@ pub(super) fn LDPSW_64_ldstpair_post(
     }
     v[35] = b.konst(Width::new(64), s9);
     v[36] = b.bin(BinOp::Add, v[26], v[35]);
-    let s37: bool = s5 == (31i128);
+    let s37: bool = s5 == 31i128;
     let s38: bool = s19 && s37;
     if s38 {
         st.sp_set(b, v[36], None);
@@ -524,11 +524,11 @@ pub(super) fn LDPSW_64_ldstpair_pre(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
@@ -541,7 +541,7 @@ pub(super) fn LDPSW_64_ldstpair_pre(
     }
     let s18: bool = !s16;
     let s19: bool = s15 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -566,7 +566,7 @@ pub(super) fn LDPSW_64_ldstpair_pre(
     if s19 {
         st.x_set(b, s7 as u32, v[36], None);
     }
-    let s37: bool = s5 == (31i128);
+    let s37: bool = s5 == 31i128;
     let s38: bool = s19 && s37;
     if s38 {
         st.sp_set(b, v[28], None);
@@ -599,13 +599,13 @@ pub(super) fn LDP_32_ldstpair_off(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -651,11 +651,11 @@ pub(super) fn LDP_32_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
@@ -668,7 +668,7 @@ pub(super) fn LDP_32_ldstpair_post(
     }
     let s18: bool = !s16;
     let s19: bool = s15 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -692,7 +692,7 @@ pub(super) fn LDP_32_ldstpair_post(
     }
     v[33] = b.konst(Width::new(64), s9);
     v[34] = b.bin(BinOp::Add, v[26], v[33]);
-    let s35: bool = s5 == (31i128);
+    let s35: bool = s5 == 31i128;
     let s36: bool = s19 && s35;
     if s36 {
         st.sp_set(b, v[34], None);
@@ -725,11 +725,11 @@ pub(super) fn LDP_32_ldstpair_pre(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
@@ -742,7 +742,7 @@ pub(super) fn LDP_32_ldstpair_pre(
     }
     let s18: bool = !s16;
     let s19: bool = s15 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -765,7 +765,7 @@ pub(super) fn LDP_32_ldstpair_pre(
     if s19 {
         st.x_set(b, s7 as u32, v[34], None);
     }
-    let s35: bool = s5 == (31i128);
+    let s35: bool = s5 == 31i128;
     let s36: bool = s19 && s35;
     if s36 {
         st.sp_set(b, v[28], None);
@@ -798,13 +798,13 @@ pub(super) fn LDP_64_ldstpair_off(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -850,11 +850,11 @@ pub(super) fn LDP_64_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
@@ -867,7 +867,7 @@ pub(super) fn LDP_64_ldstpair_post(
     }
     let s18: bool = !s16;
     let s19: bool = s15 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -891,7 +891,7 @@ pub(super) fn LDP_64_ldstpair_post(
     }
     v[33] = b.konst(Width::new(64), s9);
     v[34] = b.bin(BinOp::Add, v[26], v[33]);
-    let s35: bool = s5 == (31i128);
+    let s35: bool = s5 == 31i128;
     let s36: bool = s19 && s35;
     if s36 {
         st.sp_set(b, v[34], None);
@@ -924,11 +924,11 @@ pub(super) fn LDP_64_ldstpair_pre(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
@@ -941,7 +941,7 @@ pub(super) fn LDP_64_ldstpair_pre(
     }
     let s18: bool = !s16;
     let s19: bool = s15 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -964,7 +964,7 @@ pub(super) fn LDP_64_ldstpair_pre(
     if s19 {
         st.x_set(b, s7 as u32, v[34], None);
     }
-    let s35: bool = s5 == (31i128);
+    let s35: bool = s5 == 31i128;
     let s36: bool = s19 && s35;
     if s36 {
         st.sp_set(b, v[28], None);
@@ -993,13 +993,13 @@ pub(super) fn LDP_D_ldstpair_off(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -1045,13 +1045,13 @@ pub(super) fn LDP_D_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s10: bool = s6 == s7;
     if s10 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s11: bool = !s10;
-    let s12: bool = s5 == (31i128);
+    let s12: bool = s5 == 31i128;
     v[14] = st.sp_read(b);
     v[17] = st.x_read(b, s5 as u32, 64);
     v[18] = if s12 { v[14] } else { v[17] };
@@ -1075,7 +1075,7 @@ pub(super) fn LDP_D_ldstpair_post(
     }
     v[25] = b.konst(Width::new(64), s9);
     v[26] = b.bin(BinOp::Add, v[18], v[25]);
-    let s27: bool = s5 == (31i128);
+    let s27: bool = s5 == 31i128;
     let s28: bool = s11 && s27;
     if s28 {
         st.sp_set(b, v[26], None);
@@ -1104,13 +1104,13 @@ pub(super) fn LDP_D_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s10: bool = s6 == s7;
     if s10 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s11: bool = !s10;
-    let s12: bool = s5 == (31i128);
+    let s12: bool = s5 == 31i128;
     v[14] = st.sp_read(b);
     v[17] = st.x_read(b, s5 as u32, 64);
     v[18] = if s12 { v[14] } else { v[17] };
@@ -1133,7 +1133,7 @@ pub(super) fn LDP_D_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s11 {
         st.v_set(b, s7 as u32, v[26], None);
     }
-    let s27: bool = s5 == (31i128);
+    let s27: bool = s5 == 31i128;
     let s28: bool = s11 && s27;
     if s28 {
         st.sp_set(b, v[20], None);
@@ -1162,13 +1162,13 @@ pub(super) fn LDP_Q_ldstpair_off(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -1214,13 +1214,13 @@ pub(super) fn LDP_Q_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
     let s10: bool = s6 == s7;
     if s10 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s11: bool = !s10;
-    let s12: bool = s5 == (31i128);
+    let s12: bool = s5 == 31i128;
     v[14] = st.sp_read(b);
     v[17] = st.x_read(b, s5 as u32, 64);
     v[18] = if s12 { v[14] } else { v[17] };
@@ -1244,7 +1244,7 @@ pub(super) fn LDP_Q_ldstpair_post(
     }
     v[25] = b.konst(Width::new(64), s9);
     v[26] = b.bin(BinOp::Add, v[18], v[25]);
-    let s27: bool = s5 == (31i128);
+    let s27: bool = s5 == 31i128;
     let s28: bool = s11 && s27;
     if s28 {
         st.sp_set(b, v[26], None);
@@ -1273,13 +1273,13 @@ pub(super) fn LDP_Q_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
     let s10: bool = s6 == s7;
     if s10 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s11: bool = !s10;
-    let s12: bool = s5 == (31i128);
+    let s12: bool = s5 == 31i128;
     v[14] = st.sp_read(b);
     v[17] = st.x_read(b, s5 as u32, 64);
     v[18] = if s12 { v[14] } else { v[17] };
@@ -1302,7 +1302,7 @@ pub(super) fn LDP_Q_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s11 {
         st.v_set(b, s7 as u32, v[26], None);
     }
-    let s27: bool = s5 == (31i128);
+    let s27: bool = s5 == 31i128;
     let s28: bool = s11 && s27;
     if s28 {
         st.sp_set(b, v[20], None);
@@ -1331,13 +1331,13 @@ pub(super) fn LDP_S_ldstpair_off(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s11: bool = s6 == s7;
     if s11 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s12: bool = !s11;
-    let s13: bool = s5 == (31i128);
+    let s13: bool = s5 == 31i128;
     v[15] = st.sp_read(b);
     v[18] = st.x_read(b, s5 as u32, 64);
     v[19] = if s13 { v[15] } else { v[18] };
@@ -1383,13 +1383,13 @@ pub(super) fn LDP_S_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s7;
     if s10 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s11: bool = !s10;
-    let s12: bool = s5 == (31i128);
+    let s12: bool = s5 == 31i128;
     v[14] = st.sp_read(b);
     v[17] = st.x_read(b, s5 as u32, 64);
     v[18] = if s12 { v[14] } else { v[17] };
@@ -1413,7 +1413,7 @@ pub(super) fn LDP_S_ldstpair_post(
     }
     v[25] = b.konst(Width::new(64), s9);
     v[26] = b.bin(BinOp::Add, v[18], v[25]);
-    let s27: bool = s5 == (31i128);
+    let s27: bool = s5 == 31i128;
     let s28: bool = s11 && s27;
     if s28 {
         st.sp_set(b, v[26], None);
@@ -1442,13 +1442,13 @@ pub(super) fn LDP_S_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s7;
     if s10 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s11: bool = !s10;
-    let s12: bool = s5 == (31i128);
+    let s12: bool = s5 == 31i128;
     v[14] = st.sp_read(b);
     v[17] = st.x_read(b, s5 as u32, 64);
     v[18] = if s12 { v[14] } else { v[17] };
@@ -1471,7 +1471,7 @@ pub(super) fn LDP_S_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s11 {
         st.v_set(b, s7 as u32, v[26], None);
     }
-    let s27: bool = s5 == (31i128);
+    let s27: bool = s5 == 31i128;
     let s28: bool = s11 && s27;
     if s28 {
         st.sp_set(b, v[20], None);
@@ -1506,9 +1506,9 @@ pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
     let s13: bool = s9 == s8;
-    let s14: bool = s9 != (31i128);
+    let s14: bool = s9 != 31i128;
     let s15: bool = s13 && s14;
     let s16: bool = s7 && s15;
     if s16 {
@@ -1516,7 +1516,7 @@ pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     }
     let s17: bool = !s15;
     let s18: bool = s7 && s17;
-    let s19: bool = s9 == (31i128);
+    let s19: bool = s9 == 31i128;
     v[21] = st.sp_read(b);
     v[24] = st.x_read(b, s9 as u32, 64);
     v[25] = if s19 { v[21] } else { v[24] };
@@ -1556,7 +1556,7 @@ pub(super) fn LDRAA_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s18 {
         st.x_set(b, s8 as u32, v[103], None);
     }
-    let s104: bool = s9 == (31i128);
+    let s104: bool = s9 == 31i128;
     let s105: bool = s18 && s104;
     if s105 {
         st.sp_set(b, v[102], None);
@@ -1595,9 +1595,9 @@ pub(super) fn LDRAA_64W_ldst_pac_va47d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
     let s13: bool = s9 == s8;
-    let s14: bool = s9 != (31i128);
+    let s14: bool = s9 != 31i128;
     let s15: bool = s13 && s14;
     let s16: bool = s7 && s15;
     if s16 {
@@ -1605,7 +1605,7 @@ pub(super) fn LDRAA_64W_ldst_pac_va47d(
     }
     let s17: bool = !s15;
     let s18: bool = s7 && s17;
-    let s19: bool = s9 == (31i128);
+    let s19: bool = s9 == 31i128;
     v[21] = st.sp_read(b);
     v[24] = st.x_read(b, s9 as u32, 64);
     v[25] = if s19 { v[21] } else { v[24] };
@@ -1645,7 +1645,7 @@ pub(super) fn LDRAA_64W_ldst_pac_va47d(
     if s18 {
         st.x_set(b, s8 as u32, v[98], None);
     }
-    let s99: bool = s9 == (31i128);
+    let s99: bool = s9 == 31i128;
     let s100: bool = s18 && s99;
     if s100 {
         st.sp_set(b, v[97], None);
@@ -1684,9 +1684,9 @@ pub(super) fn LDRAA_64W_ldst_pac_va39d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
     let s13: bool = s9 == s8;
-    let s14: bool = s9 != (31i128);
+    let s14: bool = s9 != 31i128;
     let s15: bool = s13 && s14;
     let s16: bool = s7 && s15;
     if s16 {
@@ -1694,7 +1694,7 @@ pub(super) fn LDRAA_64W_ldst_pac_va39d(
     }
     let s17: bool = !s15;
     let s18: bool = s7 && s17;
-    let s19: bool = s9 == (31i128);
+    let s19: bool = s9 == 31i128;
     v[21] = st.sp_read(b);
     v[24] = st.x_read(b, s9 as u32, 64);
     v[25] = if s19 { v[21] } else { v[24] };
@@ -1734,7 +1734,7 @@ pub(super) fn LDRAA_64W_ldst_pac_va39d(
     if s18 {
         st.x_set(b, s8 as u32, v[98], None);
     }
-    let s99: bool = s9 == (31i128);
+    let s99: bool = s9 == 31i128;
     let s100: bool = s18 && s99;
     if s100 {
         st.sp_set(b, v[97], None);
@@ -1769,8 +1769,8 @@ pub(super) fn LDRAA_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
-    let s14: bool = s9 == (31i128);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
+    let s14: bool = s9 == 31i128;
     v[16] = st.sp_read(b);
     v[19] = st.x_read(b, s9 as u32, 64);
     v[20] = if s14 { v[16] } else { v[19] };
@@ -1839,8 +1839,8 @@ pub(super) fn LDRAA_64_ldst_pac_va47d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
-    let s14: bool = s9 == (31i128);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
+    let s14: bool = s9 == 31i128;
     v[16] = st.sp_read(b);
     v[19] = st.x_read(b, s9 as u32, 64);
     v[20] = if s14 { v[16] } else { v[19] };
@@ -1909,8 +1909,8 @@ pub(super) fn LDRAA_64_ldst_pac_va39d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
-    let s14: bool = s9 == (31i128);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
+    let s14: bool = s9 == 31i128;
     v[16] = st.sp_read(b);
     v[19] = st.x_read(b, s9 as u32, 64);
     v[20] = if s14 { v[16] } else { v[19] };
@@ -1975,9 +1975,9 @@ pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
     let s13: bool = s9 == s8;
-    let s14: bool = s9 != (31i128);
+    let s14: bool = s9 != 31i128;
     let s15: bool = s13 && s14;
     let s16: bool = s7 && s15;
     if s16 {
@@ -1985,7 +1985,7 @@ pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     }
     let s17: bool = !s15;
     let s18: bool = s7 && s17;
-    let s19: bool = s9 == (31i128);
+    let s19: bool = s9 == 31i128;
     v[21] = st.sp_read(b);
     v[24] = st.x_read(b, s9 as u32, 64);
     v[25] = if s19 { v[21] } else { v[24] };
@@ -2025,7 +2025,7 @@ pub(super) fn LDRAB_64W_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s18 {
         st.x_set(b, s8 as u32, v[103], None);
     }
-    let s104: bool = s9 == (31i128);
+    let s104: bool = s9 == 31i128;
     let s105: bool = s18 && s104;
     if s105 {
         st.sp_set(b, v[102], None);
@@ -2064,9 +2064,9 @@ pub(super) fn LDRAB_64W_ldst_pac_va47d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
     let s13: bool = s9 == s8;
-    let s14: bool = s9 != (31i128);
+    let s14: bool = s9 != 31i128;
     let s15: bool = s13 && s14;
     let s16: bool = s7 && s15;
     if s16 {
@@ -2074,7 +2074,7 @@ pub(super) fn LDRAB_64W_ldst_pac_va47d(
     }
     let s17: bool = !s15;
     let s18: bool = s7 && s17;
-    let s19: bool = s9 == (31i128);
+    let s19: bool = s9 == 31i128;
     v[21] = st.sp_read(b);
     v[24] = st.x_read(b, s9 as u32, 64);
     v[25] = if s19 { v[21] } else { v[24] };
@@ -2114,7 +2114,7 @@ pub(super) fn LDRAB_64W_ldst_pac_va47d(
     if s18 {
         st.x_set(b, s8 as u32, v[98], None);
     }
-    let s99: bool = s9 == (31i128);
+    let s99: bool = s9 == 31i128;
     let s100: bool = s18 && s99;
     if s100 {
         st.sp_set(b, v[97], None);
@@ -2153,9 +2153,9 @@ pub(super) fn LDRAB_64W_ldst_pac_va39d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
     let s13: bool = s9 == s8;
-    let s14: bool = s9 != (31i128);
+    let s14: bool = s9 != 31i128;
     let s15: bool = s13 && s14;
     let s16: bool = s7 && s15;
     if s16 {
@@ -2163,7 +2163,7 @@ pub(super) fn LDRAB_64W_ldst_pac_va39d(
     }
     let s17: bool = !s15;
     let s18: bool = s7 && s17;
-    let s19: bool = s9 == (31i128);
+    let s19: bool = s9 == 31i128;
     v[21] = st.sp_read(b);
     v[24] = st.x_read(b, s9 as u32, 64);
     v[25] = if s19 { v[21] } else { v[24] };
@@ -2203,7 +2203,7 @@ pub(super) fn LDRAB_64W_ldst_pac_va39d(
     if s18 {
         st.x_set(b, s8 as u32, v[98], None);
     }
-    let s99: bool = s9 == (31i128);
+    let s99: bool = s9 == 31i128;
     let s100: bool = s18 && s99;
     if s100 {
         st.sp_set(b, v[97], None);
@@ -2238,8 +2238,8 @@ pub(super) fn LDRAB_64_ldst_pac(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
-    let s14: bool = s9 == (31i128);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
+    let s14: bool = s9 == 31i128;
     v[16] = st.sp_read(b);
     v[19] = st.x_read(b, s9 as u32, 64);
     v[20] = if s14 { v[16] } else { v[19] };
@@ -2308,8 +2308,8 @@ pub(super) fn LDRAB_64_ldst_pac_va47d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
-    let s14: bool = s9 == (31i128);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
+    let s14: bool = s9 == 31i128;
     v[16] = st.sp_read(b);
     v[19] = st.x_read(b, s9 as u32, 64);
     v[20] = if s14 { v[16] } else { v[19] };
@@ -2378,8 +2378,8 @@ pub(super) fn LDRAB_64_ldst_pac_va39d(
     let s9: i128 = s2 as i128;
     let s10: u128 = (s4 << 9) | s3;
     let s11: u128 = rt::sext(s10, 10, 64);
-    let s12: u128 = rt::shl(s11, (3i128), 64);
-    let s14: bool = s9 == (31i128);
+    let s12: u128 = rt::shl(s11, 3i128, 64);
+    let s14: bool = s9 == 31i128;
     v[16] = st.sp_read(b);
     v[19] = st.x_read(b, s9 as u32, 64);
     v[20] = if s14 { v[16] } else { v[19] };
@@ -2441,7 +2441,7 @@ pub(super) fn LDRB_32BL_ldst_regoff(
     let s8: i128 = s1 as i128;
     let s9: i128 = s4 as i128;
     v[10] = st.x_read(b, s9 as u32, 64);
-    let s11: bool = s7 == (31i128);
+    let s11: bool = s7 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s7 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -2484,7 +2484,7 @@ pub(super) fn LDRB_32B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T50);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -2515,7 +2515,7 @@ pub(super) fn LDRB_32B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T51);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -2533,7 +2533,7 @@ pub(super) fn LDRB_32B_ldst_regoff(
             let s8: i128 = s1 as i128;
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
-            let s11: bool = s7 == (31i128);
+            let s11: bool = s7 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s7 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -2566,13 +2566,13 @@ pub(super) fn LDRB_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -2587,7 +2587,7 @@ pub(super) fn LDRB_32_ldst_immpost(
     }
     v[20] = b.konst(Width::new(64), s4);
     v[21] = b.bin(BinOp::Add, v[17], v[20]);
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[21], None);
@@ -2619,13 +2619,13 @@ pub(super) fn LDRB_32_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -2640,7 +2640,7 @@ pub(super) fn LDRB_32_ldst_immpre(
     if s10 {
         st.x_set(b, s6 as u32, v[21], None);
     }
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[19], None);
@@ -2664,10 +2664,10 @@ pub(super) fn LDRB_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (0i128), 64);
+    let s4: u128 = rt::shl(s3, 0i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -2698,13 +2698,13 @@ pub(super) fn LDRH_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -2719,7 +2719,7 @@ pub(super) fn LDRH_32_ldst_immpost(
     }
     v[20] = b.konst(Width::new(64), s4);
     v[21] = b.bin(BinOp::Add, v[17], v[20]);
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[21], None);
@@ -2751,13 +2751,13 @@ pub(super) fn LDRH_32_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -2772,7 +2772,7 @@ pub(super) fn LDRH_32_ldst_immpre(
     if s10 {
         st.x_set(b, s6 as u32, v[21], None);
     }
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[19], None);
@@ -2796,10 +2796,10 @@ pub(super) fn LDRH_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (1i128), 64);
+    let s4: u128 = rt::shl(s3, 1i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -2851,7 +2851,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -2870,7 +2870,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T53);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -2888,7 +2888,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -2907,7 +2907,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -2942,7 +2942,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -2961,7 +2961,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T56);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -2979,7 +2979,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -2998,7 +2998,7 @@ pub(super) fn LDRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -3031,7 +3031,7 @@ pub(super) fn LDRSB_32BL_ldst_regoff(
     let s8: i128 = s1 as i128;
     let s9: i128 = s4 as i128;
     v[10] = st.x_read(b, s9 as u32, 64);
-    let s11: bool = s7 == (31i128);
+    let s11: bool = s7 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s7 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -3074,7 +3074,7 @@ pub(super) fn LDRSB_32B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T50);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -3105,7 +3105,7 @@ pub(super) fn LDRSB_32B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T51);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -3123,7 +3123,7 @@ pub(super) fn LDRSB_32B_ldst_regoff(
             let s8: i128 = s1 as i128;
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
-            let s11: bool = s7 == (31i128);
+            let s11: bool = s7 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s7 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -3156,13 +3156,13 @@ pub(super) fn LDRSB_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3177,7 +3177,7 @@ pub(super) fn LDRSB_32_ldst_immpost(
     }
     v[20] = b.konst(Width::new(64), s4);
     v[21] = b.bin(BinOp::Add, v[17], v[20]);
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[21], None);
@@ -3209,13 +3209,13 @@ pub(super) fn LDRSB_32_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3230,7 +3230,7 @@ pub(super) fn LDRSB_32_ldst_immpre(
     if s10 {
         st.x_set(b, s6 as u32, v[21], None);
     }
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[19], None);
@@ -3254,10 +3254,10 @@ pub(super) fn LDRSB_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (0i128), 64);
+    let s4: u128 = rt::shl(s3, 0i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -3288,7 +3288,7 @@ pub(super) fn LDRSB_64BL_ldst_regoff(
     let s8: i128 = s1 as i128;
     let s9: i128 = s4 as i128;
     v[10] = st.x_read(b, s9 as u32, 64);
-    let s11: bool = s7 == (31i128);
+    let s11: bool = s7 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s7 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -3331,7 +3331,7 @@ pub(super) fn LDRSB_64B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T50);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -3362,7 +3362,7 @@ pub(super) fn LDRSB_64B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T51);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -3380,7 +3380,7 @@ pub(super) fn LDRSB_64B_ldst_regoff(
             let s8: i128 = s1 as i128;
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
-            let s11: bool = s7 == (31i128);
+            let s11: bool = s7 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s7 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -3413,13 +3413,13 @@ pub(super) fn LDRSB_64_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3434,7 +3434,7 @@ pub(super) fn LDRSB_64_ldst_immpost(
     }
     v[20] = b.konst(Width::new(64), s4);
     v[21] = b.bin(BinOp::Add, v[17], v[20]);
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[21], None);
@@ -3466,13 +3466,13 @@ pub(super) fn LDRSB_64_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3487,7 +3487,7 @@ pub(super) fn LDRSB_64_ldst_immpre(
     if s10 {
         st.x_set(b, s6 as u32, v[21], None);
     }
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[19], None);
@@ -3511,10 +3511,10 @@ pub(super) fn LDRSB_64_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (0i128), 64);
+    let s4: u128 = rt::shl(s3, 0i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -3545,13 +3545,13 @@ pub(super) fn LDRSH_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3566,7 +3566,7 @@ pub(super) fn LDRSH_32_ldst_immpost(
     }
     v[20] = b.konst(Width::new(64), s4);
     v[21] = b.bin(BinOp::Add, v[17], v[20]);
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[21], None);
@@ -3598,13 +3598,13 @@ pub(super) fn LDRSH_32_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3619,7 +3619,7 @@ pub(super) fn LDRSH_32_ldst_immpre(
     if s10 {
         st.x_set(b, s6 as u32, v[21], None);
     }
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[19], None);
@@ -3643,10 +3643,10 @@ pub(super) fn LDRSH_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (1i128), 64);
+    let s4: u128 = rt::shl(s3, 1i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -3698,7 +3698,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -3717,7 +3717,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T53);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -3735,7 +3735,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -3754,7 +3754,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -3789,7 +3789,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -3808,7 +3808,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T56);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -3826,7 +3826,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -3845,7 +3845,7 @@ pub(super) fn LDRSH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -3878,13 +3878,13 @@ pub(super) fn LDRSH_64_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3899,7 +3899,7 @@ pub(super) fn LDRSH_64_ldst_immpost(
     }
     v[20] = b.konst(Width::new(64), s4);
     v[21] = b.bin(BinOp::Add, v[17], v[20]);
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[21], None);
@@ -3931,13 +3931,13 @@ pub(super) fn LDRSH_64_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -3952,7 +3952,7 @@ pub(super) fn LDRSH_64_ldst_immpre(
     if s10 {
         st.x_set(b, s6 as u32, v[21], None);
     }
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[19], None);
@@ -3976,10 +3976,10 @@ pub(super) fn LDRSH_64_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (1i128), 64);
+    let s4: u128 = rt::shl(s3, 1i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -4031,7 +4031,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -4050,7 +4050,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T53);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -4068,7 +4068,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -4087,7 +4087,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -4122,7 +4122,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -4141,7 +4141,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T56);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -4159,7 +4159,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -4178,7 +4178,7 @@ pub(super) fn LDRSH_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -4211,13 +4211,13 @@ pub(super) fn LDRSW_64_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -4232,7 +4232,7 @@ pub(super) fn LDRSW_64_ldst_immpost(
     }
     v[20] = b.konst(Width::new(64), s4);
     v[21] = b.bin(BinOp::Add, v[17], v[20]);
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[21], None);
@@ -4264,13 +4264,13 @@ pub(super) fn LDRSW_64_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -4285,7 +4285,7 @@ pub(super) fn LDRSW_64_ldst_immpre(
     if s10 {
         st.x_set(b, s6 as u32, v[21], None);
     }
-    let s22: bool = s5 == (31i128);
+    let s22: bool = s5 == 31i128;
     let s23: bool = s10 && s22;
     if s23 {
         st.sp_set(b, v[19], None);
@@ -4309,10 +4309,10 @@ pub(super) fn LDRSW_64_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (2i128), 64);
+    let s4: u128 = rt::shl(s3, 2i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -4364,7 +4364,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -4383,7 +4383,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T57);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -4401,7 +4401,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -4420,7 +4420,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -4455,7 +4455,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -4474,7 +4474,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T59);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -4492,7 +4492,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -4511,7 +4511,7 @@ pub(super) fn LDRSW_64_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -4565,13 +4565,13 @@ pub(super) fn LDR_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -4585,7 +4585,7 @@ pub(super) fn LDR_32_ldst_immpost(
     }
     v[19] = b.konst(Width::new(64), s4);
     v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[20], None);
@@ -4613,13 +4613,13 @@ pub(super) fn LDR_32_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -4633,7 +4633,7 @@ pub(super) fn LDR_32_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s10 {
         st.x_set(b, s6 as u32, v[20], None);
     }
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[19], None);
@@ -4657,10 +4657,10 @@ pub(super) fn LDR_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (2i128), 64);
+    let s4: u128 = rt::shl(s3, 2i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -4707,7 +4707,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -4725,7 +4725,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T57);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -4742,7 +4742,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -4760,7 +4760,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -4794,7 +4794,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -4812,7 +4812,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T59);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -4829,7 +4829,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -4847,7 +4847,7 @@ pub(super) fn LDR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -4899,13 +4899,13 @@ pub(super) fn LDR_64_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -4919,7 +4919,7 @@ pub(super) fn LDR_64_ldst_immpost(
     }
     v[19] = b.konst(Width::new(64), s4);
     v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[20], None);
@@ -4947,13 +4947,13 @@ pub(super) fn LDR_64_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -4967,7 +4967,7 @@ pub(super) fn LDR_64_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s10 {
         st.x_set(b, s6 as u32, v[20], None);
     }
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[19], None);
@@ -4991,10 +4991,10 @@ pub(super) fn LDR_64_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (3i128), 64);
+    let s4: u128 = rt::shl(s3, 3i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -5041,7 +5041,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -5059,7 +5059,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T60);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -5076,7 +5076,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -5094,7 +5094,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -5128,7 +5128,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -5146,7 +5146,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T62);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -5163,7 +5163,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -5181,7 +5181,7 @@ pub(super) fn LDR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -5229,7 +5229,7 @@ pub(super) fn LDR_BL_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s8: i128 = s1 as i128;
     let s9: i128 = s4 as i128;
     v[10] = st.x_read(b, s9 as u32, 64);
-    let s11: bool = s7 == (31i128);
+    let s11: bool = s7 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s7 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -5253,7 +5253,7 @@ pub(super) fn LDR_B_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -5261,7 +5261,7 @@ pub(super) fn LDR_B_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     st.v_set(b, s6 as u32, v[12], None);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -5286,7 +5286,7 @@ pub(super) fn LDR_B_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -5294,7 +5294,7 @@ pub(super) fn LDR_B_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = b.load(v[13], Width::new(8), Endian::Little, Order::Plain);
     st.v_set(b, s6 as u32, v[14], None);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -5316,10 +5316,10 @@ pub(super) fn LDR_B_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (0i128), 64);
+    let s4: u128 = rt::shl(s3, 0i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -5358,7 +5358,7 @@ pub(super) fn LDR_B_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T50);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -5388,7 +5388,7 @@ pub(super) fn LDR_B_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T51);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -5405,7 +5405,7 @@ pub(super) fn LDR_B_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s8: i128 = s1 as i128;
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
-            let s11: bool = s7 == (31i128);
+            let s11: bool = s7 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s7 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -5432,7 +5432,7 @@ pub(super) fn LDR_D_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -5440,7 +5440,7 @@ pub(super) fn LDR_D_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     st.v_set(b, s6 as u32, v[12], None);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -5465,7 +5465,7 @@ pub(super) fn LDR_D_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -5473,7 +5473,7 @@ pub(super) fn LDR_D_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = b.load(v[13], Width::new(64), Endian::Little, Order::Plain);
     st.v_set(b, s6 as u32, v[14], None);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -5495,10 +5495,10 @@ pub(super) fn LDR_D_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (3i128), 64);
+    let s4: u128 = rt::shl(s3, 3i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -5545,7 +5545,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -5563,7 +5563,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T60);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -5580,7 +5580,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -5598,7 +5598,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -5632,7 +5632,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -5650,7 +5650,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T62);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -5667,7 +5667,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -5685,7 +5685,7 @@ pub(super) fn LDR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -5732,7 +5732,7 @@ pub(super) fn LDR_H_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -5740,7 +5740,7 @@ pub(super) fn LDR_H_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     st.v_set(b, s6 as u32, v[12], None);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -5765,7 +5765,7 @@ pub(super) fn LDR_H_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -5773,7 +5773,7 @@ pub(super) fn LDR_H_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = b.load(v[13], Width::new(16), Endian::Little, Order::Plain);
     st.v_set(b, s6 as u32, v[14], None);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -5795,10 +5795,10 @@ pub(super) fn LDR_H_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (1i128), 64);
+    let s4: u128 = rt::shl(s3, 1i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -5845,7 +5845,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -5863,7 +5863,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T53);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -5880,7 +5880,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -5898,7 +5898,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -5932,7 +5932,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -5950,7 +5950,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T56);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -5967,7 +5967,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -5985,7 +5985,7 @@ pub(super) fn LDR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -6012,7 +6012,7 @@ pub(super) fn LDR_Q_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -6020,7 +6020,7 @@ pub(super) fn LDR_Q_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     st.v_set(b, s6 as u32, v[12], None);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -6045,7 +6045,7 @@ pub(super) fn LDR_Q_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -6053,7 +6053,7 @@ pub(super) fn LDR_Q_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = b.load(v[13], Width::new(128), Endian::Little, Order::Plain);
     st.v_set(b, s6 as u32, v[14], None);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -6075,10 +6075,10 @@ pub(super) fn LDR_Q_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (4i128), 64);
+    let s4: u128 = rt::shl(s3, 4i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6125,7 +6125,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -6143,7 +6143,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T63);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -6160,7 +6160,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -6178,7 +6178,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T64);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -6212,7 +6212,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -6230,7 +6230,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T65);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -6247,7 +6247,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -6265,7 +6265,7 @@ pub(super) fn LDR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T64);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -6312,7 +6312,7 @@ pub(super) fn LDR_S_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -6320,7 +6320,7 @@ pub(super) fn LDR_S_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     st.v_set(b, s6 as u32, v[12], None);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -6345,7 +6345,7 @@ pub(super) fn LDR_S_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -6353,7 +6353,7 @@ pub(super) fn LDR_S_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = b.load(v[13], Width::new(32), Endian::Little, Order::Plain);
     st.v_set(b, s6 as u32, v[14], None);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -6375,10 +6375,10 @@ pub(super) fn LDR_S_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (2i128), 64);
+    let s4: u128 = rt::shl(s3, 2i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6425,7 +6425,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -6443,7 +6443,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T57);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -6460,7 +6460,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -6478,7 +6478,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -6512,7 +6512,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -6530,7 +6530,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T59);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -6547,7 +6547,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -6565,7 +6565,7 @@ pub(super) fn LDR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -6616,7 +6616,7 @@ pub(super) fn LDTRB_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6646,7 +6646,7 @@ pub(super) fn LDTRH_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6676,7 +6676,7 @@ pub(super) fn LDTRSB_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6706,7 +6706,7 @@ pub(super) fn LDTRSB_64_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6736,7 +6736,7 @@ pub(super) fn LDTRSH_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6766,7 +6766,7 @@ pub(super) fn LDTRSH_64_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6796,7 +6796,7 @@ pub(super) fn LDTRSW_64_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6826,7 +6826,7 @@ pub(super) fn LDTR_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6855,7 +6855,7 @@ pub(super) fn LDTR_64_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6884,7 +6884,7 @@ pub(super) fn LDURB_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6914,7 +6914,7 @@ pub(super) fn LDURH_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6944,7 +6944,7 @@ pub(super) fn LDURSB_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -6974,7 +6974,7 @@ pub(super) fn LDURSB_64_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7004,7 +7004,7 @@ pub(super) fn LDURSH_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7034,7 +7034,7 @@ pub(super) fn LDURSH_64_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7064,7 +7064,7 @@ pub(super) fn LDURSW_64_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7094,7 +7094,7 @@ pub(super) fn LDUR_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7123,7 +7123,7 @@ pub(super) fn LDUR_64_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7152,7 +7152,7 @@ pub(super) fn LDUR_B_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7181,7 +7181,7 @@ pub(super) fn LDUR_D_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7210,7 +7210,7 @@ pub(super) fn LDUR_H_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7239,7 +7239,7 @@ pub(super) fn LDUR_Q_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7268,7 +7268,7 @@ pub(super) fn LDUR_S_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -7302,7 +7302,7 @@ pub(super) fn LDXP_LP32_ldstexclp(
         return Err(LiftError::Unpredictable(ENC));
     }
     let s9: bool = !s8;
-    let s10: bool = s4 == (31i128);
+    let s10: bool = s4 == 31i128;
     v[12] = st.sp_read(b);
     v[15] = st.x_read(b, s4 as u32, 64);
     v[16] = if s10 { v[12] } else { v[15] };
@@ -7348,7 +7348,7 @@ pub(super) fn LDXP_LP64_ldstexclp(
         return Err(LiftError::Unpredictable(ENC));
     }
     let s9: bool = !s8;
-    let s10: bool = s4 == (31i128);
+    let s10: bool = s4 == 31i128;
     v[12] = st.sp_read(b);
     v[15] = st.x_read(b, s4 as u32, 64);
     v[16] = if s10 { v[12] } else { v[15] };
@@ -7508,7 +7508,7 @@ pub(super) fn STLXP_SP32_ldstexclp(
     }
     let s13: bool = !s12;
     let s14: bool = s8 == s5;
-    let s15: bool = s5 != (31i128);
+    let s15: bool = s5 != 31i128;
     let s16: bool = s14 && s15;
     let s17: bool = s13 && s16;
     if s17 {
@@ -7516,7 +7516,7 @@ pub(super) fn STLXP_SP32_ldstexclp(
     }
     let s18: bool = !s16;
     let s19: bool = s13 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -7568,7 +7568,7 @@ pub(super) fn STLXP_SP64_ldstexclp(
     }
     let s13: bool = !s12;
     let s14: bool = s8 == s5;
-    let s15: bool = s5 != (31i128);
+    let s15: bool = s5 != 31i128;
     let s16: bool = s14 && s15;
     let s17: bool = s13 && s16;
     if s17 {
@@ -7576,7 +7576,7 @@ pub(super) fn STLXP_SP64_ldstexclp(
     }
     let s18: bool = !s16;
     let s19: bool = s13 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -7620,8 +7620,8 @@ pub(super) fn STNP_32_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -7656,8 +7656,8 @@ pub(super) fn STNP_64_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -7692,8 +7692,8 @@ pub(super) fn STNP_D_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -7728,8 +7728,8 @@ pub(super) fn STNP_Q_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -7764,8 +7764,8 @@ pub(super) fn STNP_S_ldstnapair_offs(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -7800,8 +7800,8 @@ pub(super) fn STP_32_ldstpair_off(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -7836,17 +7836,17 @@ pub(super) fn STP_32_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s15: bool = !s14;
-    let s16: bool = s5 == (31i128);
+    let s16: bool = s5 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s5 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -7862,7 +7862,7 @@ pub(super) fn STP_32_ldstpair_post(
     }
     v[29] = b.konst(Width::new(64), s9);
     v[30] = b.bin(BinOp::Add, v[22], v[29]);
-    let s31: bool = s5 == (31i128);
+    let s31: bool = s5 == 31i128;
     let s32: bool = s15 && s31;
     if s32 {
         st.sp_set(b, v[30], None);
@@ -7895,17 +7895,17 @@ pub(super) fn STP_32_ldstpair_pre(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s15: bool = !s14;
-    let s16: bool = s5 == (31i128);
+    let s16: bool = s5 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s5 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -7921,7 +7921,7 @@ pub(super) fn STP_32_ldstpair_pre(
     if s15 {
         b.store(v[30], v[26], Endian::Little, Order::Plain);
     }
-    let s31: bool = s5 == (31i128);
+    let s31: bool = s5 == 31i128;
     let s32: bool = s15 && s31;
     if s32 {
         st.sp_set(b, v[24], None);
@@ -7954,8 +7954,8 @@ pub(super) fn STP_64_ldstpair_off(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -7990,17 +7990,17 @@ pub(super) fn STP_64_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s15: bool = !s14;
-    let s16: bool = s5 == (31i128);
+    let s16: bool = s5 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s5 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -8016,7 +8016,7 @@ pub(super) fn STP_64_ldstpair_post(
     }
     v[29] = b.konst(Width::new(64), s9);
     v[30] = b.bin(BinOp::Add, v[22], v[29]);
-    let s31: bool = s5 == (31i128);
+    let s31: bool = s5 == 31i128;
     let s32: bool = s15 && s31;
     if s32 {
         st.sp_set(b, v[30], None);
@@ -8049,17 +8049,17 @@ pub(super) fn STP_64_ldstpair_pre(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
     let s10: bool = s6 == s5;
     let s11: bool = s7 == s5;
     let s12: bool = s10 || s11;
-    let s13: bool = s5 != (31i128);
+    let s13: bool = s5 != 31i128;
     let s14: bool = s12 && s13;
     if s14 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s15: bool = !s14;
-    let s16: bool = s5 == (31i128);
+    let s16: bool = s5 == 31i128;
     v[18] = st.sp_read(b);
     v[21] = st.x_read(b, s5 as u32, 64);
     v[22] = if s16 { v[18] } else { v[21] };
@@ -8075,7 +8075,7 @@ pub(super) fn STP_64_ldstpair_pre(
     if s15 {
         b.store(v[30], v[26], Endian::Little, Order::Plain);
     }
-    let s31: bool = s5 == (31i128);
+    let s31: bool = s5 == 31i128;
     let s32: bool = s15 && s31;
     if s32 {
         st.sp_set(b, v[24], None);
@@ -8104,8 +8104,8 @@ pub(super) fn STP_D_ldstpair_off(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -8140,8 +8140,8 @@ pub(super) fn STP_D_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
-    let s10: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
+    let s10: bool = s5 == 31i128;
     v[11] = st.sp_read(b);
     v[13] = st.x_read(b, s5 as u32, 64);
     v[14] = if s10 { v[11] } else { v[13] };
@@ -8153,7 +8153,7 @@ pub(super) fn STP_D_ldstpair_post(
     b.store(v[20], v[16], Endian::Little, Order::Plain);
     v[21] = b.konst(Width::new(64), s9);
     v[22] = b.bin(BinOp::Add, v[14], v[21]);
-    let s23: bool = s5 == (31i128);
+    let s23: bool = s5 == 31i128;
     if s23 {
         st.sp_set(b, v[22], None);
     }
@@ -8180,8 +8180,8 @@ pub(super) fn STP_D_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (3i128), 64);
-    let s10: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 3i128, 64);
+    let s10: bool = s5 == 31i128;
     v[11] = st.sp_read(b);
     v[13] = st.x_read(b, s5 as u32, 64);
     v[14] = if s10 { v[11] } else { v[13] };
@@ -8193,7 +8193,7 @@ pub(super) fn STP_D_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[20], v[17], Endian::Little, Order::Plain);
     tab::run(b, &mut v, &T80);
     b.store(v[22], v[18], Endian::Little, Order::Plain);
-    let s23: bool = s5 == (31i128);
+    let s23: bool = s5 == 31i128;
     if s23 {
         st.sp_set(b, v[16], None);
     }
@@ -8220,8 +8220,8 @@ pub(super) fn STP_Q_ldstpair_off(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -8256,8 +8256,8 @@ pub(super) fn STP_Q_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
-    let s10: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
+    let s10: bool = s5 == 31i128;
     v[11] = st.sp_read(b);
     v[13] = st.x_read(b, s5 as u32, 64);
     v[14] = if s10 { v[11] } else { v[13] };
@@ -8269,7 +8269,7 @@ pub(super) fn STP_Q_ldstpair_post(
     b.store(v[20], v[16], Endian::Little, Order::Plain);
     v[21] = b.konst(Width::new(64), s9);
     v[22] = b.bin(BinOp::Add, v[14], v[21]);
-    let s23: bool = s5 == (31i128);
+    let s23: bool = s5 == 31i128;
     if s23 {
         st.sp_set(b, v[22], None);
     }
@@ -8296,8 +8296,8 @@ pub(super) fn STP_Q_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (4i128), 64);
-    let s10: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 4i128, 64);
+    let s10: bool = s5 == 31i128;
     v[11] = st.sp_read(b);
     v[13] = st.x_read(b, s5 as u32, 64);
     v[14] = if s10 { v[11] } else { v[13] };
@@ -8309,7 +8309,7 @@ pub(super) fn STP_Q_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[20], v[17], Endian::Little, Order::Plain);
     tab::run(b, &mut v, &T82);
     b.store(v[22], v[18], Endian::Little, Order::Plain);
-    let s23: bool = s5 == (31i128);
+    let s23: bool = s5 == 31i128;
     if s23 {
         st.sp_set(b, v[16], None);
     }
@@ -8336,8 +8336,8 @@ pub(super) fn STP_S_ldstpair_off(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
-    let s11: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
+    let s11: bool = s5 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s5 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -8372,8 +8372,8 @@ pub(super) fn STP_S_ldstpair_post(
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
-    let s10: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
+    let s10: bool = s5 == 31i128;
     v[11] = st.sp_read(b);
     v[13] = st.x_read(b, s5 as u32, 64);
     v[14] = if s10 { v[11] } else { v[13] };
@@ -8385,7 +8385,7 @@ pub(super) fn STP_S_ldstpair_post(
     b.store(v[20], v[16], Endian::Little, Order::Plain);
     v[21] = b.konst(Width::new(64), s9);
     v[22] = b.bin(BinOp::Add, v[14], v[21]);
-    let s23: bool = s5 == (31i128);
+    let s23: bool = s5 == 31i128;
     if s23 {
         st.sp_set(b, v[22], None);
     }
@@ -8412,8 +8412,8 @@ pub(super) fn STP_S_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s1 as i128;
     let s7: i128 = s3 as i128;
     let s8: u128 = rt::sext(s4, 7, 64);
-    let s9: u128 = rt::shl(s8, (2i128), 64);
-    let s10: bool = s5 == (31i128);
+    let s9: u128 = rt::shl(s8, 2i128, 64);
+    let s10: bool = s5 == 31i128;
     v[11] = st.sp_read(b);
     v[13] = st.x_read(b, s5 as u32, 64);
     v[14] = if s10 { v[11] } else { v[13] };
@@ -8425,7 +8425,7 @@ pub(super) fn STP_S_ldstpair_pre(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[20], v[17], Endian::Little, Order::Plain);
     tab::run(b, &mut v, &T84);
     b.store(v[22], v[18], Endian::Little, Order::Plain);
-    let s23: bool = s5 == (31i128);
+    let s23: bool = s5 == 31i128;
     if s23 {
         st.sp_set(b, v[16], None);
     }
@@ -8455,7 +8455,7 @@ pub(super) fn STRB_32BL_ldst_regoff(
     let s8: i128 = s1 as i128;
     let s9: i128 = s4 as i128;
     v[10] = st.x_read(b, s9 as u32, 64);
-    let s11: bool = s7 == (31i128);
+    let s11: bool = s7 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s7 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -8497,7 +8497,7 @@ pub(super) fn STRB_32B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T50);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -8527,7 +8527,7 @@ pub(super) fn STRB_32B_ldst_regoff(
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T51);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -8544,7 +8544,7 @@ pub(super) fn STRB_32B_ldst_regoff(
             let s8: i128 = s1 as i128;
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
-            let s11: bool = s7 == (31i128);
+            let s11: bool = s7 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s7 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -8576,13 +8576,13 @@ pub(super) fn STRB_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -8592,7 +8592,7 @@ pub(super) fn STRB_32_ldst_immpost(
     }
     v[19] = b.konst(Width::new(64), s4);
     v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[20], None);
@@ -8624,13 +8624,13 @@ pub(super) fn STRB_32_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -8640,7 +8640,7 @@ pub(super) fn STRB_32_ldst_immpre(
     if s10 {
         b.store(v[19], v[20], Endian::Little, Order::Plain);
     }
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[19], None);
@@ -8664,10 +8664,10 @@ pub(super) fn STRB_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (0i128), 64);
+    let s4: u128 = rt::shl(s3, 0i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -8697,13 +8697,13 @@ pub(super) fn STRH_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -8713,7 +8713,7 @@ pub(super) fn STRH_32_ldst_immpost(
     }
     v[19] = b.konst(Width::new(64), s4);
     v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[20], None);
@@ -8745,13 +8745,13 @@ pub(super) fn STRH_32_ldst_immpre(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -8761,7 +8761,7 @@ pub(super) fn STRH_32_ldst_immpre(
     if s10 {
         b.store(v[19], v[20], Endian::Little, Order::Plain);
     }
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[19], None);
@@ -8785,10 +8785,10 @@ pub(super) fn STRH_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (1i128), 64);
+    let s4: u128 = rt::shl(s3, 1i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -8839,7 +8839,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -8857,7 +8857,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T53);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -8874,7 +8874,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -8892,7 +8892,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -8926,7 +8926,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -8944,7 +8944,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T56);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -8961,7 +8961,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -8979,7 +8979,7 @@ pub(super) fn STRH_32_ldst_regoff(
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -9011,13 +9011,13 @@ pub(super) fn STR_32_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -9027,7 +9027,7 @@ pub(super) fn STR_32_ldst_immpost(
     }
     v[19] = b.konst(Width::new(64), s4);
     v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[20], None);
@@ -9055,13 +9055,13 @@ pub(super) fn STR_32_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -9071,7 +9071,7 @@ pub(super) fn STR_32_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s10 {
         b.store(v[19], v[20], Endian::Little, Order::Plain);
     }
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[19], None);
@@ -9095,10 +9095,10 @@ pub(super) fn STR_32_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (2i128), 64);
+    let s4: u128 = rt::shl(s3, 2i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -9145,7 +9145,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -9163,7 +9163,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T57);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -9180,7 +9180,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -9198,7 +9198,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -9232,7 +9232,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -9250,7 +9250,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T59);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -9267,7 +9267,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -9285,7 +9285,7 @@ pub(super) fn STR_32_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -9317,13 +9317,13 @@ pub(super) fn STR_64_ldst_immpost(
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -9333,7 +9333,7 @@ pub(super) fn STR_64_ldst_immpost(
     }
     v[19] = b.konst(Width::new(64), s4);
     v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[20], None);
@@ -9361,13 +9361,13 @@ pub(super) fn STR_64_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
     let s7: bool = s5 == s6;
-    let s8: bool = s5 != (31i128);
+    let s8: bool = s5 != 31i128;
     let s9: bool = s7 && s8;
     if s9 {
         return Err(LiftError::Unpredictable(ENC));
     }
     let s10: bool = !s9;
-    let s11: bool = s5 == (31i128);
+    let s11: bool = s5 == 31i128;
     v[13] = st.sp_read(b);
     v[16] = st.x_read(b, s5 as u32, 64);
     v[17] = if s11 { v[13] } else { v[16] };
@@ -9377,7 +9377,7 @@ pub(super) fn STR_64_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Res
     if s10 {
         b.store(v[19], v[20], Endian::Little, Order::Plain);
     }
-    let s21: bool = s5 == (31i128);
+    let s21: bool = s5 == 31i128;
     let s22: bool = s10 && s21;
     if s22 {
         st.sp_set(b, v[19], None);
@@ -9401,10 +9401,10 @@ pub(super) fn STR_64_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (3i128), 64);
+    let s4: u128 = rt::shl(s3, 3i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -9451,7 +9451,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -9469,7 +9469,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T60);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -9486,7 +9486,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -9504,7 +9504,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -9538,7 +9538,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -9556,7 +9556,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T62);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -9573,7 +9573,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -9591,7 +9591,7 @@ pub(super) fn STR_64_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -9619,7 +9619,7 @@ pub(super) fn STR_BL_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s8: i128 = s1 as i128;
     let s9: i128 = s4 as i128;
     v[10] = st.x_read(b, s9 as u32, 64);
-    let s11: bool = s7 == (31i128);
+    let s11: bool = s7 == 31i128;
     v[12] = st.sp_read(b);
     v[14] = st.x_read(b, s7 as u32, 64);
     v[15] = if s11 { v[12] } else { v[14] };
@@ -9643,7 +9643,7 @@ pub(super) fn STR_B_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -9651,7 +9651,7 @@ pub(super) fn STR_B_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[11], v[12], Endian::Little, Order::Plain);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -9676,7 +9676,7 @@ pub(super) fn STR_B_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -9684,7 +9684,7 @@ pub(super) fn STR_B_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = st.v_read(b, s6 as u32, 8);
     b.store(v[13], v[14], Endian::Little, Order::Plain);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -9706,10 +9706,10 @@ pub(super) fn STR_B_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (0i128), 64);
+    let s4: u128 = rt::shl(s3, 0i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -9748,7 +9748,7 @@ pub(super) fn STR_B_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T50);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -9778,7 +9778,7 @@ pub(super) fn STR_B_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
             tab::run(b, &mut v, &T51);
-            let s13: bool = s7 == (31i128);
+            let s13: bool = s7 == 31i128;
             v[14] = st.sp_read(b);
             v[16] = st.x_read(b, s7 as u32, 64);
             v[17] = if s13 { v[14] } else { v[16] };
@@ -9795,7 +9795,7 @@ pub(super) fn STR_B_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s8: i128 = s1 as i128;
             let s9: i128 = s4 as i128;
             v[10] = st.x_read(b, s9 as u32, 64);
-            let s11: bool = s7 == (31i128);
+            let s11: bool = s7 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s7 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -9822,7 +9822,7 @@ pub(super) fn STR_D_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -9830,7 +9830,7 @@ pub(super) fn STR_D_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[11], v[12], Endian::Little, Order::Plain);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -9855,7 +9855,7 @@ pub(super) fn STR_D_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -9863,7 +9863,7 @@ pub(super) fn STR_D_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = st.v_read(b, s6 as u32, 64);
     b.store(v[13], v[14], Endian::Little, Order::Plain);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -9885,10 +9885,10 @@ pub(super) fn STR_D_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (3i128), 64);
+    let s4: u128 = rt::shl(s3, 3i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -9935,7 +9935,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -9953,7 +9953,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T60);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -9970,7 +9970,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -9988,7 +9988,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10022,7 +10022,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -10040,7 +10040,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T62);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -10057,7 +10057,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -10075,7 +10075,7 @@ pub(super) fn STR_D_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T61);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10102,7 +10102,7 @@ pub(super) fn STR_H_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -10110,7 +10110,7 @@ pub(super) fn STR_H_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[11], v[12], Endian::Little, Order::Plain);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -10135,7 +10135,7 @@ pub(super) fn STR_H_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -10143,7 +10143,7 @@ pub(super) fn STR_H_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = st.v_read(b, s6 as u32, 16);
     b.store(v[13], v[14], Endian::Little, Order::Plain);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -10165,10 +10165,10 @@ pub(super) fn STR_H_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (1i128), 64);
+    let s4: u128 = rt::shl(s3, 1i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -10215,7 +10215,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -10233,7 +10233,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T53);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -10250,7 +10250,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -10268,7 +10268,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10302,7 +10302,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -10320,7 +10320,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T56);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -10337,7 +10337,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -10355,7 +10355,7 @@ pub(super) fn STR_H_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T54);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10382,7 +10382,7 @@ pub(super) fn STR_Q_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -10390,7 +10390,7 @@ pub(super) fn STR_Q_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[11], v[12], Endian::Little, Order::Plain);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -10415,7 +10415,7 @@ pub(super) fn STR_Q_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -10423,7 +10423,7 @@ pub(super) fn STR_Q_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = st.v_read(b, s6 as u32, 128);
     b.store(v[13], v[14], Endian::Little, Order::Plain);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -10445,10 +10445,10 @@ pub(super) fn STR_Q_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (4i128), 64);
+    let s4: u128 = rt::shl(s3, 4i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -10495,7 +10495,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -10513,7 +10513,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T63);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -10530,7 +10530,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -10548,7 +10548,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T64);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10582,7 +10582,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -10600,7 +10600,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T65);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -10617,7 +10617,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -10635,7 +10635,7 @@ pub(super) fn STR_Q_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T64);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10662,7 +10662,7 @@ pub(super) fn STR_S_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -10670,7 +10670,7 @@ pub(super) fn STR_S_ldst_immpost(word: u32, b: &mut Builder, st: &mut St) -> Res
     b.store(v[11], v[12], Endian::Little, Order::Plain);
     v[13] = b.konst(Width::new(64), s4);
     v[14] = b.bin(BinOp::Add, v[11], v[13]);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[14], None);
     }
@@ -10695,7 +10695,7 @@ pub(super) fn STR_S_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s7: bool = s5 == (31i128);
+    let s7: bool = s5 == 31i128;
     v[8] = st.sp_read(b);
     v[10] = st.x_read(b, s5 as u32, 64);
     v[11] = if s7 { v[8] } else { v[10] };
@@ -10703,7 +10703,7 @@ pub(super) fn STR_S_ldst_immpre(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[13] = b.bin(BinOp::Add, v[11], v[12]);
     v[14] = st.v_read(b, s6 as u32, 32);
     b.store(v[13], v[14], Endian::Little, Order::Plain);
-    let s15: bool = s5 == (31i128);
+    let s15: bool = s5 == 31i128;
     if s15 {
         st.sp_set(b, v[13], None);
     }
@@ -10725,10 +10725,10 @@ pub(super) fn STR_S_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: u128 = (w >> 10) & 0xfff;
-    let s4: u128 = rt::shl(s3, (2i128), 64);
+    let s4: u128 = rt::shl(s3, 2i128, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -10775,7 +10775,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T52);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -10793,7 +10793,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T57);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -10810,7 +10810,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -10828,7 +10828,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10862,7 +10862,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T55);
-            let s10: bool = s4 == (31i128);
+            let s10: bool = s4 == 31i128;
             v[11] = st.sp_read(b);
             v[13] = st.x_read(b, s4 as u32, 64);
             v[14] = if s10 { v[11] } else { v[13] };
@@ -10880,7 +10880,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T59);
-            let s12: bool = s4 == (31i128);
+            let s12: bool = s4 == 31i128;
             v[13] = st.sp_read(b);
             v[15] = st.x_read(b, s4 as u32, 64);
             v[16] = if s12 { v[13] } else { v[15] };
@@ -10897,7 +10897,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s5: i128 = s1 as i128;
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
-            let s8: bool = s4 == (31i128);
+            let s8: bool = s4 == 31i128;
             v[9] = st.sp_read(b);
             v[11] = st.x_read(b, s4 as u32, 64);
             v[12] = if s8 { v[9] } else { v[11] };
@@ -10915,7 +10915,7 @@ pub(super) fn STR_S_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s6: i128 = s3 as i128;
             v[7] = st.x_read(b, s6 as u32, 64);
             tab::run(b, &mut v, &T58);
-            let s11: bool = s4 == (31i128);
+            let s11: bool = s4 == 31i128;
             v[12] = st.sp_read(b);
             v[14] = st.x_read(b, s4 as u32, 64);
             v[15] = if s11 { v[12] } else { v[14] };
@@ -10946,7 +10946,7 @@ pub(super) fn STTRB_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -10975,7 +10975,7 @@ pub(super) fn STTRH_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11004,7 +11004,7 @@ pub(super) fn STTR_32_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11033,7 +11033,7 @@ pub(super) fn STTR_64_ldst_unpriv(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11062,7 +11062,7 @@ pub(super) fn STURB_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11091,7 +11091,7 @@ pub(super) fn STURH_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11120,7 +11120,7 @@ pub(super) fn STUR_32_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11149,7 +11149,7 @@ pub(super) fn STUR_64_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11178,7 +11178,7 @@ pub(super) fn STUR_B_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11207,7 +11207,7 @@ pub(super) fn STUR_D_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11236,7 +11236,7 @@ pub(super) fn STUR_H_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11265,7 +11265,7 @@ pub(super) fn STUR_Q_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11294,7 +11294,7 @@ pub(super) fn STUR_S_ldst_unscaled(
     let s4: u128 = rt::sext(s3, 9, 64);
     let s5: i128 = s2 as i128;
     let s6: i128 = s1 as i128;
-    let s8: bool = s5 == (31i128);
+    let s8: bool = s5 == 31i128;
     v[9] = st.sp_read(b);
     v[11] = st.x_read(b, s5 as u32, 64);
     v[12] = if s8 { v[9] } else { v[11] };
@@ -11333,7 +11333,7 @@ pub(super) fn STXP_SP32_ldstexclp(
     }
     let s13: bool = !s12;
     let s14: bool = s8 == s5;
-    let s15: bool = s5 != (31i128);
+    let s15: bool = s5 != 31i128;
     let s16: bool = s14 && s15;
     let s17: bool = s13 && s16;
     if s17 {
@@ -11341,7 +11341,7 @@ pub(super) fn STXP_SP32_ldstexclp(
     }
     let s18: bool = !s16;
     let s19: bool = s13 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };
@@ -11393,7 +11393,7 @@ pub(super) fn STXP_SP64_ldstexclp(
     }
     let s13: bool = !s12;
     let s14: bool = s8 == s5;
-    let s15: bool = s5 != (31i128);
+    let s15: bool = s5 != 31i128;
     let s16: bool = s14 && s15;
     let s17: bool = s13 && s16;
     if s17 {
@@ -11401,7 +11401,7 @@ pub(super) fn STXP_SP64_ldstexclp(
     }
     let s18: bool = !s16;
     let s19: bool = s13 && s18;
-    let s20: bool = s5 == (31i128);
+    let s20: bool = s5 == 31i128;
     v[22] = st.sp_read(b);
     v[25] = st.x_read(b, s5 as u32, 64);
     v[26] = if s20 { v[22] } else { v[25] };

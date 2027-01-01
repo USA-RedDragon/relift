@@ -493,8 +493,8 @@ pub(super) fn Op00_01(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     st.name("packed-switch-data");
     let s1: u128 = st.word(1);
     let s2: i128 = s1 as i128;
-    let s3: i128 = (2i128).wrapping_mul(s2);
-    let s4: i128 = (4i128).wrapping_add(s3);
+    let s3: i128 = 2i128.wrapping_mul(s2);
+    let s4: i128 = 4i128.wrapping_add(s3);
     st.units((s4) as u128);
     st.not_code();
     Ok(())
@@ -510,8 +510,8 @@ pub(super) fn Op00_02(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     st.name("sparse-switch-data");
     let s1: u128 = st.word(1);
     let s2: i128 = s1 as i128;
-    let s3: i128 = (4i128).wrapping_mul(s2);
-    let s4: i128 = (2i128).wrapping_add(s3);
+    let s3: i128 = 4i128.wrapping_mul(s2);
+    let s4: i128 = 2i128.wrapping_add(s3);
     st.units((s4) as u128);
     st.not_code();
     Ok(())
@@ -532,9 +532,9 @@ pub(super) fn Op00_03(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s5: u128 = st.word(1);
     let s6: i128 = s5 as i128;
     let s7: i128 = s4.wrapping_mul(s6);
-    let s8: i128 = s7.wrapping_add((1i128));
-    let s9: i128 = rt::tdiv(s8, (2i128));
-    let s10: i128 = (4i128).wrapping_add(s9);
+    let s8: i128 = s7.wrapping_add(1i128);
+    let s9: i128 = rt::tdiv(s8, 2i128);
+    let s10: i128 = 4i128.wrapping_add(s9);
     st.units((s10) as u128);
     st.not_code();
     Ok(())
@@ -1224,23 +1224,23 @@ pub(super) fn Op24(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s7: u128 = (s4 >> 8) & 0xf;
     let s8: u128 = (s4 >> 12) & 0xf;
     let s9: i128 = s1 as i128;
-    let s10: bool = s9 > (0i128);
+    let s10: bool = s9 > 0i128;
     if s10 {
         st.op_reg((s5) as u128);
     }
-    let s12: bool = s9 > (1i128);
+    let s12: bool = s9 > 1i128;
     if s12 {
         st.op_reg((s6) as u128);
     }
-    let s14: bool = s9 > (2i128);
+    let s14: bool = s9 > 2i128;
     if s14 {
         st.op_reg((s7) as u128);
     }
-    let s16: bool = s9 > (3i128);
+    let s16: bool = s9 > 3i128;
     if s16 {
         st.op_reg((s8) as u128);
     }
-    let s18: bool = s9 > (4i128);
+    let s18: bool = s9 > 4i128;
     if s18 {
         st.op_reg((s2) as u128);
     }
@@ -2951,23 +2951,23 @@ pub(super) fn Op6E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s7: u128 = (s4 >> 8) & 0xf;
     let s8: u128 = (s4 >> 12) & 0xf;
     let s9: i128 = s1 as i128;
-    let s10: bool = s9 > (0i128);
+    let s10: bool = s9 > 0i128;
     if s10 {
         st.op_reg((s5) as u128);
     }
-    let s12: bool = s9 > (1i128);
+    let s12: bool = s9 > 1i128;
     if s12 {
         st.op_reg((s6) as u128);
     }
-    let s14: bool = s9 > (2i128);
+    let s14: bool = s9 > 2i128;
     if s14 {
         st.op_reg((s7) as u128);
     }
-    let s16: bool = s9 > (3i128);
+    let s16: bool = s9 > 3i128;
     if s16 {
         st.op_reg((s8) as u128);
     }
-    let s18: bool = s9 > (4i128);
+    let s18: bool = s9 > 4i128;
     if s18 {
         st.op_reg((s2) as u128);
     }
@@ -3007,23 +3007,23 @@ pub(super) fn Op6F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s7: u128 = (s4 >> 8) & 0xf;
     let s8: u128 = (s4 >> 12) & 0xf;
     let s9: i128 = s1 as i128;
-    let s10: bool = s9 > (0i128);
+    let s10: bool = s9 > 0i128;
     if s10 {
         st.op_reg((s5) as u128);
     }
-    let s12: bool = s9 > (1i128);
+    let s12: bool = s9 > 1i128;
     if s12 {
         st.op_reg((s6) as u128);
     }
-    let s14: bool = s9 > (2i128);
+    let s14: bool = s9 > 2i128;
     if s14 {
         st.op_reg((s7) as u128);
     }
-    let s16: bool = s9 > (3i128);
+    let s16: bool = s9 > 3i128;
     if s16 {
         st.op_reg((s8) as u128);
     }
-    let s18: bool = s9 > (4i128);
+    let s18: bool = s9 > 4i128;
     if s18 {
         st.op_reg((s2) as u128);
     }
@@ -3063,23 +3063,23 @@ pub(super) fn Op70(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s7: u128 = (s4 >> 8) & 0xf;
     let s8: u128 = (s4 >> 12) & 0xf;
     let s9: i128 = s1 as i128;
-    let s10: bool = s9 > (0i128);
+    let s10: bool = s9 > 0i128;
     if s10 {
         st.op_reg((s5) as u128);
     }
-    let s12: bool = s9 > (1i128);
+    let s12: bool = s9 > 1i128;
     if s12 {
         st.op_reg((s6) as u128);
     }
-    let s14: bool = s9 > (2i128);
+    let s14: bool = s9 > 2i128;
     if s14 {
         st.op_reg((s7) as u128);
     }
-    let s16: bool = s9 > (3i128);
+    let s16: bool = s9 > 3i128;
     if s16 {
         st.op_reg((s8) as u128);
     }
-    let s18: bool = s9 > (4i128);
+    let s18: bool = s9 > 4i128;
     if s18 {
         st.op_reg((s2) as u128);
     }
@@ -3119,23 +3119,23 @@ pub(super) fn Op71(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s7: u128 = (s4 >> 8) & 0xf;
     let s8: u128 = (s4 >> 12) & 0xf;
     let s9: i128 = s1 as i128;
-    let s10: bool = s9 > (0i128);
+    let s10: bool = s9 > 0i128;
     if s10 {
         st.op_reg((s5) as u128);
     }
-    let s12: bool = s9 > (1i128);
+    let s12: bool = s9 > 1i128;
     if s12 {
         st.op_reg((s6) as u128);
     }
-    let s14: bool = s9 > (2i128);
+    let s14: bool = s9 > 2i128;
     if s14 {
         st.op_reg((s7) as u128);
     }
-    let s16: bool = s9 > (3i128);
+    let s16: bool = s9 > 3i128;
     if s16 {
         st.op_reg((s8) as u128);
     }
-    let s18: bool = s9 > (4i128);
+    let s18: bool = s9 > 4i128;
     if s18 {
         st.op_reg((s2) as u128);
     }
@@ -3175,23 +3175,23 @@ pub(super) fn Op72(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s7: u128 = (s4 >> 8) & 0xf;
     let s8: u128 = (s4 >> 12) & 0xf;
     let s9: i128 = s1 as i128;
-    let s10: bool = s9 > (0i128);
+    let s10: bool = s9 > 0i128;
     if s10 {
         st.op_reg((s5) as u128);
     }
-    let s12: bool = s9 > (1i128);
+    let s12: bool = s9 > 1i128;
     if s12 {
         st.op_reg((s6) as u128);
     }
-    let s14: bool = s9 > (2i128);
+    let s14: bool = s9 > 2i128;
     if s14 {
         st.op_reg((s7) as u128);
     }
-    let s16: bool = s9 > (3i128);
+    let s16: bool = s9 > 3i128;
     if s16 {
         st.op_reg((s8) as u128);
     }
-    let s18: bool = s9 > (4i128);
+    let s18: bool = s9 > 4i128;
     if s18 {
         st.op_reg((s2) as u128);
     }
@@ -5979,23 +5979,23 @@ pub(super) fn OpFA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s8: u128 = (s5 >> 8) & 0xf;
     let s9: u128 = (s5 >> 12) & 0xf;
     let s10: i128 = s1 as i128;
-    let s11: bool = s10 > (0i128);
+    let s11: bool = s10 > 0i128;
     if s11 {
         st.op_reg((s6) as u128);
     }
-    let s13: bool = s10 > (1i128);
+    let s13: bool = s10 > 1i128;
     if s13 {
         st.op_reg((s7) as u128);
     }
-    let s15: bool = s10 > (2i128);
+    let s15: bool = s10 > 2i128;
     if s15 {
         st.op_reg((s8) as u128);
     }
-    let s17: bool = s10 > (3i128);
+    let s17: bool = s10 > 3i128;
     if s17 {
         st.op_reg((s9) as u128);
     }
-    let s19: bool = s10 > (4i128);
+    let s19: bool = s10 > 4i128;
     if s19 {
         st.op_reg((s2) as u128);
     }
@@ -6060,23 +6060,23 @@ pub(super) fn OpFC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s7: u128 = (s4 >> 8) & 0xf;
     let s8: u128 = (s4 >> 12) & 0xf;
     let s9: i128 = s1 as i128;
-    let s10: bool = s9 > (0i128);
+    let s10: bool = s9 > 0i128;
     if s10 {
         st.op_reg((s5) as u128);
     }
-    let s12: bool = s9 > (1i128);
+    let s12: bool = s9 > 1i128;
     if s12 {
         st.op_reg((s6) as u128);
     }
-    let s14: bool = s9 > (2i128);
+    let s14: bool = s9 > 2i128;
     if s14 {
         st.op_reg((s7) as u128);
     }
-    let s16: bool = s9 > (3i128);
+    let s16: bool = s9 > 3i128;
     if s16 {
         st.op_reg((s8) as u128);
     }
-    let s18: bool = s9 > (4i128);
+    let s18: bool = s9 > 4i128;
     if s18 {
         st.op_reg((s2) as u128);
     }
@@ -6175,14 +6175,14 @@ pub(super) fn PackedCase(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
         0x00000000 => {
             let s2: u128 = (w >> 0) & 0xffff;
             let s3: i128 = s2 as i128;
-            let s4: u128 = st.case_word((3i128));
-            let s5: u128 = st.case_word((2i128));
+            let s4: u128 = st.case_word(3i128);
+            let s5: u128 = st.case_word(2i128);
             let s6: u128 = (s4 << 16) | s5;
-            let s7: i128 = (2i128).wrapping_mul(s3);
-            let s8: i128 = (5i128).wrapping_add(s7);
+            let s7: i128 = 2i128.wrapping_mul(s3);
+            let s8: i128 = 5i128.wrapping_add(s7);
             let s9: u128 = st.case_word(s8);
-            let s10: i128 = (2i128).wrapping_mul(s3);
-            let s11: i128 = (4i128).wrapping_add(s10);
+            let s10: i128 = 2i128.wrapping_mul(s3);
+            let s11: i128 = 4i128.wrapping_add(s10);
             let s12: u128 = st.case_word(s11);
             let s13: u128 = (s9 << 16) | s12;
             let s14: u128 = st.case_reg();
@@ -6196,14 +6196,14 @@ pub(super) fn PackedCase(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
         0x00008000 => {
             let s2: u128 = (w >> 0) & 0xffff;
             let s3: i128 = s2 as i128;
-            let s4: u128 = st.case_word((3i128));
-            let s5: u128 = st.case_word((2i128));
+            let s4: u128 = st.case_word(3i128);
+            let s5: u128 = st.case_word(2i128);
             let s6: u128 = (s4 << 16) | s5;
-            let s7: i128 = (2i128).wrapping_mul(s3);
-            let s8: i128 = (5i128).wrapping_add(s7);
+            let s7: i128 = 2i128.wrapping_mul(s3);
+            let s8: i128 = 5i128.wrapping_add(s7);
             let s9: u128 = st.case_word(s8);
-            let s10: i128 = (2i128).wrapping_mul(s3);
-            let s11: i128 = (4i128).wrapping_add(s10);
+            let s10: i128 = 2i128.wrapping_mul(s3);
+            let s11: i128 = 4i128.wrapping_add(s10);
             let s12: u128 = st.case_word(s11);
             let s13: u128 = (s9 << 16) | s12;
             let s14: u128 = st.case_reg();
@@ -6231,23 +6231,23 @@ pub(super) fn SparseCase(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
         0x00000000 => {
             let s2: u128 = (w >> 0) & 0xffff;
             let s3: i128 = s2 as i128;
-            let s4: u128 = st.case_word((1i128));
+            let s4: u128 = st.case_word(1i128);
             let s5: i128 = s4 as i128;
-            let s6: i128 = (2i128).wrapping_mul(s3);
-            let s7: i128 = (3i128).wrapping_add(s6);
+            let s6: i128 = 2i128.wrapping_mul(s3);
+            let s7: i128 = 3i128.wrapping_add(s6);
             let s8: u128 = st.case_word(s7);
-            let s9: i128 = (2i128).wrapping_mul(s3);
-            let s10: i128 = (2i128).wrapping_add(s9);
+            let s9: i128 = 2i128.wrapping_mul(s3);
+            let s10: i128 = 2i128.wrapping_add(s9);
             let s11: u128 = st.case_word(s10);
             let s12: u128 = (s8 << 16) | s11;
-            let s13: i128 = (2i128).wrapping_mul(s5);
-            let s14: i128 = (3i128).wrapping_add(s13);
-            let s15: i128 = (2i128).wrapping_mul(s3);
+            let s13: i128 = 2i128.wrapping_mul(s5);
+            let s14: i128 = 3i128.wrapping_add(s13);
+            let s15: i128 = 2i128.wrapping_mul(s3);
             let s16: i128 = s14.wrapping_add(s15);
             let s17: u128 = st.case_word(s16);
-            let s18: i128 = (2i128).wrapping_mul(s5);
-            let s19: i128 = (2i128).wrapping_add(s18);
-            let s20: i128 = (2i128).wrapping_mul(s3);
+            let s18: i128 = 2i128.wrapping_mul(s5);
+            let s19: i128 = 2i128.wrapping_add(s18);
+            let s20: i128 = 2i128.wrapping_mul(s3);
             let s21: i128 = s19.wrapping_add(s20);
             let s22: u128 = st.case_word(s21);
             let s23: u128 = (s17 << 16) | s22;
@@ -6261,23 +6261,23 @@ pub(super) fn SparseCase(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
         0x00008000 => {
             let s2: u128 = (w >> 0) & 0xffff;
             let s3: i128 = s2 as i128;
-            let s4: u128 = st.case_word((1i128));
+            let s4: u128 = st.case_word(1i128);
             let s5: i128 = s4 as i128;
-            let s6: i128 = (2i128).wrapping_mul(s3);
-            let s7: i128 = (3i128).wrapping_add(s6);
+            let s6: i128 = 2i128.wrapping_mul(s3);
+            let s7: i128 = 3i128.wrapping_add(s6);
             let s8: u128 = st.case_word(s7);
-            let s9: i128 = (2i128).wrapping_mul(s3);
-            let s10: i128 = (2i128).wrapping_add(s9);
+            let s9: i128 = 2i128.wrapping_mul(s3);
+            let s10: i128 = 2i128.wrapping_add(s9);
             let s11: u128 = st.case_word(s10);
             let s12: u128 = (s8 << 16) | s11;
-            let s13: i128 = (2i128).wrapping_mul(s5);
-            let s14: i128 = (3i128).wrapping_add(s13);
-            let s15: i128 = (2i128).wrapping_mul(s3);
+            let s13: i128 = 2i128.wrapping_mul(s5);
+            let s14: i128 = 3i128.wrapping_add(s13);
+            let s15: i128 = 2i128.wrapping_mul(s3);
             let s16: i128 = s14.wrapping_add(s15);
             let s17: u128 = st.case_word(s16);
-            let s18: i128 = (2i128).wrapping_mul(s5);
-            let s19: i128 = (2i128).wrapping_add(s18);
-            let s20: i128 = (2i128).wrapping_mul(s3);
+            let s18: i128 = 2i128.wrapping_mul(s5);
+            let s19: i128 = 2i128.wrapping_add(s18);
+            let s20: i128 = 2i128.wrapping_mul(s3);
             let s21: i128 = s19.wrapping_add(s20);
             let s22: u128 = st.case_word(s21);
             let s23: u128 = (s17 << 16) | s22;

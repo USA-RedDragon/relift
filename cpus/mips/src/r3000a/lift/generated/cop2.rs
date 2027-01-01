@@ -23,57 +23,57 @@ pub(super) fn Mfc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s2: u128 = (w >> 11) & 0x1f;
     st.check_cop(b, 2, None);
     let s4: i128 = s2 as i128;
-    let s5: bool = s4 == (1i128);
+    let s5: bool = s4 == 1i128;
     let v6 = st.gd(b, (0x1u128) as u8);
     let v7 = b.extract(v6, 0, Width::new(16));
     let v8 = b.sext(v7, Width::new(32));
-    let s10: bool = s4 == (3i128);
+    let s10: bool = s4 == 3i128;
     let v12 = st.gd(b, (0x3u128) as u8);
     let v13 = b.extract(v12, 0, Width::new(16));
     let v14 = b.sext(v13, Width::new(32));
-    let s17: bool = s4 == (5i128);
+    let s17: bool = s4 == 5i128;
     let v19 = st.gd(b, (0x5u128) as u8);
     let v20 = b.extract(v19, 0, Width::new(16));
     let v21 = b.sext(v20, Width::new(32));
-    let s24: bool = s4 == (7i128);
+    let s24: bool = s4 == 7i128;
     let v26 = st.gd(b, (0x7u128) as u8);
     let v27 = b.extract(v26, 0, Width::new(16));
     let v28 = b.zext(v27, Width::new(32));
-    let s31: bool = s4 == (8i128);
+    let s31: bool = s4 == 8i128;
     let v33 = st.gd(b, (0x8u128) as u8);
     let v34 = b.extract(v33, 0, Width::new(16));
     let v35 = b.sext(v34, Width::new(32));
-    let s38: bool = s4 == (9i128);
+    let s38: bool = s4 == 9i128;
     let v40 = st.gd(b, (0x9u128) as u8);
     let v41 = b.extract(v40, 0, Width::new(16));
     let v42 = b.sext(v41, Width::new(32));
-    let s45: bool = s4 == (10i128);
+    let s45: bool = s4 == 10i128;
     let v47 = st.gd(b, (0xau128) as u8);
     let v48 = b.extract(v47, 0, Width::new(16));
     let v49 = b.sext(v48, Width::new(32));
-    let s52: bool = s4 == (11i128);
+    let s52: bool = s4 == 11i128;
     let v54 = st.gd(b, (0xbu128) as u8);
     let v55 = b.extract(v54, 0, Width::new(16));
     let v56 = b.sext(v55, Width::new(32));
-    let s59: bool = s4 == (15i128);
+    let s59: bool = s4 == 15i128;
     let v61 = st.gd(b, (0xeu128) as u8);
-    let s64: bool = s4 == (16i128);
+    let s64: bool = s4 == 16i128;
     let v66 = st.gd(b, (0x10u128) as u8);
     let v67 = b.extract(v66, 0, Width::new(16));
     let v68 = b.zext(v67, Width::new(32));
-    let s71: bool = s4 == (17i128);
+    let s71: bool = s4 == 17i128;
     let v73 = st.gd(b, (0x11u128) as u8);
     let v74 = b.extract(v73, 0, Width::new(16));
     let v75 = b.zext(v74, Width::new(32));
-    let s78: bool = s4 == (18i128);
+    let s78: bool = s4 == 18i128;
     let v80 = st.gd(b, (0x12u128) as u8);
     let v81 = b.extract(v80, 0, Width::new(16));
     let v82 = b.zext(v81, Width::new(32));
-    let s85: bool = s4 == (19i128);
+    let s85: bool = s4 == 19i128;
     let v87 = st.gd(b, (0x13u128) as u8);
     let v88 = b.extract(v87, 0, Width::new(16));
     let v89 = b.zext(v88, Width::new(32));
-    let s92: bool = s4 == (28i128);
+    let s92: bool = s4 == 28i128;
     let v94 = st.gd(b, (0x9u128) as u8);
     let v95 = b.extract(v94, 0, Width::new(16));
     let v96 = b.sext(v95, Width::new(64));
@@ -133,7 +133,7 @@ pub(super) fn Mfc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v162 = b.bin(BinOp::Shl, v159, v161);
     let v163 = b.bin(BinOp::Or, v138, v162);
     let v164 = b.bin(BinOp::Or, v114, v163);
-    let s167: bool = s4 == (29i128);
+    let s167: bool = s4 == 29i128;
     let v169 = st.gd(b, (0x9u128) as u8);
     let v170 = b.extract(v169, 0, Width::new(16));
     let v171 = b.sext(v170, Width::new(64));
@@ -193,7 +193,7 @@ pub(super) fn Mfc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v237 = b.bin(BinOp::Shl, v234, v236);
     let v238 = b.bin(BinOp::Or, v213, v237);
     let v239 = b.bin(BinOp::Or, v189, v238);
-    let s242: bool = s4 == (31i128);
+    let s242: bool = s4 == 31i128;
     let v244 = st.gd(b, (0x1eu128) as u8);
     let v245 = b.extract(v244, 31, Width::new(1));
     let v246 = b.konst(Width::new(1), 0x1);
@@ -237,35 +237,35 @@ pub(super) fn Cfc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s2: u128 = (w >> 11) & 0x1f;
     st.check_cop(b, 2, None);
     let s4: i128 = s2 as i128;
-    let s5: bool = s4 == (4i128);
+    let s5: bool = s4 == 4i128;
     let v6 = st.gc(b, (0x4u128) as u8);
     let v7 = b.extract(v6, 0, Width::new(16));
     let v8 = b.sext(v7, Width::new(32));
-    let s10: bool = s4 == (12i128);
+    let s10: bool = s4 == 12i128;
     let v12 = st.gc(b, (0xcu128) as u8);
     let v13 = b.extract(v12, 0, Width::new(16));
     let v14 = b.sext(v13, Width::new(32));
-    let s17: bool = s4 == (20i128);
+    let s17: bool = s4 == 20i128;
     let v19 = st.gc(b, (0x14u128) as u8);
     let v20 = b.extract(v19, 0, Width::new(16));
     let v21 = b.sext(v20, Width::new(32));
-    let s24: bool = s4 == (26i128);
+    let s24: bool = s4 == 26i128;
     let v26 = st.gc(b, (0x1au128) as u8);
     let v27 = b.extract(v26, 0, Width::new(16));
     let v28 = b.sext(v27, Width::new(32));
-    let s31: bool = s4 == (27i128);
+    let s31: bool = s4 == 27i128;
     let v33 = st.gc(b, (0x1bu128) as u8);
     let v34 = b.extract(v33, 0, Width::new(16));
     let v35 = b.sext(v34, Width::new(32));
-    let s38: bool = s4 == (29i128);
+    let s38: bool = s4 == 29i128;
     let v40 = st.gc(b, (0x1du128) as u8);
     let v41 = b.extract(v40, 0, Width::new(16));
     let v42 = b.sext(v41, Width::new(32));
-    let s45: bool = s4 == (30i128);
+    let s45: bool = s4 == 30i128;
     let v47 = st.gc(b, (0x1eu128) as u8);
     let v48 = b.extract(v47, 0, Width::new(16));
     let v49 = b.sext(v48, Width::new(32));
-    let s52: bool = s4 == (31i128);
+    let s52: bool = s4 == 31i128;
     let v54 = st.gc(b, (0x1fu128) as u8);
     let v55 = b.konst(Width::new(32), 0x7f87e000);
     let v56 = b.bin(BinOp::And, v54, v55);
@@ -302,7 +302,7 @@ pub(super) fn Mtc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s4: i128 = s2 as i128;
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.extract(v5, 0, Width::new(32));
-    let s7: bool = s4 == (15i128);
+    let s7: bool = s4 == 15i128;
     let v8 = st.gd(b, (0xdu128) as u8);
     if s7 {
         st.set_gd(b, (0xcu128) as u8, v8, None);
@@ -315,7 +315,7 @@ pub(super) fn Mtc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.set_gd(b, (0xeu128) as u8, v6, None);
     }
     let s10: bool = !s7;
-    let s11: bool = s4 == (28i128);
+    let s11: bool = s4 == 28i128;
     let s12: bool = s10 && s11;
     let v13 = b.extract(v6, 0, Width::new(5));
     let v14 = b.konst(Width::new(7), 0x0);
@@ -343,10 +343,10 @@ pub(super) fn Mtc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     }
     let s28: bool = !s11;
     let s29: bool = s10 && s28;
-    let s30: bool = s4 == (29i128);
+    let s30: bool = s4 == 29i128;
     let s32: bool = !s30;
     let s33: bool = s29 && s32;
-    let s34: bool = s4 == (31i128);
+    let s34: bool = s4 == 31i128;
     let s36: bool = !s34;
     let s37: bool = s33 && s36;
     let s38: u128 = ((s4 >> 0) as u128) & 0x1f;
@@ -369,7 +369,7 @@ pub(super) fn Ctc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s4: i128 = s2 as i128;
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.extract(v5, 0, Width::new(32));
-    let s7: bool = s4 == (31i128);
+    let s7: bool = s4 == 31i128;
     let v8 = b.konst(Width::new(32), 0x7ffff000);
     let v9 = b.bin(BinOp::And, v6, v8);
     if s7 {
@@ -463,12 +463,12 @@ mod cop2_part_00 {
         st.set_gc(b, (0x1fu128) as u8, v[10], None);
         sb[11] = su[2] == 0x1u128;
         sb[12] = su[7] == 0x1u128;
-        si[14] = if sb[11] { (12i128) } else { (0i128) };
+        si[14] = if sb[11] { 12i128 } else { 0i128 };
         si[15] = su[3] as i128;
         si[16] = su[4] as i128;
         si[17] = su[5] as i128;
         sb[18] = su[9] == 0x1u128;
-        si[22] = if sb[11] { (12i128) } else { (0i128) };
+        si[22] = if sb[11] { 12i128 } else { 0i128 };
         v[23] = st.gc(b, (0x0u128) as u8);
         v[24] = b.extract(v[23], 0, Width::new(16));
         v[25] = b.sext(v[24], Width::new(64));
@@ -1568,7 +1568,7 @@ mod cop2_part_01 {
         v[962] = b.konst(Width::new(128), 16u128);
         v[963] = b.extract(v[962], 0, Width::new(64));
         v[964] = b.bin(BinOp::Shl, v[955], v[963]);
-        si[968] = if sb[11] { (12i128) } else { (0i128) };
+        si[968] = if sb[11] { 12i128 } else { 0i128 };
         v[969] = st.gd(b, (0x8u128) as u8);
         v[970] = b.extract(v[969], 0, Width::new(16));
         v[971] = b.sext(v[970], Width::new(64));
@@ -2086,7 +2086,7 @@ mod cop2_part_02 {
         v[1392] = b.konst(Width::new(128), 12u128);
         v[1393] = b.extract(v[1392], 0, Width::new(64));
         v[1394] = b.bin(BinOp::Shl, v[1391], v[1393]);
-        si[1398] = if sb[11] { (12i128) } else { (0i128) };
+        si[1398] = if sb[11] { 12i128 } else { 0i128 };
         v[1399] = st.gd(b, (0x8u128) as u8);
         v[1400] = b.extract(v[1399], 0, Width::new(16));
         v[1401] = b.sext(v[1400], Width::new(64));
@@ -2586,8 +2586,8 @@ mod cop2_part_03 {
         sb[1804] = sb[1374] && sb[1803];
         sb[1805] = su[9] == 0x12u128;
         sb[1806] = sb[1804] && sb[1805];
-        si[1810] = if sb[11] { (12i128) } else { (0i128) };
-        sb[1811] = si[15] == (3i128);
+        si[1810] = if sb[11] { 12i128 } else { 0i128 };
+        sb[1811] = si[15] == 3i128;
         v[1813] = st.gd(b, (0x6u128) as u8);
         v[1814] = b.extract(v[1813], 0, Width::new(8));
         v[1815] = b.zext(v[1814], Width::new(64));
@@ -2596,18 +2596,18 @@ mod cop2_part_03 {
         v[1818] = b.bin(BinOp::Shl, v[1815], v[1817]);
         v[1819] = b.konst(Width::new(64), 0x0);
         v[1820] = b.bin(BinOp::Sub, v[1819], v[1818]);
-        si[1823] = (8i128).wrapping_mul(si[15]);
-        si[1824] = si[1823].wrapping_add((0i128));
+        si[1823] = 8i128.wrapping_mul(si[15]);
+        si[1824] = si[1823].wrapping_add(0i128);
         su[1825] = ((si[1824] >> 0) as u128) & 0x1f;
         v[1826] = st.gc(b, (su[1825]) as u8);
         v[1827] = b.extract(v[1826], 0, Width::new(16));
         v[1828] = b.sext(v[1827], Width::new(64));
         v[1829] = if sb[1811] { v[1820] } else { v[1828] };
-        sb[1830] = si[16] == (3i128);
+        sb[1830] = si[16] == 3i128;
         v[1832] = st.gd(b, (0x9u128) as u8);
         v[1833] = b.extract(v[1832], 0, Width::new(16));
         v[1834] = b.sext(v[1833], Width::new(64));
-        si[1837] = (2i128).wrapping_mul(si[16]);
+        si[1837] = 2i128.wrapping_mul(si[16]);
         su[1838] = ((si[1837] >> 0) as u128) & 0x1f;
         v[1839] = st.gd(b, (su[1838]) as u8);
         v[1840] = b.extract(v[1839], 0, Width::new(16));
@@ -2617,25 +2617,25 @@ mod cop2_part_03 {
         v[1844] = b.sext(v[1842], Width::new(128));
         v[1845] = b.bin(BinOp::Mul, v[1843], v[1844]);
         v[1846] = b.extract(v[1845], 0, Width::new(64));
-        sb[1847] = si[15] == (3i128);
+        sb[1847] = si[15] == 3i128;
         v[1849] = st.gd(b, (0x6u128) as u8);
         v[1850] = b.extract(v[1849], 0, Width::new(8));
         v[1851] = b.zext(v[1850], Width::new(64));
         v[1852] = b.konst(Width::new(128), 4u128);
         v[1853] = b.extract(v[1852], 0, Width::new(64));
         v[1854] = b.bin(BinOp::Shl, v[1851], v[1853]);
-        si[1857] = (8i128).wrapping_mul(si[15]);
-        si[1858] = si[1857].wrapping_add((0i128));
+        si[1857] = 8i128.wrapping_mul(si[15]);
+        si[1858] = si[1857].wrapping_add(0i128);
         su[1859] = ((si[1858] >> 0) as u128) & 0x1f;
         v[1860] = st.gc(b, (su[1859]) as u8);
         v[1861] = b.extract(v[1860], 16, Width::new(16));
         v[1862] = b.sext(v[1861], Width::new(64));
         v[1863] = if sb[1847] { v[1854] } else { v[1862] };
-        sb[1864] = si[16] == (3i128);
+        sb[1864] = si[16] == 3i128;
         v[1866] = st.gd(b, (0xau128) as u8);
         v[1867] = b.extract(v[1866], 0, Width::new(16));
         v[1868] = b.sext(v[1867], Width::new(64));
-        si[1871] = (2i128).wrapping_mul(si[16]);
+        si[1871] = 2i128.wrapping_mul(si[16]);
         su[1872] = ((si[1871] >> 0) as u128) & 0x1f;
         v[1873] = st.gd(b, (su[1872]) as u8);
         v[1874] = b.extract(v[1873], 16, Width::new(16));
@@ -2645,23 +2645,23 @@ mod cop2_part_03 {
         v[1878] = b.sext(v[1876], Width::new(128));
         v[1879] = b.bin(BinOp::Mul, v[1877], v[1878]);
         v[1880] = b.extract(v[1879], 0, Width::new(64));
-        sb[1881] = si[15] == (3i128);
+        sb[1881] = si[15] == 3i128;
         v[1886] = st.gd(b, (0x8u128) as u8);
         v[1887] = b.extract(v[1886], 0, Width::new(16));
         v[1888] = b.sext(v[1887], Width::new(64));
-        si[1891] = (8i128).wrapping_mul(si[15]);
-        si[1892] = si[1891].wrapping_add((1i128));
+        si[1891] = 8i128.wrapping_mul(si[15]);
+        si[1892] = si[1891].wrapping_add(1i128);
         su[1893] = ((si[1892] >> 0) as u128) & 0x1f;
         v[1894] = st.gc(b, (su[1893]) as u8);
         v[1895] = b.extract(v[1894], 0, Width::new(16));
         v[1896] = b.sext(v[1895], Width::new(64));
         v[1897] = if sb[1881] { v[1888] } else { v[1896] };
-        sb[1898] = si[16] == (3i128);
+        sb[1898] = si[16] == 3i128;
         v[1900] = st.gd(b, (0xbu128) as u8);
         v[1901] = b.extract(v[1900], 0, Width::new(16));
         v[1902] = b.sext(v[1901], Width::new(64));
-        si[1908] = (2i128).wrapping_mul(si[16]);
-        si[1909] = si[1908].wrapping_add((1i128));
+        si[1908] = 2i128.wrapping_mul(si[16]);
+        si[1909] = si[1908].wrapping_add(1i128);
         su[1910] = ((si[1909] >> 0) as u128) & 0x1f;
         v[1911] = st.gd(b, (su[1910]) as u8);
         v[1912] = b.extract(v[1911], 0, Width::new(16));
@@ -2671,21 +2671,21 @@ mod cop2_part_03 {
         v[1916] = b.sext(v[1914], Width::new(128));
         v[1917] = b.bin(BinOp::Mul, v[1915], v[1916]);
         v[1918] = b.extract(v[1917], 0, Width::new(64));
-        sb[1919] = si[17] == (2i128);
+        sb[1919] = si[17] == 2i128;
         sb[1920] = sb[1806] && sb[1919];
-        sb[1921] = si[17] == (0i128);
+        sb[1921] = si[17] == 0i128;
         v[1923] = st.gc(b, (0x5u128) as u8);
         v[1924] = b.sext(v[1923], Width::new(64));
         v[1925] = b.konst(Width::new(128), 12u128);
         v[1926] = b.extract(v[1925], 0, Width::new(64));
         v[1927] = b.bin(BinOp::Shl, v[1924], v[1926]);
-        sb[1930] = si[17] == (1i128);
+        sb[1930] = si[17] == 1i128;
         v[1932] = st.gc(b, (0xdu128) as u8);
         v[1933] = b.sext(v[1932], Width::new(64));
         v[1934] = b.konst(Width::new(128), 12u128);
         v[1935] = b.extract(v[1934], 0, Width::new(64));
         v[1936] = b.bin(BinOp::Shl, v[1933], v[1935]);
-        sb[1939] = si[17] == (2i128);
+        sb[1939] = si[17] == 2i128;
         v[1941] = st.gc(b, (0x15u128) as u8);
         v[1942] = b.sext(v[1941], Width::new(64));
         v[1943] = b.konst(Width::new(128), 12u128);
@@ -2716,7 +2716,7 @@ mod cop2_part_03 {
         }
         v[1967] = b.extract(v[1952], 0, Width::new(44));
         v[1968] = b.sext(v[1967], Width::new(64));
-        si[1972] = if sb[11] { (12i128) } else { (0i128) };
+        si[1972] = if sb[11] { 12i128 } else { 0i128 };
         su[1973] = ((si[1972] >> 0) as u128) & 0x7f;
         si[1974] = su[1973] as i128;
         v[1975] = b.konst(Width::new(128), (si[1974]) as u128);
@@ -2787,19 +2787,19 @@ mod cop2_part_03 {
         v[2032] = b.sext(v[2031], Width::new(64));
         sb[2033] = !sb[1919];
         sb[2034] = sb[1806] && sb[2033];
-        sb[2035] = si[17] == (0i128);
+        sb[2035] = si[17] == 0i128;
         v[2037] = st.gc(b, (0x5u128) as u8);
         v[2038] = b.sext(v[2037], Width::new(64));
         v[2039] = b.konst(Width::new(128), 12u128);
         v[2040] = b.extract(v[2039], 0, Width::new(64));
         v[2041] = b.bin(BinOp::Shl, v[2038], v[2040]);
-        sb[2044] = si[17] == (1i128);
+        sb[2044] = si[17] == 1i128;
         v[2046] = st.gc(b, (0xdu128) as u8);
         v[2047] = b.sext(v[2046], Width::new(64));
         v[2048] = b.konst(Width::new(128), 12u128);
         v[2049] = b.extract(v[2048], 0, Width::new(64));
         v[2050] = b.bin(BinOp::Shl, v[2047], v[2049]);
-        sb[2053] = si[17] == (2i128);
+        sb[2053] = si[17] == 2i128;
         v[2055] = st.gc(b, (0x15u128) as u8);
         v[2056] = b.sext(v[2055], Width::new(64));
         v[2057] = b.konst(Width::new(128), 12u128);
@@ -2873,22 +2873,22 @@ mod cop2_part_03 {
         v[2115] = b.extract(v[2100], 0, Width::new(44));
         v[2116] = b.sext(v[2115], Width::new(64));
         v[2117] = if sb[1919] { v[2032] } else { v[2116] };
-        sb[2118] = si[15] == (3i128);
+        sb[2118] = si[15] == 3i128;
         v[2123] = st.gc(b, (0x1u128) as u8);
         v[2124] = b.extract(v[2123], 0, Width::new(16));
         v[2125] = b.sext(v[2124], Width::new(64));
-        si[2128] = (8i128).wrapping_mul(si[15]);
-        si[2129] = si[2128].wrapping_add((1i128));
+        si[2128] = 8i128.wrapping_mul(si[15]);
+        si[2129] = si[2128].wrapping_add(1i128);
         su[2130] = ((si[2129] >> 0) as u128) & 0x1f;
         v[2131] = st.gc(b, (su[2130]) as u8);
         v[2132] = b.extract(v[2131], 16, Width::new(16));
         v[2133] = b.sext(v[2132], Width::new(64));
         v[2134] = if sb[2118] { v[2125] } else { v[2133] };
-        sb[2135] = si[16] == (3i128);
+        sb[2135] = si[16] == 3i128;
         v[2137] = st.gd(b, (0x9u128) as u8);
         v[2138] = b.extract(v[2137], 0, Width::new(16));
         v[2139] = b.sext(v[2138], Width::new(64));
-        si[2142] = (2i128).wrapping_mul(si[16]);
+        si[2142] = 2i128.wrapping_mul(si[16]);
         su[2143] = ((si[2142] >> 0) as u128) & 0x1f;
         v[2144] = st.gd(b, (su[2143]) as u8);
         v[2145] = b.extract(v[2144], 0, Width::new(16));
@@ -2898,22 +2898,22 @@ mod cop2_part_03 {
         v[2149] = b.sext(v[2147], Width::new(128));
         v[2150] = b.bin(BinOp::Mul, v[2148], v[2149]);
         v[2151] = b.extract(v[2150], 0, Width::new(64));
-        sb[2152] = si[15] == (3i128);
+        sb[2152] = si[15] == 3i128;
         v[2157] = st.gc(b, (0x1u128) as u8);
         v[2158] = b.extract(v[2157], 0, Width::new(16));
         v[2159] = b.sext(v[2158], Width::new(64));
-        si[2162] = (8i128).wrapping_mul(si[15]);
-        si[2163] = si[2162].wrapping_add((2i128));
+        si[2162] = 8i128.wrapping_mul(si[15]);
+        si[2163] = si[2162].wrapping_add(2i128);
         su[2164] = ((si[2163] >> 0) as u128) & 0x1f;
         v[2165] = st.gc(b, (su[2164]) as u8);
         v[2166] = b.extract(v[2165], 0, Width::new(16));
         v[2167] = b.sext(v[2166], Width::new(64));
         v[2168] = if sb[2152] { v[2159] } else { v[2167] };
-        sb[2169] = si[16] == (3i128);
+        sb[2169] = si[16] == 3i128;
         v[2171] = st.gd(b, (0xau128) as u8);
         v[2172] = b.extract(v[2171], 0, Width::new(16));
         v[2173] = b.sext(v[2172], Width::new(64));
-        si[2176] = (2i128).wrapping_mul(si[16]);
+        si[2176] = 2i128.wrapping_mul(si[16]);
         su[2177] = ((si[2176] >> 0) as u128) & 0x1f;
         v[2178] = st.gd(b, (su[2177]) as u8);
         v[2179] = b.extract(v[2178], 16, Width::new(16));
@@ -2942,23 +2942,23 @@ mod cop2_part_04 {
         const ENC: Encoding = Encoding::Cop2;
         v[2184] = b.bin(BinOp::Mul, v[2182], v[2183]);
         v[2185] = b.extract(v[2184], 0, Width::new(64));
-        sb[2186] = si[15] == (3i128);
+        sb[2186] = si[15] == 3i128;
         v[2191] = st.gc(b, (0x1u128) as u8);
         v[2192] = b.extract(v[2191], 0, Width::new(16));
         v[2193] = b.sext(v[2192], Width::new(64));
-        si[2196] = (8i128).wrapping_mul(si[15]);
-        si[2197] = si[2196].wrapping_add((2i128));
+        si[2196] = 8i128.wrapping_mul(si[15]);
+        si[2197] = si[2196].wrapping_add(2i128);
         su[2198] = ((si[2197] >> 0) as u128) & 0x1f;
         v[2199] = st.gc(b, (su[2198]) as u8);
         v[2200] = b.extract(v[2199], 16, Width::new(16));
         v[2201] = b.sext(v[2200], Width::new(64));
         v[2202] = if sb[2186] { v[2193] } else { v[2201] };
-        sb[2203] = si[16] == (3i128);
+        sb[2203] = si[16] == 3i128;
         v[2205] = st.gd(b, (0xbu128) as u8);
         v[2206] = b.extract(v[2205], 0, Width::new(16));
         v[2207] = b.sext(v[2206], Width::new(64));
-        si[2213] = (2i128).wrapping_mul(si[16]);
-        si[2214] = si[2213].wrapping_add((1i128));
+        si[2213] = 2i128.wrapping_mul(si[16]);
+        si[2214] = si[2213].wrapping_add(1i128);
         su[2215] = ((si[2214] >> 0) as u128) & 0x1f;
         v[2216] = st.gd(b, (su[2215]) as u8);
         v[2217] = b.extract(v[2216], 0, Width::new(16));
@@ -2968,21 +2968,21 @@ mod cop2_part_04 {
         v[2221] = b.sext(v[2219], Width::new(128));
         v[2222] = b.bin(BinOp::Mul, v[2220], v[2221]);
         v[2223] = b.extract(v[2222], 0, Width::new(64));
-        sb[2224] = si[17] == (2i128);
+        sb[2224] = si[17] == 2i128;
         sb[2225] = sb[1806] && sb[2224];
-        sb[2226] = si[17] == (0i128);
+        sb[2226] = si[17] == 0i128;
         v[2228] = st.gc(b, (0x6u128) as u8);
         v[2229] = b.sext(v[2228], Width::new(64));
         v[2230] = b.konst(Width::new(128), 12u128);
         v[2231] = b.extract(v[2230], 0, Width::new(64));
         v[2232] = b.bin(BinOp::Shl, v[2229], v[2231]);
-        sb[2235] = si[17] == (1i128);
+        sb[2235] = si[17] == 1i128;
         v[2237] = st.gc(b, (0xeu128) as u8);
         v[2238] = b.sext(v[2237], Width::new(64));
         v[2239] = b.konst(Width::new(128), 12u128);
         v[2240] = b.extract(v[2239], 0, Width::new(64));
         v[2241] = b.bin(BinOp::Shl, v[2238], v[2240]);
-        sb[2244] = si[17] == (2i128);
+        sb[2244] = si[17] == 2i128;
         v[2246] = st.gc(b, (0x16u128) as u8);
         v[2247] = b.sext(v[2246], Width::new(64));
         v[2248] = b.konst(Width::new(128), 12u128);
@@ -3013,7 +3013,7 @@ mod cop2_part_04 {
         }
         v[2272] = b.extract(v[2257], 0, Width::new(44));
         v[2273] = b.sext(v[2272], Width::new(64));
-        si[2277] = if sb[11] { (12i128) } else { (0i128) };
+        si[2277] = if sb[11] { 12i128 } else { 0i128 };
         su[2278] = ((si[2277] >> 0) as u128) & 0x7f;
         si[2279] = su[2278] as i128;
         v[2280] = b.konst(Width::new(128), (si[2279]) as u128);
@@ -3084,19 +3084,19 @@ mod cop2_part_04 {
         v[2337] = b.sext(v[2336], Width::new(64));
         sb[2338] = !sb[2224];
         sb[2339] = sb[1806] && sb[2338];
-        sb[2340] = si[17] == (0i128);
+        sb[2340] = si[17] == 0i128;
         v[2342] = st.gc(b, (0x6u128) as u8);
         v[2343] = b.sext(v[2342], Width::new(64));
         v[2344] = b.konst(Width::new(128), 12u128);
         v[2345] = b.extract(v[2344], 0, Width::new(64));
         v[2346] = b.bin(BinOp::Shl, v[2343], v[2345]);
-        sb[2349] = si[17] == (1i128);
+        sb[2349] = si[17] == 1i128;
         v[2351] = st.gc(b, (0xeu128) as u8);
         v[2352] = b.sext(v[2351], Width::new(64));
         v[2353] = b.konst(Width::new(128), 12u128);
         v[2354] = b.extract(v[2353], 0, Width::new(64));
         v[2355] = b.bin(BinOp::Shl, v[2352], v[2354]);
-        sb[2358] = si[17] == (2i128);
+        sb[2358] = si[17] == 2i128;
         v[2360] = st.gc(b, (0x16u128) as u8);
         v[2361] = b.sext(v[2360], Width::new(64));
         v[2362] = b.konst(Width::new(128), 12u128);
@@ -3170,22 +3170,22 @@ mod cop2_part_04 {
         v[2420] = b.extract(v[2405], 0, Width::new(44));
         v[2421] = b.sext(v[2420], Width::new(64));
         v[2422] = if sb[2224] { v[2337] } else { v[2421] };
-        sb[2423] = si[15] == (3i128);
+        sb[2423] = si[15] == 3i128;
         v[2428] = st.gc(b, (0x2u128) as u8);
         v[2429] = b.extract(v[2428], 0, Width::new(16));
         v[2430] = b.sext(v[2429], Width::new(64));
-        si[2433] = (8i128).wrapping_mul(si[15]);
-        si[2434] = si[2433].wrapping_add((3i128));
+        si[2433] = 8i128.wrapping_mul(si[15]);
+        si[2434] = si[2433].wrapping_add(3i128);
         su[2435] = ((si[2434] >> 0) as u128) & 0x1f;
         v[2436] = st.gc(b, (su[2435]) as u8);
         v[2437] = b.extract(v[2436], 0, Width::new(16));
         v[2438] = b.sext(v[2437], Width::new(64));
         v[2439] = if sb[2423] { v[2430] } else { v[2438] };
-        sb[2440] = si[16] == (3i128);
+        sb[2440] = si[16] == 3i128;
         v[2442] = st.gd(b, (0x9u128) as u8);
         v[2443] = b.extract(v[2442], 0, Width::new(16));
         v[2444] = b.sext(v[2443], Width::new(64));
-        si[2447] = (2i128).wrapping_mul(si[16]);
+        si[2447] = 2i128.wrapping_mul(si[16]);
         su[2448] = ((si[2447] >> 0) as u128) & 0x1f;
         v[2449] = st.gd(b, (su[2448]) as u8);
         v[2450] = b.extract(v[2449], 0, Width::new(16));
@@ -3195,22 +3195,22 @@ mod cop2_part_04 {
         v[2454] = b.sext(v[2452], Width::new(128));
         v[2455] = b.bin(BinOp::Mul, v[2453], v[2454]);
         v[2456] = b.extract(v[2455], 0, Width::new(64));
-        sb[2457] = si[15] == (3i128);
+        sb[2457] = si[15] == 3i128;
         v[2462] = st.gc(b, (0x2u128) as u8);
         v[2463] = b.extract(v[2462], 0, Width::new(16));
         v[2464] = b.sext(v[2463], Width::new(64));
-        si[2467] = (8i128).wrapping_mul(si[15]);
-        si[2468] = si[2467].wrapping_add((3i128));
+        si[2467] = 8i128.wrapping_mul(si[15]);
+        si[2468] = si[2467].wrapping_add(3i128);
         su[2469] = ((si[2468] >> 0) as u128) & 0x1f;
         v[2470] = st.gc(b, (su[2469]) as u8);
         v[2471] = b.extract(v[2470], 16, Width::new(16));
         v[2472] = b.sext(v[2471], Width::new(64));
         v[2473] = if sb[2457] { v[2464] } else { v[2472] };
-        sb[2474] = si[16] == (3i128);
+        sb[2474] = si[16] == 3i128;
         v[2476] = st.gd(b, (0xau128) as u8);
         v[2477] = b.extract(v[2476], 0, Width::new(16));
         v[2478] = b.sext(v[2477], Width::new(64));
-        si[2481] = (2i128).wrapping_mul(si[16]);
+        si[2481] = 2i128.wrapping_mul(si[16]);
         su[2482] = ((si[2481] >> 0) as u128) & 0x1f;
         v[2483] = st.gd(b, (su[2482]) as u8);
         v[2484] = b.extract(v[2483], 16, Width::new(16));
@@ -3220,23 +3220,23 @@ mod cop2_part_04 {
         v[2488] = b.sext(v[2486], Width::new(128));
         v[2489] = b.bin(BinOp::Mul, v[2487], v[2488]);
         v[2490] = b.extract(v[2489], 0, Width::new(64));
-        sb[2491] = si[15] == (3i128);
+        sb[2491] = si[15] == 3i128;
         v[2496] = st.gc(b, (0x2u128) as u8);
         v[2497] = b.extract(v[2496], 0, Width::new(16));
         v[2498] = b.sext(v[2497], Width::new(64));
-        si[2501] = (8i128).wrapping_mul(si[15]);
-        si[2502] = si[2501].wrapping_add((4i128));
+        si[2501] = 8i128.wrapping_mul(si[15]);
+        si[2502] = si[2501].wrapping_add(4i128);
         su[2503] = ((si[2502] >> 0) as u128) & 0x1f;
         v[2504] = st.gc(b, (su[2503]) as u8);
         v[2505] = b.extract(v[2504], 0, Width::new(16));
         v[2506] = b.sext(v[2505], Width::new(64));
         v[2507] = if sb[2491] { v[2498] } else { v[2506] };
-        sb[2508] = si[16] == (3i128);
+        sb[2508] = si[16] == 3i128;
         v[2510] = st.gd(b, (0xbu128) as u8);
         v[2511] = b.extract(v[2510], 0, Width::new(16));
         v[2512] = b.sext(v[2511], Width::new(64));
-        si[2518] = (2i128).wrapping_mul(si[16]);
-        si[2519] = si[2518].wrapping_add((1i128));
+        si[2518] = 2i128.wrapping_mul(si[16]);
+        si[2519] = si[2518].wrapping_add(1i128);
         su[2520] = ((si[2519] >> 0) as u128) & 0x1f;
         v[2521] = st.gd(b, (su[2520]) as u8);
         v[2522] = b.extract(v[2521], 0, Width::new(16));
@@ -3246,21 +3246,21 @@ mod cop2_part_04 {
         v[2526] = b.sext(v[2524], Width::new(128));
         v[2527] = b.bin(BinOp::Mul, v[2525], v[2526]);
         v[2528] = b.extract(v[2527], 0, Width::new(64));
-        sb[2529] = si[17] == (2i128);
+        sb[2529] = si[17] == 2i128;
         sb[2530] = sb[1806] && sb[2529];
-        sb[2531] = si[17] == (0i128);
+        sb[2531] = si[17] == 0i128;
         v[2533] = st.gc(b, (0x7u128) as u8);
         v[2534] = b.sext(v[2533], Width::new(64));
         v[2535] = b.konst(Width::new(128), 12u128);
         v[2536] = b.extract(v[2535], 0, Width::new(64));
         v[2537] = b.bin(BinOp::Shl, v[2534], v[2536]);
-        sb[2540] = si[17] == (1i128);
+        sb[2540] = si[17] == 1i128;
         v[2542] = st.gc(b, (0xfu128) as u8);
         v[2543] = b.sext(v[2542], Width::new(64));
         v[2544] = b.konst(Width::new(128), 12u128);
         v[2545] = b.extract(v[2544], 0, Width::new(64));
         v[2546] = b.bin(BinOp::Shl, v[2543], v[2545]);
-        sb[2549] = si[17] == (2i128);
+        sb[2549] = si[17] == 2i128;
         v[2551] = st.gc(b, (0x17u128) as u8);
         v[2552] = b.sext(v[2551], Width::new(64));
         v[2553] = b.konst(Width::new(128), 12u128);
@@ -3291,7 +3291,7 @@ mod cop2_part_04 {
         }
         v[2577] = b.extract(v[2562], 0, Width::new(44));
         v[2578] = b.sext(v[2577], Width::new(64));
-        si[2582] = if sb[11] { (12i128) } else { (0i128) };
+        si[2582] = if sb[11] { 12i128 } else { 0i128 };
         su[2583] = ((si[2582] >> 0) as u128) & 0x7f;
         si[2584] = su[2583] as i128;
         v[2585] = b.konst(Width::new(128), (si[2584]) as u128);
@@ -3362,19 +3362,19 @@ mod cop2_part_04 {
         v[2642] = b.sext(v[2641], Width::new(64));
         sb[2643] = !sb[2529];
         sb[2644] = sb[1806] && sb[2643];
-        sb[2645] = si[17] == (0i128);
+        sb[2645] = si[17] == 0i128;
         v[2647] = st.gc(b, (0x7u128) as u8);
         v[2648] = b.sext(v[2647], Width::new(64));
         v[2649] = b.konst(Width::new(128), 12u128);
         v[2650] = b.extract(v[2649], 0, Width::new(64));
         v[2651] = b.bin(BinOp::Shl, v[2648], v[2650]);
-        sb[2654] = si[17] == (1i128);
+        sb[2654] = si[17] == 1i128;
         v[2656] = st.gc(b, (0xfu128) as u8);
         v[2657] = b.sext(v[2656], Width::new(64));
         v[2658] = b.konst(Width::new(128), 12u128);
         v[2659] = b.extract(v[2658], 0, Width::new(64));
         v[2660] = b.bin(BinOp::Shl, v[2657], v[2659]);
-        sb[2663] = si[17] == (2i128);
+        sb[2663] = si[17] == 2i128;
         v[2665] = st.gc(b, (0x17u128) as u8);
         v[2666] = b.sext(v[2665], Width::new(64));
         v[2667] = b.konst(Width::new(128), 12u128);
@@ -3606,7 +3606,7 @@ mod cop2_part_05 {
         sb[2831] = sb[1804] && sb[2830];
         sb[2832] = su[9] == 0x13u128;
         sb[2833] = sb[2831] && sb[2832];
-        si[2837] = if sb[11] { (12i128) } else { (0i128) };
+        si[2837] = if sb[11] { 12i128 } else { 0i128 };
         v[2838] = st.gc(b, (0x8u128) as u8);
         v[2839] = b.extract(v[2838], 0, Width::new(16));
         v[2840] = b.sext(v[2839], Width::new(64));
@@ -4024,7 +4024,7 @@ mod cop2_part_05 {
         if sb[2833] {
             st.set_gd(b, (0xbu128) as u8, v[3188], None);
         }
-        si[3192] = if sb[11] { (12i128) } else { (0i128) };
+        si[3192] = if sb[11] { 12i128 } else { 0i128 };
         v[3193] = st.gc(b, (0x10u128) as u8);
         v[3194] = b.extract(v[3193], 0, Width::new(16));
         v[3195] = b.sext(v[3194], Width::new(64));
@@ -4570,7 +4570,7 @@ mod cop2_part_06 {
         }
         v[3636] = b.extract(v[3589], 0, Width::new(44));
         v[3637] = b.sext(v[3636], Width::new(64));
-        si[3641] = if sb[11] { (12i128) } else { (0i128) };
+        si[3641] = if sb[11] { 12i128 } else { 0i128 };
         v[3642] = st.gd(b, (0x8u128) as u8);
         v[3643] = b.extract(v[3642], 0, Width::new(16));
         v[3644] = b.sext(v[3643], Width::new(64));
@@ -5070,7 +5070,7 @@ mod cop2_part_07 {
         sb[4047] = sb[2831] && sb[4046];
         sb[4048] = su[9] == 0x14u128;
         sb[4049] = sb[4047] && sb[4048];
-        si[4053] = if sb[11] { (12i128) } else { (0i128) };
+        si[4053] = if sb[11] { 12i128 } else { 0i128 };
         v[4054] = st.gc(b, (0x10u128) as u8);
         v[4055] = b.extract(v[4054], 0, Width::new(16));
         v[4056] = b.sext(v[4055], Width::new(64));
@@ -5616,7 +5616,7 @@ mod cop2_part_08 {
         }
         v[4497] = b.extract(v[4450], 0, Width::new(44));
         v[4498] = b.sext(v[4497], Width::new(64));
-        si[4502] = if sb[11] { (12i128) } else { (0i128) };
+        si[4502] = if sb[11] { 12i128 } else { 0i128 };
         v[4503] = st.gd(b, (0x8u128) as u8);
         v[4504] = b.extract(v[4503], 0, Width::new(16));
         v[4505] = b.sext(v[4504], Width::new(64));
@@ -6116,7 +6116,7 @@ mod cop2_part_09 {
         sb[4908] = sb[4047] && sb[4907];
         sb[4909] = su[9] == 0x16u128;
         sb[4910] = sb[4908] && sb[4909];
-        si[4914] = if sb[11] { (12i128) } else { (0i128) };
+        si[4914] = if sb[11] { 12i128 } else { 0i128 };
         v[4915] = st.gc(b, (0x8u128) as u8);
         v[4916] = b.extract(v[4915], 0, Width::new(16));
         v[4917] = b.sext(v[4916], Width::new(64));
@@ -6534,7 +6534,7 @@ mod cop2_part_09 {
         if sb[4910] {
             st.set_gd(b, (0xbu128) as u8, v[5265], None);
         }
-        si[5269] = if sb[11] { (12i128) } else { (0i128) };
+        si[5269] = if sb[11] { 12i128 } else { 0i128 };
         v[5270] = st.gc(b, (0x10u128) as u8);
         v[5271] = b.extract(v[5270], 0, Width::new(16));
         v[5272] = b.sext(v[5271], Width::new(64));
@@ -7080,7 +7080,7 @@ mod cop2_part_10 {
         }
         v[5713] = b.extract(v[5666], 0, Width::new(44));
         v[5714] = b.sext(v[5713], Width::new(64));
-        si[5718] = if sb[11] { (12i128) } else { (0i128) };
+        si[5718] = if sb[11] { 12i128 } else { 0i128 };
         v[5719] = st.gd(b, (0x8u128) as u8);
         v[5720] = b.extract(v[5719], 0, Width::new(16));
         v[5721] = b.sext(v[5720], Width::new(64));
@@ -7576,7 +7576,7 @@ mod cop2_part_11 {
         if sb[4910] {
             st.set_gd(b, (0x16u128) as u8, v[6122], None);
         }
-        si[6126] = if sb[11] { (12i128) } else { (0i128) };
+        si[6126] = if sb[11] { 12i128 } else { 0i128 };
         v[6127] = st.gc(b, (0x8u128) as u8);
         v[6128] = b.extract(v[6127], 0, Width::new(16));
         v[6129] = b.sext(v[6128], Width::new(64));
@@ -8013,7 +8013,7 @@ mod cop2_part_12 {
         if sb[4910] {
             st.set_gd(b, (0xbu128) as u8, v[6477], None);
         }
-        si[6481] = if sb[11] { (12i128) } else { (0i128) };
+        si[6481] = if sb[11] { 12i128 } else { 0i128 };
         v[6482] = st.gc(b, (0x10u128) as u8);
         v[6483] = b.extract(v[6482], 0, Width::new(16));
         v[6484] = b.sext(v[6483], Width::new(64));
@@ -8540,7 +8540,7 @@ mod cop2_part_12 {
         }
         v[6925] = b.extract(v[6878], 0, Width::new(44));
         v[6926] = b.sext(v[6925], Width::new(64));
-        si[6930] = if sb[11] { (12i128) } else { (0i128) };
+        si[6930] = if sb[11] { 12i128 } else { 0i128 };
         v[6931] = st.gd(b, (0x8u128) as u8);
         v[6932] = b.extract(v[6931], 0, Width::new(16));
         v[6933] = b.sext(v[6932], Width::new(64));
@@ -9036,7 +9036,7 @@ mod cop2_part_13 {
         if sb[4910] {
             st.set_gd(b, (0x16u128) as u8, v[7334], None);
         }
-        si[7338] = if sb[11] { (12i128) } else { (0i128) };
+        si[7338] = if sb[11] { 12i128 } else { 0i128 };
         v[7339] = st.gc(b, (0x8u128) as u8);
         v[7340] = b.extract(v[7339], 0, Width::new(16));
         v[7341] = b.sext(v[7340], Width::new(64));
@@ -9473,7 +9473,7 @@ mod cop2_part_14 {
         if sb[4910] {
             st.set_gd(b, (0xbu128) as u8, v[7689], None);
         }
-        si[7693] = if sb[11] { (12i128) } else { (0i128) };
+        si[7693] = if sb[11] { 12i128 } else { 0i128 };
         v[7694] = st.gc(b, (0x10u128) as u8);
         v[7695] = b.extract(v[7694], 0, Width::new(16));
         v[7696] = b.sext(v[7695], Width::new(64));
@@ -10019,7 +10019,7 @@ mod cop2_part_15 {
         }
         v[8137] = b.extract(v[8090], 0, Width::new(44));
         v[8138] = b.sext(v[8137], Width::new(64));
-        si[8142] = if sb[11] { (12i128) } else { (0i128) };
+        si[8142] = if sb[11] { 12i128 } else { 0i128 };
         v[8143] = st.gd(b, (0x8u128) as u8);
         v[8144] = b.extract(v[8143], 0, Width::new(16));
         v[8145] = b.sext(v[8144], Width::new(64));
@@ -10500,7 +10500,7 @@ mod cop2_part_15 {
         sb[8548] = sb[4908] && sb[8547];
         sb[8549] = su[9] == 0x30u128;
         sb[8550] = sb[8548] && sb[8549];
-        si[8554] = if sb[11] { (12i128) } else { (0i128) };
+        si[8554] = if sb[11] { 12i128 } else { 0i128 };
         v[8555] = st.gc(b, (0x0u128) as u8);
         v[8556] = b.extract(v[8555], 0, Width::new(16));
         v[8557] = b.sext(v[8556], Width::new(64));
@@ -11220,7 +11220,7 @@ mod cop2_part_17 {
         if sb[8550] {
             st.set_gd(b, (0x18u128) as u8, v[9152], None);
         }
-        si[9156] = if sb[11] { (12i128) } else { (0i128) };
+        si[9156] = if sb[11] { 12i128 } else { 0i128 };
         v[9157] = st.gc(b, (0x0u128) as u8);
         v[9158] = b.extract(v[9157], 0, Width::new(16));
         v[9159] = b.sext(v[9158], Width::new(64));
@@ -11921,7 +11921,7 @@ mod cop2_part_18 {
         if sb[8550] {
             st.set_gd(b, (0x18u128) as u8, v[9754], None);
         }
-        si[9758] = if sb[11] { (12i128) } else { (0i128) };
+        si[9758] = if sb[11] { 12i128 } else { 0i128 };
         v[9759] = st.gc(b, (0x0u128) as u8);
         v[9760] = b.extract(v[9759], 0, Width::new(16));
         v[9761] = b.sext(v[9760], Width::new(64));
@@ -12678,7 +12678,7 @@ mod cop2_part_19 {
         sb[10407] = sb[8548] && sb[10406];
         sb[10408] = su[9] == 0x1bu128;
         sb[10409] = sb[10407] && sb[10408];
-        si[10413] = if sb[11] { (12i128) } else { (0i128) };
+        si[10413] = if sb[11] { 12i128 } else { 0i128 };
         v[10414] = st.gc(b, (0x8u128) as u8);
         v[10415] = b.extract(v[10414], 0, Width::new(16));
         v[10416] = b.sext(v[10415], Width::new(64));
@@ -13115,7 +13115,7 @@ mod cop2_part_20 {
         if sb[10409] {
             st.set_gd(b, (0xbu128) as u8, v[10764], None);
         }
-        si[10768] = if sb[11] { (12i128) } else { (0i128) };
+        si[10768] = if sb[11] { 12i128 } else { 0i128 };
         v[10769] = st.gc(b, (0x10u128) as u8);
         v[10770] = b.extract(v[10769], 0, Width::new(16));
         v[10771] = b.sext(v[10770], Width::new(64));
@@ -13545,7 +13545,7 @@ mod cop2_part_20 {
         if sb[10409] {
             st.set_gd(b, (0xbu128) as u8, v[11128], None);
         }
-        si[11132] = if sb[11] { (12i128) } else { (0i128) };
+        si[11132] = if sb[11] { 12i128 } else { 0i128 };
         v[11133] = st.gd(b, (0x6u128) as u8);
         v[11134] = b.extract(v[11133], 0, Width::new(8));
         v[11135] = b.zext(v[11134], Width::new(64));
@@ -13893,7 +13893,7 @@ mod cop2_part_21 {
         sb[11410] = sb[10407] && sb[11409];
         sb[11411] = su[9] == 0x1cu128;
         sb[11412] = sb[11410] && sb[11411];
-        si[11416] = if sb[11] { (12i128) } else { (0i128) };
+        si[11416] = if sb[11] { 12i128 } else { 0i128 };
         v[11417] = st.gc(b, (0x10u128) as u8);
         v[11418] = b.extract(v[11417], 0, Width::new(16));
         v[11419] = b.sext(v[11418], Width::new(64));
@@ -14342,7 +14342,7 @@ mod cop2_part_22 {
         if sb[11412] {
             st.set_gd(b, (0xbu128) as u8, v[11776], None);
         }
-        si[11780] = if sb[11] { (12i128) } else { (0i128) };
+        si[11780] = if sb[11] { 12i128 } else { 0i128 };
         v[11781] = st.gd(b, (0x6u128) as u8);
         v[11782] = b.extract(v[11781], 0, Width::new(8));
         v[11783] = b.zext(v[11782], Width::new(64));
@@ -14671,7 +14671,7 @@ mod cop2_part_22 {
         sb[12058] = sb[11410] && sb[12057];
         sb[12059] = su[9] == 0x1eu128;
         sb[12060] = sb[12058] && sb[12059];
-        si[12064] = if sb[11] { (12i128) } else { (0i128) };
+        si[12064] = if sb[11] { 12i128 } else { 0i128 };
         v[12065] = st.gc(b, (0x8u128) as u8);
         v[12066] = b.extract(v[12065], 0, Width::new(16));
         v[12067] = b.sext(v[12066], Width::new(64));
@@ -15108,7 +15108,7 @@ mod cop2_part_23 {
         if sb[12060] {
             st.set_gd(b, (0xbu128) as u8, v[12415], None);
         }
-        si[12419] = if sb[11] { (12i128) } else { (0i128) };
+        si[12419] = if sb[11] { 12i128 } else { 0i128 };
         v[12420] = st.gc(b, (0x10u128) as u8);
         v[12421] = b.extract(v[12420], 0, Width::new(16));
         v[12422] = b.sext(v[12421], Width::new(64));
@@ -15653,7 +15653,7 @@ mod cop2_part_24 {
         sb[12870] = sb[12058] && sb[12869];
         sb[12871] = su[9] == 0x20u128;
         sb[12872] = sb[12870] && sb[12871];
-        si[12876] = if sb[11] { (12i128) } else { (0i128) };
+        si[12876] = if sb[11] { 12i128 } else { 0i128 };
         v[12877] = st.gc(b, (0x8u128) as u8);
         v[12878] = b.extract(v[12877], 0, Width::new(16));
         v[12879] = b.sext(v[12878], Width::new(64));
@@ -16071,7 +16071,7 @@ mod cop2_part_24 {
         if sb[12872] {
             st.set_gd(b, (0xbu128) as u8, v[13227], None);
         }
-        si[13231] = if sb[11] { (12i128) } else { (0i128) };
+        si[13231] = if sb[11] { 12i128 } else { 0i128 };
         v[13232] = st.gc(b, (0x10u128) as u8);
         v[13233] = b.extract(v[13232], 0, Width::new(16));
         v[13234] = b.sext(v[13233], Width::new(64));
@@ -16612,7 +16612,7 @@ mod cop2_part_25 {
         if sb[12872] {
             st.set_gd(b, (0x16u128) as u8, v[13680], None);
         }
-        si[13684] = if sb[11] { (12i128) } else { (0i128) };
+        si[13684] = if sb[11] { 12i128 } else { 0i128 };
         v[13685] = st.gc(b, (0x8u128) as u8);
         v[13686] = b.extract(v[13685], 0, Width::new(16));
         v[13687] = b.sext(v[13686], Width::new(64));
@@ -17049,7 +17049,7 @@ mod cop2_part_26 {
         if sb[12872] {
             st.set_gd(b, (0xbu128) as u8, v[14035], None);
         }
-        si[14039] = if sb[11] { (12i128) } else { (0i128) };
+        si[14039] = if sb[11] { 12i128 } else { 0i128 };
         v[14040] = st.gc(b, (0x10u128) as u8);
         v[14041] = b.extract(v[14040], 0, Width::new(16));
         v[14042] = b.sext(v[14041], Width::new(64));
@@ -17590,7 +17590,7 @@ mod cop2_part_27 {
         if sb[12872] {
             st.set_gd(b, (0x16u128) as u8, v[14488], None);
         }
-        si[14492] = if sb[11] { (12i128) } else { (0i128) };
+        si[14492] = if sb[11] { 12i128 } else { 0i128 };
         v[14493] = st.gc(b, (0x8u128) as u8);
         v[14494] = b.extract(v[14493], 0, Width::new(16));
         v[14495] = b.sext(v[14494], Width::new(64));
@@ -18008,7 +18008,7 @@ mod cop2_part_27 {
         if sb[12872] {
             st.set_gd(b, (0xbu128) as u8, v[14843], None);
         }
-        si[14847] = if sb[11] { (12i128) } else { (0i128) };
+        si[14847] = if sb[11] { 12i128 } else { 0i128 };
         v[14848] = st.gc(b, (0x10u128) as u8);
         v[14849] = b.extract(v[14848], 0, Width::new(16));
         v[14850] = b.sext(v[14849], Width::new(64));
@@ -18898,7 +18898,7 @@ mod cop2_part_29 {
         }
         v[15568] = b.extract(v[15521], 0, Width::new(44));
         v[15569] = b.sext(v[15568], Width::new(64));
-        si[15573] = if sb[11] { (12i128) } else { (0i128) };
+        si[15573] = if sb[11] { 12i128 } else { 0i128 };
         v[15574] = st.gd(b, (0x8u128) as u8);
         v[15575] = b.extract(v[15574], 0, Width::new(16));
         v[15576] = b.sext(v[15575], Width::new(64));
@@ -19414,7 +19414,7 @@ mod cop2_part_30 {
         v[15995] = b.konst(Width::new(128), 16u128);
         v[15996] = b.extract(v[15995], 0, Width::new(64));
         v[15997] = b.bin(BinOp::Shl, v[15988], v[15996]);
-        si[16001] = if sb[11] { (12i128) } else { (0i128) };
+        si[16001] = if sb[11] { 12i128 } else { 0i128 };
         v[16002] = st.gd(b, (0x8u128) as u8);
         v[16003] = b.extract(v[16002], 0, Width::new(16));
         v[16004] = b.sext(v[16003], Width::new(64));
@@ -19907,7 +19907,7 @@ mod cop2_part_30 {
         v[16419] = b.konst(Width::new(128), 16u128);
         v[16420] = b.extract(v[16419], 0, Width::new(64));
         v[16421] = b.bin(BinOp::Shl, v[16412], v[16420]);
-        si[16425] = if sb[11] { (12i128) } else { (0i128) };
+        si[16425] = if sb[11] { 12i128 } else { 0i128 };
         v[16426] = st.gd(b, (0x8u128) as u8);
         v[16427] = b.extract(v[16426], 0, Width::new(16));
         v[16428] = b.sext(v[16427], Width::new(64));
@@ -20419,7 +20419,7 @@ mod cop2_part_31 {
         v[16843] = b.konst(Width::new(128), 16u128);
         v[16844] = b.extract(v[16843], 0, Width::new(64));
         v[16845] = b.bin(BinOp::Shl, v[16836], v[16844]);
-        si[16849] = if sb[11] { (12i128) } else { (0i128) };
+        si[16849] = if sb[11] { 12i128 } else { 0i128 };
         v[16850] = st.gd(b, (0x8u128) as u8);
         v[16851] = b.extract(v[16850], 0, Width::new(16));
         v[16852] = b.sext(v[16851], Width::new(64));
@@ -21730,7 +21730,7 @@ mod cop2_part_33 {
         sb[17935] = sb[17650] && sb[17934];
         sb[17936] = su[9] == 0x3fu128;
         sb[17937] = sb[17935] && sb[17936];
-        si[17941] = if sb[11] { (12i128) } else { (0i128) };
+        si[17941] = if sb[11] { 12i128 } else { 0i128 };
         v[17942] = st.gc(b, (0x8u128) as u8);
         v[17943] = b.extract(v[17942], 0, Width::new(16));
         v[17944] = b.sext(v[17943], Width::new(64));
@@ -22167,7 +22167,7 @@ mod cop2_part_34 {
         if sb[17937] {
             st.set_gd(b, (0xbu128) as u8, v[18292], None);
         }
-        si[18296] = if sb[11] { (12i128) } else { (0i128) };
+        si[18296] = if sb[11] { 12i128 } else { 0i128 };
         v[18297] = st.gc(b, (0x10u128) as u8);
         v[18298] = b.extract(v[18297], 0, Width::new(16));
         v[18299] = b.sext(v[18298], Width::new(64));
@@ -22616,7 +22616,7 @@ mod cop2_part_35 {
         if sb[17937] {
             st.set_gd(b, (0xbu128) as u8, v[18656], None);
         }
-        si[18660] = if sb[11] { (12i128) } else { (0i128) };
+        si[18660] = if sb[11] { 12i128 } else { 0i128 };
         v[18661] = st.gd(b, (0x6u128) as u8);
         v[18662] = b.extract(v[18661], 0, Width::new(8));
         v[18663] = b.zext(v[18662], Width::new(64));
@@ -22941,7 +22941,7 @@ mod cop2_part_35 {
         if sb[17937] {
             st.set_gd(b, (0x16u128) as u8, v[18936], None);
         }
-        si[18940] = if sb[11] { (12i128) } else { (0i128) };
+        si[18940] = if sb[11] { 12i128 } else { 0i128 };
         v[18941] = st.gc(b, (0x8u128) as u8);
         v[18942] = b.extract(v[18941], 0, Width::new(16));
         v[18943] = b.sext(v[18942], Width::new(64));
@@ -23378,7 +23378,7 @@ mod cop2_part_36 {
         if sb[17937] {
             st.set_gd(b, (0xbu128) as u8, v[19291], None);
         }
-        si[19295] = if sb[11] { (12i128) } else { (0i128) };
+        si[19295] = if sb[11] { 12i128 } else { 0i128 };
         v[19296] = st.gc(b, (0x10u128) as u8);
         v[19297] = b.extract(v[19296], 0, Width::new(16));
         v[19298] = b.sext(v[19297], Width::new(64));
@@ -23808,7 +23808,7 @@ mod cop2_part_36 {
         if sb[17937] {
             st.set_gd(b, (0xbu128) as u8, v[19655], None);
         }
-        si[19659] = if sb[11] { (12i128) } else { (0i128) };
+        si[19659] = if sb[11] { 12i128 } else { 0i128 };
         v[19660] = st.gd(b, (0x6u128) as u8);
         v[19661] = b.extract(v[19660], 0, Width::new(8));
         v[19662] = b.zext(v[19661], Width::new(64));
@@ -24152,7 +24152,7 @@ mod cop2_part_37 {
         if sb[17937] {
             st.set_gd(b, (0x16u128) as u8, v[19935], None);
         }
-        si[19939] = if sb[11] { (12i128) } else { (0i128) };
+        si[19939] = if sb[11] { 12i128 } else { 0i128 };
         v[19940] = st.gc(b, (0x8u128) as u8);
         v[19941] = b.extract(v[19940], 0, Width::new(16));
         v[19942] = b.sext(v[19941], Width::new(64));
@@ -24589,7 +24589,7 @@ mod cop2_part_38 {
         if sb[17937] {
             st.set_gd(b, (0xbu128) as u8, v[20290], None);
         }
-        si[20294] = if sb[11] { (12i128) } else { (0i128) };
+        si[20294] = if sb[11] { 12i128 } else { 0i128 };
         v[20295] = st.gc(b, (0x10u128) as u8);
         v[20296] = b.extract(v[20295], 0, Width::new(16));
         v[20297] = b.sext(v[20296], Width::new(64));
@@ -25019,7 +25019,7 @@ mod cop2_part_38 {
         if sb[17937] {
             st.set_gd(b, (0xbu128) as u8, v[20654], None);
         }
-        si[20658] = if sb[11] { (12i128) } else { (0i128) };
+        si[20658] = if sb[11] { 12i128 } else { 0i128 };
         v[20659] = st.gd(b, (0x6u128) as u8);
         v[20660] = b.extract(v[20659], 0, Width::new(8));
         v[20661] = b.zext(v[20660], Width::new(64));
@@ -25390,7 +25390,7 @@ pub(super) fn Lwc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v12 = st.translate(b, v7, Access::LoadData, Some(v11));
     let s13: i128 = s2 as i128;
     let v14 = st.load(b, v12, 4, false, Some(v11));
-    let s15: bool = s13 == (15i128);
+    let s15: bool = s13 == 15i128;
     let v16 = st.gd(b, (0xdu128) as u8);
     if s15 {
         st.set_gd(b, (0xcu128) as u8, v16, Some(v11));
@@ -25403,7 +25403,7 @@ pub(super) fn Lwc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.set_gd(b, (0xeu128) as u8, v14, Some(v11));
     }
     let s18: bool = !s15;
-    let s19: bool = s13 == (28i128);
+    let s19: bool = s13 == 28i128;
     let s20: bool = s18 && s19;
     let v21 = b.extract(v14, 0, Width::new(5));
     let v22 = b.konst(Width::new(7), 0x0);
@@ -25431,10 +25431,10 @@ pub(super) fn Lwc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     }
     let s36: bool = !s19;
     let s37: bool = s18 && s36;
-    let s38: bool = s13 == (29i128);
+    let s38: bool = s13 == 29i128;
     let s40: bool = !s38;
     let s41: bool = s37 && s40;
-    let s42: bool = s13 == (31i128);
+    let s42: bool = s13 == 31i128;
     let s44: bool = !s42;
     let s45: bool = s41 && s44;
     let s46: u128 = ((s13 >> 0) as u128) & 0x1f;
@@ -25466,57 +25466,57 @@ pub(super) fn Swc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v11 = b.not(v10);
     let v12 = st.translate(b, v7, Access::StoreData, Some(v11));
     let s13: i128 = s2 as i128;
-    let s14: bool = s13 == (1i128);
+    let s14: bool = s13 == 1i128;
     let v15 = st.gd(b, (0x1u128) as u8);
     let v16 = b.extract(v15, 0, Width::new(16));
     let v17 = b.sext(v16, Width::new(32));
-    let s19: bool = s13 == (3i128);
+    let s19: bool = s13 == 3i128;
     let v21 = st.gd(b, (0x3u128) as u8);
     let v22 = b.extract(v21, 0, Width::new(16));
     let v23 = b.sext(v22, Width::new(32));
-    let s26: bool = s13 == (5i128);
+    let s26: bool = s13 == 5i128;
     let v28 = st.gd(b, (0x5u128) as u8);
     let v29 = b.extract(v28, 0, Width::new(16));
     let v30 = b.sext(v29, Width::new(32));
-    let s33: bool = s13 == (7i128);
+    let s33: bool = s13 == 7i128;
     let v35 = st.gd(b, (0x7u128) as u8);
     let v36 = b.extract(v35, 0, Width::new(16));
     let v37 = b.zext(v36, Width::new(32));
-    let s40: bool = s13 == (8i128);
+    let s40: bool = s13 == 8i128;
     let v42 = st.gd(b, (0x8u128) as u8);
     let v43 = b.extract(v42, 0, Width::new(16));
     let v44 = b.sext(v43, Width::new(32));
-    let s47: bool = s13 == (9i128);
+    let s47: bool = s13 == 9i128;
     let v49 = st.gd(b, (0x9u128) as u8);
     let v50 = b.extract(v49, 0, Width::new(16));
     let v51 = b.sext(v50, Width::new(32));
-    let s54: bool = s13 == (10i128);
+    let s54: bool = s13 == 10i128;
     let v56 = st.gd(b, (0xau128) as u8);
     let v57 = b.extract(v56, 0, Width::new(16));
     let v58 = b.sext(v57, Width::new(32));
-    let s61: bool = s13 == (11i128);
+    let s61: bool = s13 == 11i128;
     let v63 = st.gd(b, (0xbu128) as u8);
     let v64 = b.extract(v63, 0, Width::new(16));
     let v65 = b.sext(v64, Width::new(32));
-    let s68: bool = s13 == (15i128);
+    let s68: bool = s13 == 15i128;
     let v70 = st.gd(b, (0xeu128) as u8);
-    let s73: bool = s13 == (16i128);
+    let s73: bool = s13 == 16i128;
     let v75 = st.gd(b, (0x10u128) as u8);
     let v76 = b.extract(v75, 0, Width::new(16));
     let v77 = b.zext(v76, Width::new(32));
-    let s80: bool = s13 == (17i128);
+    let s80: bool = s13 == 17i128;
     let v82 = st.gd(b, (0x11u128) as u8);
     let v83 = b.extract(v82, 0, Width::new(16));
     let v84 = b.zext(v83, Width::new(32));
-    let s87: bool = s13 == (18i128);
+    let s87: bool = s13 == 18i128;
     let v89 = st.gd(b, (0x12u128) as u8);
     let v90 = b.extract(v89, 0, Width::new(16));
     let v91 = b.zext(v90, Width::new(32));
-    let s94: bool = s13 == (19i128);
+    let s94: bool = s13 == 19i128;
     let v96 = st.gd(b, (0x13u128) as u8);
     let v97 = b.extract(v96, 0, Width::new(16));
     let v98 = b.zext(v97, Width::new(32));
-    let s101: bool = s13 == (28i128);
+    let s101: bool = s13 == 28i128;
     let v103 = st.gd(b, (0x9u128) as u8);
     let v104 = b.extract(v103, 0, Width::new(16));
     let v105 = b.sext(v104, Width::new(64));
@@ -25576,7 +25576,7 @@ pub(super) fn Swc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v177 = b.bin(BinOp::Shl, v174, v176);
     let v178 = b.bin(BinOp::Or, v151, v177);
     let v179 = b.bin(BinOp::Or, v125, v178);
-    let s182: bool = s13 == (29i128);
+    let s182: bool = s13 == 29i128;
     let v184 = st.gd(b, (0x9u128) as u8);
     let v185 = b.extract(v184, 0, Width::new(16));
     let v186 = b.sext(v185, Width::new(64));
@@ -25636,7 +25636,7 @@ pub(super) fn Swc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v258 = b.bin(BinOp::Shl, v255, v257);
     let v259 = b.bin(BinOp::Or, v232, v258);
     let v260 = b.bin(BinOp::Or, v206, v259);
-    let s263: bool = s13 == (31i128);
+    let s263: bool = s13 == 31i128;
     let v265 = st.gd(b, (0x1eu128) as u8);
     let v266 = b.extract(v265, 31, Width::new(1));
     let v267 = b.konst(Width::new(1), 0x1);

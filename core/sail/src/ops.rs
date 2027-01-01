@@ -89,11 +89,12 @@ impl<C: Cpu> Gen<'_, C> {
     pub fn sx(&self, v: &V) -> R<String> {
         Ok(match v {
             V::Bool(b) => b.to_string(),
-            V::Int(i) => format!("({i}i128)"),
+            V::Int(i) if *i < 0 => format!("({i}i128)"),
+            V::Int(i) => format!("{i}i128"),
             V::Bits(_, x) => format!("{x:#x}u128"),
             V::Undef(Some(_)) => "0u128".into(),
             V::S(_, e, _) => e.to_string(),
-            V::Enum(_, i) => format!("({i}i128)"),
+            V::Enum(_, i) => format!("{i}i128"),
             V::Poison(m) => return fail(m.to_string()),
             _ => return fail(format!("no static form of {v:?}")),
         })
@@ -1164,7 +1165,7 @@ pub fn leaf(e: &Rc<str>) -> Ex {
 }
 
 /// Whether `e` is a literal the evaluator writes: `0x1fu128`, `3`,
-/// `(3i128)`, `true`.
+/// `3i128`, `(-3i128)`, `true`.
 fn is_literal(e: &str) -> bool {
     let e = e
         .strip_prefix("(")

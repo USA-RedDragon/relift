@@ -24,13 +24,13 @@ pub(super) fn Csrrw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 7) & 0x1f;
     let s8: bool = s7 == 0x0u128;
     let s10: bool = s8 == true;
-    let s21: i128 = if s10 { (1i128) } else { (2i128) };
+    let s21: i128 = if s10 { 1i128 } else { 2i128 };
     let v22 = st.x(b, (s6) as u8);
     let s23: u128 = (w >> 28) & 0x3;
     let s24: i128 = s23 as i128;
-    let s25: bool = (0i128) >= s24;
-    let s26: bool = s21 == (1i128);
-    let s27: bool = s21 == (2i128);
+    let s25: bool = 0i128 >= s24;
+    let s26: bool = s21 == 1i128;
+    let s27: bool = s21 == 2i128;
     let s28: bool = s26 || s27;
     let s29: u128 = (w >> 30) & 0x3;
     let s30: bool = s29 == 0x3u128;
@@ -44,7 +44,7 @@ pub(super) fn Csrrw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         st.exception(b, 2, None);
     }
     let s37: bool = !s36;
-    let s38: bool = s21 != (1i128);
+    let s38: bool = s21 != 1i128;
     let s39: bool = s37 && s38;
     let v40 = if s39 {
         st.csr_read(b, ((s1) as u16), None)
@@ -71,7 +71,7 @@ pub(super) fn Csrrw(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     };
     let v55 = if s50 { v52 } else { v44 };
     let v56 = if s45 { v47 } else { v55 };
-    let s57: bool = s21 == (0i128);
+    let s57: bool = s21 == 0i128;
     let s58: bool = s37 && s57;
     if s58 {
         st.set_x(b, (s7) as u8, v56, None);
@@ -99,13 +99,13 @@ pub(super) fn Csrrs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 7) & 0x1f;
     let s9: bool = s6 == 0x0u128;
     let s12: bool = s9 == true;
-    let s21: i128 = if s12 { (0i128) } else { (2i128) };
+    let s21: i128 = if s12 { 0i128 } else { 2i128 };
     let v22 = st.x(b, (s6) as u8);
     let s23: u128 = (w >> 28) & 0x3;
     let s24: i128 = s23 as i128;
-    let s25: bool = (0i128) >= s24;
-    let s26: bool = s21 == (1i128);
-    let s27: bool = s21 == (2i128);
+    let s25: bool = 0i128 >= s24;
+    let s26: bool = s21 == 1i128;
+    let s27: bool = s21 == 2i128;
     let s28: bool = s26 || s27;
     let s29: u128 = (w >> 30) & 0x3;
     let s30: bool = s29 == 0x3u128;
@@ -119,7 +119,7 @@ pub(super) fn Csrrs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         st.exception(b, 2, None);
     }
     let s37: bool = !s36;
-    let s38: bool = s21 != (1i128);
+    let s38: bool = s21 != 1i128;
     let s39: bool = s37 && s38;
     let v40 = if s39 {
         st.csr_read(b, ((s1) as u16), None)
@@ -146,7 +146,7 @@ pub(super) fn Csrrs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     };
     let v55 = if s50 { v52 } else { v44 };
     let v56 = if s45 { v47 } else { v55 };
-    let s57: bool = s21 == (0i128);
+    let s57: bool = s21 == 0i128;
     let s58: bool = s37 && s57;
     if s58 {
         st.set_x(b, (s7) as u8, v56, None);
@@ -175,13 +175,13 @@ pub(super) fn Csrrc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s7: u128 = (w >> 7) & 0x1f;
     let s9: bool = s6 == 0x0u128;
     let s13: bool = s9 == true;
-    let s21: i128 = if s13 { (0i128) } else { (2i128) };
+    let s21: i128 = if s13 { 0i128 } else { 2i128 };
     let v22 = st.x(b, (s6) as u8);
     let s23: u128 = (w >> 28) & 0x3;
     let s24: i128 = s23 as i128;
-    let s25: bool = (0i128) >= s24;
-    let s26: bool = s21 == (1i128);
-    let s27: bool = s21 == (2i128);
+    let s25: bool = 0i128 >= s24;
+    let s26: bool = s21 == 1i128;
+    let s27: bool = s21 == 2i128;
     let s28: bool = s26 || s27;
     let s29: u128 = (w >> 30) & 0x3;
     let s30: bool = s29 == 0x3u128;
@@ -195,7 +195,7 @@ pub(super) fn Csrrc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         st.exception(b, 2, None);
     }
     let s37: bool = !s36;
-    let s38: bool = s21 != (1i128);
+    let s38: bool = s21 != 1i128;
     let s39: bool = s37 && s38;
     let v40 = if s39 {
         st.csr_read(b, ((s1) as u16), None)
@@ -222,7 +222,7 @@ pub(super) fn Csrrc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     };
     let v55 = if s50 { v52 } else { v44 };
     let v56 = if s45 { v47 } else { v55 };
-    let s57: bool = s21 == (0i128);
+    let s57: bool = s21 == 0i128;
     let s58: bool = s37 && s57;
     if s58 {
         st.set_x(b, (s7) as u8, v56, None);
@@ -252,12 +252,12 @@ pub(super) fn Csrrwi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s5: u128 = (w >> 7) & 0x1f;
     let s6: bool = s5 == 0x0u128;
     let s8: bool = s6 == true;
-    let s19: i128 = if s8 { (1i128) } else { (2i128) };
+    let s19: i128 = if s8 { 1i128 } else { 2i128 };
     let s20: u128 = (w >> 28) & 0x3;
     let s21: i128 = s20 as i128;
-    let s22: bool = (0i128) >= s21;
-    let s23: bool = s19 == (1i128);
-    let s24: bool = s19 == (2i128);
+    let s22: bool = 0i128 >= s21;
+    let s23: bool = s19 == 1i128;
+    let s24: bool = s19 == 2i128;
     let s25: bool = s23 || s24;
     let s26: u128 = (w >> 30) & 0x3;
     let s27: bool = s26 == 0x3u128;
@@ -271,7 +271,7 @@ pub(super) fn Csrrwi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
         st.exception(b, 2, None);
     }
     let s34: bool = !s33;
-    let s35: bool = s19 != (1i128);
+    let s35: bool = s19 != 1i128;
     let s36: bool = s34 && s35;
     let v37 = if s36 {
         st.csr_read(b, ((s1) as u16), None)
@@ -298,7 +298,7 @@ pub(super) fn Csrrwi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     };
     let v52 = if s47 { v49 } else { v41 };
     let v53 = if s42 { v44 } else { v52 };
-    let s54: bool = s19 == (0i128);
+    let s54: bool = s19 == 0i128;
     let s55: bool = s34 && s54;
     if s55 {
         st.set_x(b, (s5) as u8, v53, None);
@@ -327,12 +327,12 @@ pub(super) fn Csrrsi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s5: u128 = (w >> 7) & 0x1f;
     let s7: bool = s2 == 0x0u128;
     let s10: bool = s7 == true;
-    let s19: i128 = if s10 { (0i128) } else { (2i128) };
+    let s19: i128 = if s10 { 0i128 } else { 2i128 };
     let s20: u128 = (w >> 28) & 0x3;
     let s21: i128 = s20 as i128;
-    let s22: bool = (0i128) >= s21;
-    let s23: bool = s19 == (1i128);
-    let s24: bool = s19 == (2i128);
+    let s22: bool = 0i128 >= s21;
+    let s23: bool = s19 == 1i128;
+    let s24: bool = s19 == 2i128;
     let s25: bool = s23 || s24;
     let s26: u128 = (w >> 30) & 0x3;
     let s27: bool = s26 == 0x3u128;
@@ -346,7 +346,7 @@ pub(super) fn Csrrsi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
         st.exception(b, 2, None);
     }
     let s34: bool = !s33;
-    let s35: bool = s19 != (1i128);
+    let s35: bool = s19 != 1i128;
     let s36: bool = s34 && s35;
     let v37 = if s36 {
         st.csr_read(b, ((s1) as u16), None)
@@ -373,7 +373,7 @@ pub(super) fn Csrrsi(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     };
     let v52 = if s47 { v49 } else { v41 };
     let v53 = if s42 { v44 } else { v52 };
-    let s54: bool = s19 == (0i128);
+    let s54: bool = s19 == 0i128;
     let s55: bool = s34 && s54;
     if s55 {
         st.set_x(b, (s5) as u8, v53, None);
@@ -403,12 +403,12 @@ pub(super) fn Csrrci(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s5: u128 = (w >> 7) & 0x1f;
     let s7: bool = s2 == 0x0u128;
     let s11: bool = s7 == true;
-    let s19: i128 = if s11 { (0i128) } else { (2i128) };
+    let s19: i128 = if s11 { 0i128 } else { 2i128 };
     let s20: u128 = (w >> 28) & 0x3;
     let s21: i128 = s20 as i128;
-    let s22: bool = (0i128) >= s21;
-    let s23: bool = s19 == (1i128);
-    let s24: bool = s19 == (2i128);
+    let s22: bool = 0i128 >= s21;
+    let s23: bool = s19 == 1i128;
+    let s24: bool = s19 == 2i128;
     let s25: bool = s23 || s24;
     let s26: u128 = (w >> 30) & 0x3;
     let s27: bool = s26 == 0x3u128;
@@ -422,7 +422,7 @@ pub(super) fn Csrrci(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
         st.exception(b, 2, None);
     }
     let s34: bool = !s33;
-    let s35: bool = s19 != (1i128);
+    let s35: bool = s19 != 1i128;
     let s36: bool = s34 && s35;
     let v37 = if s36 {
         st.csr_read(b, ((s1) as u16), None)
@@ -449,7 +449,7 @@ pub(super) fn Csrrci(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     };
     let v52 = if s47 { v49 } else { v41 };
     let v53 = if s42 { v44 } else { v52 };
-    let s54: bool = s19 == (0i128);
+    let s54: bool = s19 == 0i128;
     let s55: bool = s34 && s54;
     if s55 {
         st.set_x(b, (s5) as u8, v53, None);

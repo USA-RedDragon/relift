@@ -1075,8 +1075,8 @@ pub(super) fn Op00(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -1308,8 +1308,8 @@ pub(super) fn Op01(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -1545,8 +1545,8 @@ pub(super) fn Op02(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -1763,8 +1763,8 @@ pub(super) fn Op03(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -1972,8 +1972,8 @@ pub(super) fn Op04(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -2049,8 +2049,8 @@ pub(super) fn Op05(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -2114,8 +2114,8 @@ pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op06;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -2143,8 +2143,8 @@ pub(super) fn Op07(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op07;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -2172,8 +2172,8 @@ pub(super) fn Op08(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -2389,8 +2389,8 @@ pub(super) fn Op09(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -2615,8 +2615,8 @@ pub(super) fn Op0A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -2817,8 +2817,8 @@ pub(super) fn Op0B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -3015,8 +3015,8 @@ pub(super) fn Op0C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -3075,8 +3075,8 @@ pub(super) fn Op0D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -3128,8 +3128,8 @@ pub(super) fn Op0E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op0E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -3158,8 +3158,8 @@ pub(super) fn Op10(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -3392,8 +3392,8 @@ pub(super) fn Op11(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -3630,8 +3630,8 @@ pub(super) fn Op12(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -3849,8 +3849,8 @@ pub(super) fn Op13(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4059,8 +4059,8 @@ pub(super) fn Op14(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4137,8 +4137,8 @@ pub(super) fn Op15(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4203,8 +4203,8 @@ pub(super) fn Op16(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op16;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4232,8 +4232,8 @@ pub(super) fn Op17(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op17;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4261,8 +4261,8 @@ pub(super) fn Op18(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4490,8 +4490,8 @@ pub(super) fn Op19(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4728,8 +4728,8 @@ pub(super) fn Op1A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -4942,8 +4942,8 @@ pub(super) fn Op1B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5152,8 +5152,8 @@ pub(super) fn Op1C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5225,8 +5225,8 @@ pub(super) fn Op1D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5291,8 +5291,8 @@ pub(super) fn Op1E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op1E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5320,8 +5320,8 @@ pub(super) fn Op1F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op1F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5349,8 +5349,8 @@ pub(super) fn Op20(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5566,8 +5566,8 @@ pub(super) fn Op21(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5792,8 +5792,8 @@ pub(super) fn Op22(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -5994,8 +5994,8 @@ pub(super) fn Op23(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -6192,8 +6192,8 @@ pub(super) fn Op24(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -6252,8 +6252,8 @@ pub(super) fn Op25(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -6305,8 +6305,8 @@ pub(super) fn Op27(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op27;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -6463,8 +6463,8 @@ pub(super) fn Op28(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -6691,8 +6691,8 @@ pub(super) fn Op29(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -6928,8 +6928,8 @@ pub(super) fn Op2A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -7141,8 +7141,8 @@ pub(super) fn Op2B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -7350,8 +7350,8 @@ pub(super) fn Op2C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -7422,8 +7422,8 @@ pub(super) fn Op2D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -7487,8 +7487,8 @@ pub(super) fn Op2F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op2F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -7635,8 +7635,8 @@ pub(super) fn Op30(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -7852,8 +7852,8 @@ pub(super) fn Op31(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -8078,8 +8078,8 @@ pub(super) fn Op32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -8280,8 +8280,8 @@ pub(super) fn Op33(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -8478,8 +8478,8 @@ pub(super) fn Op34(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -8538,8 +8538,8 @@ pub(super) fn Op35(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -8591,8 +8591,8 @@ pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op37;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -8690,8 +8690,8 @@ pub(super) fn Op38(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -8901,8 +8901,8 @@ pub(super) fn Op39(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9109,8 +9109,8 @@ pub(super) fn Op3A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9320,8 +9320,8 @@ pub(super) fn Op3B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9528,8 +9528,8 @@ pub(super) fn Op3C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9595,8 +9595,8 @@ pub(super) fn Op3D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9659,8 +9659,8 @@ pub(super) fn Op3F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op3F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9752,8 +9752,8 @@ pub(super) fn Op40(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op40;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9806,8 +9806,8 @@ pub(super) fn Op41(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op41;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9860,8 +9860,8 @@ pub(super) fn Op42(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op42;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9914,8 +9914,8 @@ pub(super) fn Op43(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op43;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -9968,8 +9968,8 @@ pub(super) fn Op44(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op44;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10022,8 +10022,8 @@ pub(super) fn Op45(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op45;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10076,8 +10076,8 @@ pub(super) fn Op46(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op46;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10130,8 +10130,8 @@ pub(super) fn Op47(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op47;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10184,8 +10184,8 @@ pub(super) fn Op48(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op48;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10238,8 +10238,8 @@ pub(super) fn Op49(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op49;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10292,8 +10292,8 @@ pub(super) fn Op4A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op4A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10346,8 +10346,8 @@ pub(super) fn Op4B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op4B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10400,8 +10400,8 @@ pub(super) fn Op4C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op4C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10454,8 +10454,8 @@ pub(super) fn Op4D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op4D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10508,8 +10508,8 @@ pub(super) fn Op4E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op4E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10562,8 +10562,8 @@ pub(super) fn Op4F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op4F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10616,8 +10616,8 @@ pub(super) fn Op50(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op50;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10645,8 +10645,8 @@ pub(super) fn Op51(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op51;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10674,8 +10674,8 @@ pub(super) fn Op52(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op52;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10703,8 +10703,8 @@ pub(super) fn Op53(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op53;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10732,8 +10732,8 @@ pub(super) fn Op54(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op54;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10763,8 +10763,8 @@ pub(super) fn Op55(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op55;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10792,8 +10792,8 @@ pub(super) fn Op56(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op56;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10821,8 +10821,8 @@ pub(super) fn Op57(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op57;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10850,8 +10850,8 @@ pub(super) fn Op58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op58;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10878,8 +10878,8 @@ pub(super) fn Op59(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op59;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10906,8 +10906,8 @@ pub(super) fn Op5A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op5A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10934,8 +10934,8 @@ pub(super) fn Op5B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op5B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10962,8 +10962,8 @@ pub(super) fn Op5C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op5C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -10990,8 +10990,8 @@ pub(super) fn Op5D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op5D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11018,8 +11018,8 @@ pub(super) fn Op5E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op5E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11046,8 +11046,8 @@ pub(super) fn Op5F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op5F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11074,8 +11074,8 @@ pub(super) fn Op60(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op60;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11187,8 +11187,8 @@ pub(super) fn Op61(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op61;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11291,8 +11291,8 @@ pub(super) fn Op62(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11578,8 +11578,8 @@ pub(super) fn Op63(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op63;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11595,8 +11595,8 @@ pub(super) fn Op66(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op66;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11612,8 +11612,8 @@ pub(super) fn Op67(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op67;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11630,8 +11630,8 @@ pub(super) fn Op68(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11667,8 +11667,8 @@ pub(super) fn Op69(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11906,8 +11906,8 @@ pub(super) fn Op6A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -11940,8 +11940,8 @@ pub(super) fn Op6B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12175,8 +12175,8 @@ pub(super) fn Op6C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op6C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -12265,8 +12265,8 @@ pub(super) fn Op6D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op6D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -12373,8 +12373,8 @@ pub(super) fn Op6E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op6E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -12465,8 +12465,8 @@ pub(super) fn Op6F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op6F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -12576,8 +12576,8 @@ pub(super) fn Op70(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12612,8 +12612,8 @@ pub(super) fn Op71(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12648,8 +12648,8 @@ pub(super) fn Op72(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12684,8 +12684,8 @@ pub(super) fn Op73(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12720,8 +12720,8 @@ pub(super) fn Op74(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12756,8 +12756,8 @@ pub(super) fn Op75(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12792,8 +12792,8 @@ pub(super) fn Op76(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12832,8 +12832,8 @@ pub(super) fn Op77(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12872,8 +12872,8 @@ pub(super) fn Op78(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12908,8 +12908,8 @@ pub(super) fn Op79(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12944,8 +12944,8 @@ pub(super) fn Op7A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -12980,8 +12980,8 @@ pub(super) fn Op7B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -13016,8 +13016,8 @@ pub(super) fn Op7C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -13052,8 +13052,8 @@ pub(super) fn Op7D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -13088,8 +13088,8 @@ pub(super) fn Op7E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -13128,8 +13128,8 @@ pub(super) fn Op7F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -13168,8 +13168,8 @@ pub(super) fn Op80(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -13823,8 +13823,8 @@ pub(super) fn Op81(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -14454,8 +14454,8 @@ pub(super) fn Op82(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -15110,8 +15110,8 @@ pub(super) fn Op83(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -15738,8 +15738,8 @@ pub(super) fn Op84(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -15938,8 +15938,8 @@ pub(super) fn Op85(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -16135,8 +16135,8 @@ pub(super) fn Op86(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -16323,8 +16323,8 @@ pub(super) fn Op87(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -16523,8 +16523,8 @@ pub(super) fn Op88(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -16696,8 +16696,8 @@ pub(super) fn Op89(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -16873,8 +16873,8 @@ pub(super) fn Op8A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17045,8 +17045,8 @@ pub(super) fn Op8B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17218,8 +17218,8 @@ pub(super) fn Op8C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17408,8 +17408,8 @@ pub(super) fn Op8D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17545,8 +17545,8 @@ pub(super) fn Op8E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17731,8 +17731,8 @@ pub(super) fn Op8F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17926,8 +17926,8 @@ pub(super) fn Op90(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op90;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17943,8 +17943,8 @@ pub(super) fn Op91(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op91;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17964,8 +17964,8 @@ pub(super) fn Op92(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op92;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -17985,8 +17985,8 @@ pub(super) fn Op93(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op93;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18006,8 +18006,8 @@ pub(super) fn Op94(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op94;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18027,8 +18027,8 @@ pub(super) fn Op95(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op95;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18048,8 +18048,8 @@ pub(super) fn Op96(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op96;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18069,8 +18069,8 @@ pub(super) fn Op97(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op97;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18090,8 +18090,8 @@ pub(super) fn Op98(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op98;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18111,8 +18111,8 @@ pub(super) fn Op99(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op99;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18137,8 +18137,8 @@ pub(super) fn Op9A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18203,8 +18203,8 @@ pub(super) fn Op9B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op9B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18220,8 +18220,8 @@ pub(super) fn Op9C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op9C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18275,8 +18275,8 @@ pub(super) fn Op9D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op9D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18322,8 +18322,8 @@ pub(super) fn Op9E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op9E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18390,8 +18390,8 @@ pub(super) fn Op9F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::Op9F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18440,8 +18440,8 @@ pub(super) fn OpA0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18473,8 +18473,8 @@ pub(super) fn OpA1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18505,8 +18505,8 @@ pub(super) fn OpA2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18536,8 +18536,8 @@ pub(super) fn OpA3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -18568,8 +18568,8 @@ pub(super) fn OpA4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpA4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -18670,8 +18670,8 @@ pub(super) fn OpA5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpA5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -18790,8 +18790,8 @@ pub(super) fn OpA6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpA6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -19015,8 +19015,8 @@ pub(super) fn OpA7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpA7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -19245,8 +19245,8 @@ pub(super) fn OpA8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -19300,8 +19300,8 @@ pub(super) fn OpA9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -19352,8 +19352,8 @@ pub(super) fn OpAA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpAA;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -19442,8 +19442,8 @@ pub(super) fn OpAB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpAB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -19540,8 +19540,8 @@ pub(super) fn OpAC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpAC;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -19636,8 +19636,8 @@ pub(super) fn OpAD(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpAD;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -19730,8 +19730,8 @@ pub(super) fn OpAE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpAE;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -19943,8 +19943,8 @@ pub(super) fn OpAF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpAF;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -20151,8 +20151,8 @@ pub(super) fn OpB0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20173,8 +20173,8 @@ pub(super) fn OpB1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20195,8 +20195,8 @@ pub(super) fn OpB2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20217,8 +20217,8 @@ pub(super) fn OpB3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20239,8 +20239,8 @@ pub(super) fn OpB4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20261,8 +20261,8 @@ pub(super) fn OpB5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20283,8 +20283,8 @@ pub(super) fn OpB6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20305,8 +20305,8 @@ pub(super) fn OpB7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20327,8 +20327,8 @@ pub(super) fn OpB8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20353,8 +20353,8 @@ pub(super) fn OpB9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20379,8 +20379,8 @@ pub(super) fn OpBA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20405,8 +20405,8 @@ pub(super) fn OpBB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20431,8 +20431,8 @@ pub(super) fn OpBC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20457,8 +20457,8 @@ pub(super) fn OpBD(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20483,8 +20483,8 @@ pub(super) fn OpBE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20509,8 +20509,8 @@ pub(super) fn OpBF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20535,8 +20535,8 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -20703,8 +20703,8 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s158: i128 = s157 as i128;
     let s159: bool = s157 == 0x0u128;
     let s161: i128 = s157 as i128;
-    let s162: i128 = s161.wrapping_sub((1i128));
-    let s163: i128 = if s159 { (0i128) } else { s162 };
+    let s162: i128 = s161.wrapping_sub(1i128);
+    let s163: i128 = if s159 { 0i128 } else { s162 };
     let v164 = b.extract(v154, 0, Width::new(8));
     let v165 = b.zext(v164, Width::new(16));
     let v166 = b.zext(v165, Width::new(64));
@@ -20715,7 +20715,7 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v171 = b.konst(Width::new(128), (s170) as u128);
     let v172 = b.extract(v171, 0, Width::new(64));
     let v173 = b.bin(BinOp::Shl, v166, v172);
-    let s174: i128 = (8i128).wrapping_sub(s170);
+    let s174: i128 = 8i128.wrapping_sub(s170);
     let v175 = b.konst(Width::new(128), (s174) as u128);
     let v176 = b.extract(v175, 0, Width::new(64));
     let v177 = b.bin(BinOp::LShr, v166, v176);
@@ -20742,7 +20742,7 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v194 = b.konst(Width::new(128), (s193) as u128);
     let v195 = b.extract(v194, 0, Width::new(64));
     let v196 = b.bin(BinOp::LShr, v166, v195);
-    let s197: i128 = (8i128).wrapping_sub(s193);
+    let s197: i128 = 8i128.wrapping_sub(s193);
     let v198 = b.konst(Width::new(128), (s197) as u128);
     let v199 = b.extract(v198, 0, Width::new(64));
     let v200 = b.bin(BinOp::Shl, v166, v199);
@@ -20765,12 +20765,12 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s213: bool = s189 && s212;
     let s214: bool = s9 == 0x2u128;
     let s215: bool = s213 && s214;
-    let s216: bool = s158 >= (27i128);
-    let s218: i128 = s158.wrapping_sub((27i128));
-    let s221: bool = s158 >= (18i128);
-    let s223: i128 = s158.wrapping_sub((18i128));
-    let s226: bool = s158 >= (9i128);
-    let s228: i128 = s158.wrapping_sub((9i128));
+    let s216: bool = s158 >= 27i128;
+    let s218: i128 = s158.wrapping_sub(27i128);
+    let s221: bool = s158 >= 18i128;
+    let s223: i128 = s158.wrapping_sub(18i128);
+    let s226: bool = s158 >= 9i128;
+    let s228: i128 = s158.wrapping_sub(9i128);
     let s231: i128 = if s226 { s228 } else { s158 };
     let s232: i128 = if s221 { s223 } else { s231 };
     let s233: i128 = if s216 { s218 } else { s232 };
@@ -20783,7 +20783,7 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v240 = b.konst(Width::new(128), (s233) as u128);
     let v241 = b.extract(v240, 0, Width::new(64));
     let v242 = b.bin(BinOp::Shl, v239, v241);
-    let s243: i128 = (9i128).wrapping_sub(s233);
+    let s243: i128 = 9i128.wrapping_sub(s233);
     let v244 = b.konst(Width::new(128), (s243) as u128);
     let v245 = b.extract(v244, 0, Width::new(64));
     let v246 = b.bin(BinOp::LShr, v239, v245);
@@ -20808,12 +20808,12 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s259: bool = s213 && s258;
     let s260: bool = s9 == 0x3u128;
     let s261: bool = s259 && s260;
-    let s262: bool = s158 >= (27i128);
-    let s264: i128 = s158.wrapping_sub((27i128));
-    let s267: bool = s158 >= (18i128);
-    let s269: i128 = s158.wrapping_sub((18i128));
-    let s272: bool = s158 >= (9i128);
-    let s274: i128 = s158.wrapping_sub((9i128));
+    let s262: bool = s158 >= 27i128;
+    let s264: i128 = s158.wrapping_sub(27i128);
+    let s267: bool = s158 >= 18i128;
+    let s269: i128 = s158.wrapping_sub(18i128);
+    let s272: bool = s158 >= 9i128;
+    let s274: i128 = s158.wrapping_sub(9i128);
     let s277: i128 = if s272 { s274 } else { s158 };
     let s278: i128 = if s267 { s269 } else { s277 };
     let s279: i128 = if s262 { s264 } else { s278 };
@@ -20826,7 +20826,7 @@ pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v286 = b.konst(Width::new(128), (s279) as u128);
     let v287 = b.extract(v286, 0, Width::new(64));
     let v288 = b.bin(BinOp::LShr, v285, v287);
-    let s289: i128 = (9i128).wrapping_sub(s279);
+    let s289: i128 = 9i128.wrapping_sub(s279);
     let v290 = b.konst(Width::new(128), (s289) as u128);
     let v291 = b.extract(v290, 0, Width::new(64));
     let v292 = b.bin(BinOp::Shl, v285, v291);
@@ -21115,8 +21115,8 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -21285,8 +21285,8 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s160: i128 = s159 as i128;
     let s161: bool = s159 == 0x0u128;
     let s163: i128 = s159 as i128;
-    let s164: i128 = s163.wrapping_sub((1i128));
-    let s165: i128 = if s161 { (0i128) } else { s164 };
+    let s164: i128 = s163.wrapping_sub(1i128);
+    let s165: i128 = if s161 { 0i128 } else { s164 };
     let v166 = b.zext(v156, Width::new(64));
     let s167: bool = s159 != 0x0u128;
     let s168: bool = s9 == 0x0u128;
@@ -21295,7 +21295,7 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v171 = b.konst(Width::new(128), (s170) as u128);
     let v172 = b.extract(v171, 0, Width::new(64));
     let v173 = b.bin(BinOp::Shl, v166, v172);
-    let s174: i128 = (16i128).wrapping_sub(s170);
+    let s174: i128 = 16i128.wrapping_sub(s170);
     let v175 = b.konst(Width::new(128), (s174) as u128);
     let v176 = b.extract(v175, 0, Width::new(64));
     let v177 = b.bin(BinOp::LShr, v166, v176);
@@ -21320,7 +21320,7 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v192 = b.konst(Width::new(128), (s191) as u128);
     let v193 = b.extract(v192, 0, Width::new(64));
     let v194 = b.bin(BinOp::LShr, v166, v193);
-    let s195: i128 = (16i128).wrapping_sub(s191);
+    let s195: i128 = 16i128.wrapping_sub(s191);
     let v196 = b.konst(Width::new(128), (s195) as u128);
     let v197 = b.extract(v196, 0, Width::new(64));
     let v198 = b.bin(BinOp::Shl, v166, v197);
@@ -21341,8 +21341,8 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s209: bool = s187 && s208;
     let s210: bool = s9 == 0x2u128;
     let s211: bool = s209 && s210;
-    let s212: bool = s160 >= (17i128);
-    let s214: i128 = s160.wrapping_sub((17i128));
+    let s212: bool = s160 >= 17i128;
+    let s214: i128 = s160.wrapping_sub(17i128);
     let s217: i128 = if s212 { s214 } else { s160 };
     let v218 = st.get(b, regs::CY);
     let v219 = b.zext(v218, Width::new(64));
@@ -21353,7 +21353,7 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v224 = b.konst(Width::new(128), (s217) as u128);
     let v225 = b.extract(v224, 0, Width::new(64));
     let v226 = b.bin(BinOp::Shl, v223, v225);
-    let s227: i128 = (17i128).wrapping_sub(s217);
+    let s227: i128 = 17i128.wrapping_sub(s217);
     let v228 = b.konst(Width::new(128), (s227) as u128);
     let v229 = b.extract(v228, 0, Width::new(64));
     let v230 = b.bin(BinOp::LShr, v223, v229);
@@ -21376,8 +21376,8 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s241: bool = s209 && s240;
     let s242: bool = s9 == 0x3u128;
     let s243: bool = s241 && s242;
-    let s244: bool = s160 >= (17i128);
-    let s246: i128 = s160.wrapping_sub((17i128));
+    let s244: bool = s160 >= 17i128;
+    let s246: i128 = s160.wrapping_sub(17i128);
     let s249: i128 = if s244 { s246 } else { s160 };
     let v250 = st.get(b, regs::CY);
     let v251 = b.zext(v250, Width::new(64));
@@ -21388,7 +21388,7 @@ pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v256 = b.konst(Width::new(128), (s249) as u128);
     let v257 = b.extract(v256, 0, Width::new(64));
     let v258 = b.bin(BinOp::LShr, v255, v257);
-    let s259: i128 = (17i128).wrapping_sub(s249);
+    let s259: i128 = 17i128.wrapping_sub(s249);
     let v260 = b.konst(Width::new(128), (s259) as u128);
     let v261 = b.extract(v260, 0, Width::new(64));
     let v262 = b.bin(BinOp::Shl, v255, v261);
@@ -21667,8 +21667,8 @@ pub(super) fn OpC2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -21713,8 +21713,8 @@ pub(super) fn OpC3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpC3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -21754,8 +21754,8 @@ pub(super) fn OpC4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -21939,8 +21939,8 @@ pub(super) fn OpC5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -22124,8 +22124,8 @@ pub(super) fn OpC6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -22309,8 +22309,8 @@ pub(super) fn OpC7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -22511,8 +22511,8 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -22541,12 +22541,12 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v23 = b.extract(v15, 8, Width::new(8));
     st.write(b, 2, v22, v23, 1u32, rt::at(0x17u128, true, None));
     let v24 = st.get(b, regs::SP);
-    let s25: bool = s14 > (0i128);
-    let s26: bool = s14 > (1i128);
-    let s30: i128 = if s26 { (16i128) } else { (0i128) };
+    let s25: bool = s14 > 0i128;
+    let s26: bool = s14 > 1i128;
+    let s30: i128 = if s26 { 16i128 } else { 0i128 };
     let s31: u128 = ((s30 >> 0) as u128) & 0xffff;
     let s32: u128 = 0x17u128.wrapping_add(s31) & 0xffff;
-    let s33: bool = (1i128) < s14;
+    let s33: bool = 1i128 < s14;
     let s34: bool = s25 && s33;
     let s35: u128 = s32.wrapping_add(0x0u128) & 0xffff;
     let s36: u128 = st.seg_of(0x2u128);
@@ -22576,7 +22576,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v51, v52, 1u32, rt::at(s35, true, None));
     }
     let s55: u128 = if s33 { s35 } else { s32 };
-    let s56: bool = (2i128) < s14;
+    let s56: bool = 2i128 < s14;
     let s57: bool = s25 && s56;
     let s58: u128 = s55.wrapping_add(0x0u128) & 0xffff;
     let s59: u128 = st.seg_of(0x2u128);
@@ -22606,7 +22606,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v74, v75, 1u32, rt::at(s58, true, None));
     }
     let s78: u128 = if s56 { s58 } else { s55 };
-    let s79: bool = (3i128) < s14;
+    let s79: bool = 3i128 < s14;
     let s80: bool = s25 && s79;
     let s81: u128 = s78.wrapping_add(0x0u128) & 0xffff;
     let s82: u128 = st.seg_of(0x2u128);
@@ -22636,7 +22636,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v97, v98, 1u32, rt::at(s81, true, None));
     }
     let s101: u128 = if s79 { s81 } else { s78 };
-    let s102: bool = (4i128) < s14;
+    let s102: bool = 4i128 < s14;
     let s103: bool = s25 && s102;
     let s104: u128 = s101.wrapping_add(0x0u128) & 0xffff;
     let s105: u128 = st.seg_of(0x2u128);
@@ -22666,7 +22666,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v120, v121, 1u32, rt::at(s104, true, None));
     }
     let s124: u128 = if s102 { s104 } else { s101 };
-    let s125: bool = (5i128) < s14;
+    let s125: bool = 5i128 < s14;
     let s126: bool = s25 && s125;
     let s127: u128 = s124.wrapping_add(0x0u128) & 0xffff;
     let s128: u128 = st.seg_of(0x2u128);
@@ -22696,7 +22696,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v143, v144, 1u32, rt::at(s127, true, None));
     }
     let s147: u128 = if s125 { s127 } else { s124 };
-    let s148: bool = (6i128) < s14;
+    let s148: bool = 6i128 < s14;
     let s149: bool = s25 && s148;
     let s150: u128 = s147.wrapping_add(0x0u128) & 0xffff;
     let s151: u128 = st.seg_of(0x2u128);
@@ -22726,7 +22726,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v166, v167, 1u32, rt::at(s150, true, None));
     }
     let s170: u128 = if s148 { s150 } else { s147 };
-    let s171: bool = (7i128) < s14;
+    let s171: bool = 7i128 < s14;
     let s172: bool = s25 && s171;
     let s173: u128 = s170.wrapping_add(0x0u128) & 0xffff;
     let s174: u128 = st.seg_of(0x2u128);
@@ -22756,7 +22756,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v189, v190, 1u32, rt::at(s173, true, None));
     }
     let s193: u128 = if s171 { s173 } else { s170 };
-    let s194: bool = (8i128) < s14;
+    let s194: bool = 8i128 < s14;
     let s195: bool = s25 && s194;
     let s196: u128 = s193.wrapping_add(0x0u128) & 0xffff;
     let s197: u128 = st.seg_of(0x2u128);
@@ -22786,7 +22786,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v212, v213, 1u32, rt::at(s196, true, None));
     }
     let s216: u128 = if s194 { s196 } else { s193 };
-    let s217: bool = (9i128) < s14;
+    let s217: bool = 9i128 < s14;
     let s218: bool = s25 && s217;
     let s219: u128 = s216.wrapping_add(0x0u128) & 0xffff;
     let s220: u128 = st.seg_of(0x2u128);
@@ -22816,7 +22816,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v235, v236, 1u32, rt::at(s219, true, None));
     }
     let s239: u128 = if s217 { s219 } else { s216 };
-    let s240: bool = (10i128) < s14;
+    let s240: bool = 10i128 < s14;
     let s241: bool = s25 && s240;
     let s242: u128 = s239.wrapping_add(0x0u128) & 0xffff;
     let s243: u128 = st.seg_of(0x2u128);
@@ -22846,7 +22846,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v258, v259, 1u32, rt::at(s242, true, None));
     }
     let s262: u128 = if s240 { s242 } else { s239 };
-    let s263: bool = (11i128) < s14;
+    let s263: bool = 11i128 < s14;
     let s264: bool = s25 && s263;
     let s265: u128 = s262.wrapping_add(0x0u128) & 0xffff;
     let s266: u128 = st.seg_of(0x2u128);
@@ -22876,7 +22876,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v281, v282, 1u32, rt::at(s265, true, None));
     }
     let s285: u128 = if s263 { s265 } else { s262 };
-    let s286: bool = (12i128) < s14;
+    let s286: bool = 12i128 < s14;
     let s287: bool = s25 && s286;
     let s288: u128 = s285.wrapping_add(0x0u128) & 0xffff;
     let s289: u128 = st.seg_of(0x2u128);
@@ -22906,7 +22906,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v304, v305, 1u32, rt::at(s288, true, None));
     }
     let s308: u128 = if s286 { s288 } else { s285 };
-    let s309: bool = (13i128) < s14;
+    let s309: bool = 13i128 < s14;
     let s310: bool = s25 && s309;
     let s311: u128 = s308.wrapping_add(0x0u128) & 0xffff;
     let s312: u128 = st.seg_of(0x2u128);
@@ -22936,7 +22936,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v327, v328, 1u32, rt::at(s311, true, None));
     }
     let s331: u128 = if s309 { s311 } else { s308 };
-    let s332: bool = (14i128) < s14;
+    let s332: bool = 14i128 < s14;
     let s333: bool = s25 && s332;
     let s334: u128 = s331.wrapping_add(0x0u128) & 0xffff;
     let s335: u128 = st.seg_of(0x2u128);
@@ -22966,7 +22966,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v350, v351, 1u32, rt::at(s334, true, None));
     }
     let s354: u128 = if s332 { s334 } else { s331 };
-    let s355: bool = (15i128) < s14;
+    let s355: bool = 15i128 < s14;
     let s356: bool = s25 && s355;
     let s357: u128 = s354.wrapping_add(0x0u128) & 0xffff;
     let s358: u128 = st.seg_of(0x2u128);
@@ -22996,7 +22996,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v373, v374, 1u32, rt::at(s357, true, None));
     }
     let s377: u128 = if s355 { s357 } else { s354 };
-    let s378: bool = (16i128) < s14;
+    let s378: bool = 16i128 < s14;
     let s379: bool = s25 && s378;
     let s380: u128 = s377.wrapping_add(0x0u128) & 0xffff;
     let s381: u128 = st.seg_of(0x2u128);
@@ -23026,7 +23026,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v396, v397, 1u32, rt::at(s380, true, None));
     }
     let s400: u128 = if s378 { s380 } else { s377 };
-    let s401: bool = (17i128) < s14;
+    let s401: bool = 17i128 < s14;
     let s402: bool = s25 && s401;
     let s403: u128 = s400.wrapping_add(0x0u128) & 0xffff;
     let s404: u128 = st.seg_of(0x2u128);
@@ -23056,7 +23056,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v419, v420, 1u32, rt::at(s403, true, None));
     }
     let s423: u128 = if s401 { s403 } else { s400 };
-    let s424: bool = (18i128) < s14;
+    let s424: bool = 18i128 < s14;
     let s425: bool = s25 && s424;
     let s426: u128 = s423.wrapping_add(0x0u128) & 0xffff;
     let s427: u128 = st.seg_of(0x2u128);
@@ -23086,7 +23086,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v442, v443, 1u32, rt::at(s426, true, None));
     }
     let s446: u128 = if s424 { s426 } else { s423 };
-    let s447: bool = (19i128) < s14;
+    let s447: bool = 19i128 < s14;
     let s448: bool = s25 && s447;
     let s449: u128 = s446.wrapping_add(0x0u128) & 0xffff;
     let s450: u128 = st.seg_of(0x2u128);
@@ -23116,7 +23116,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v465, v466, 1u32, rt::at(s449, true, None));
     }
     let s469: u128 = if s447 { s449 } else { s446 };
-    let s470: bool = (20i128) < s14;
+    let s470: bool = 20i128 < s14;
     let s471: bool = s25 && s470;
     let s472: u128 = s469.wrapping_add(0x0u128) & 0xffff;
     let s473: u128 = st.seg_of(0x2u128);
@@ -23146,7 +23146,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v488, v489, 1u32, rt::at(s472, true, None));
     }
     let s492: u128 = if s470 { s472 } else { s469 };
-    let s493: bool = (21i128) < s14;
+    let s493: bool = 21i128 < s14;
     let s494: bool = s25 && s493;
     let s495: u128 = s492.wrapping_add(0x0u128) & 0xffff;
     let s496: u128 = st.seg_of(0x2u128);
@@ -23176,7 +23176,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v511, v512, 1u32, rt::at(s495, true, None));
     }
     let s515: u128 = if s493 { s495 } else { s492 };
-    let s516: bool = (22i128) < s14;
+    let s516: bool = 22i128 < s14;
     let s517: bool = s25 && s516;
     let s518: u128 = s515.wrapping_add(0x0u128) & 0xffff;
     let s519: u128 = st.seg_of(0x2u128);
@@ -23206,7 +23206,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v534, v535, 1u32, rt::at(s518, true, None));
     }
     let s538: u128 = if s516 { s518 } else { s515 };
-    let s539: bool = (23i128) < s14;
+    let s539: bool = 23i128 < s14;
     let s540: bool = s25 && s539;
     let s541: u128 = s538.wrapping_add(0x0u128) & 0xffff;
     let s542: u128 = st.seg_of(0x2u128);
@@ -23236,7 +23236,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v557, v558, 1u32, rt::at(s541, true, None));
     }
     let s561: u128 = if s539 { s541 } else { s538 };
-    let s562: bool = (24i128) < s14;
+    let s562: bool = 24i128 < s14;
     let s563: bool = s25 && s562;
     let s564: u128 = s561.wrapping_add(0x0u128) & 0xffff;
     let s565: u128 = st.seg_of(0x2u128);
@@ -23266,7 +23266,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v580, v581, 1u32, rt::at(s564, true, None));
     }
     let s584: u128 = if s562 { s564 } else { s561 };
-    let s585: bool = (25i128) < s14;
+    let s585: bool = 25i128 < s14;
     let s586: bool = s25 && s585;
     let s587: u128 = s584.wrapping_add(0x0u128) & 0xffff;
     let s588: u128 = st.seg_of(0x2u128);
@@ -23296,7 +23296,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v603, v604, 1u32, rt::at(s587, true, None));
     }
     let s607: u128 = if s585 { s587 } else { s584 };
-    let s608: bool = (26i128) < s14;
+    let s608: bool = 26i128 < s14;
     let s609: bool = s25 && s608;
     let s610: u128 = s607.wrapping_add(0x0u128) & 0xffff;
     let s611: u128 = st.seg_of(0x2u128);
@@ -23326,7 +23326,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v626, v627, 1u32, rt::at(s610, true, None));
     }
     let s630: u128 = if s608 { s610 } else { s607 };
-    let s631: bool = (27i128) < s14;
+    let s631: bool = 27i128 < s14;
     let s632: bool = s25 && s631;
     let s633: u128 = s630.wrapping_add(0x0u128) & 0xffff;
     let s634: u128 = st.seg_of(0x2u128);
@@ -23356,7 +23356,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v649, v650, 1u32, rt::at(s633, true, None));
     }
     let s653: u128 = if s631 { s633 } else { s630 };
-    let s654: bool = (28i128) < s14;
+    let s654: bool = 28i128 < s14;
     let s655: bool = s25 && s654;
     let s656: u128 = s653.wrapping_add(0x0u128) & 0xffff;
     let s657: u128 = st.seg_of(0x2u128);
@@ -23386,7 +23386,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v672, v673, 1u32, rt::at(s656, true, None));
     }
     let s676: u128 = if s654 { s656 } else { s653 };
-    let s677: bool = (29i128) < s14;
+    let s677: bool = 29i128 < s14;
     let s678: bool = s25 && s677;
     let s679: u128 = s676.wrapping_add(0x0u128) & 0xffff;
     let s680: u128 = st.seg_of(0x2u128);
@@ -23416,7 +23416,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v695, v696, 1u32, rt::at(s679, true, None));
     }
     let s699: u128 = if s677 { s679 } else { s676 };
-    let s700: bool = (30i128) < s14;
+    let s700: bool = 30i128 < s14;
     let s701: bool = s25 && s700;
     let s702: u128 = s699.wrapping_add(0x0u128) & 0xffff;
     let s703: u128 = st.seg_of(0x2u128);
@@ -23446,7 +23446,7 @@ pub(super) fn OpC8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
         st.write(b, 2, v718, v719, 1u32, rt::at(s702, true, None));
     }
     let s722: u128 = if s700 { s702 } else { s699 };
-    let s723: bool = (31i128) < s14;
+    let s723: bool = 31i128 < s14;
     let s724: bool = s25 && s723;
     let s725: u128 = s722.wrapping_add(0x0u128) & 0xffff;
     let s726: u128 = st.seg_of(0x2u128);
@@ -23510,8 +23510,8 @@ pub(super) fn OpC9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpC9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -23541,8 +23541,8 @@ pub(super) fn OpCA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -23597,8 +23597,8 @@ pub(super) fn OpCB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpCB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -23648,8 +23648,8 @@ pub(super) fn OpCC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -23750,8 +23750,8 @@ pub(super) fn OpCD(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -23861,8 +23861,8 @@ pub(super) fn OpCE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -23974,8 +23974,8 @@ pub(super) fn OpCF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpCF;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -24051,8 +24051,8 @@ pub(super) fn OpD0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -24581,8 +24581,8 @@ pub(super) fn OpD1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -25095,8 +25095,8 @@ pub(super) fn OpD2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -25668,8 +25668,8 @@ pub(super) fn OpD3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26205,8 +26205,8 @@ pub(super) fn OpD4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26278,8 +26278,8 @@ pub(super) fn OpD5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26371,8 +26371,8 @@ pub(super) fn OpD6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpD6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26401,8 +26401,8 @@ pub(super) fn OpD7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpD7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26432,8 +26432,8 @@ pub(super) fn OpD8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26595,8 +26595,8 @@ pub(super) fn OpD9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26758,8 +26758,8 @@ pub(super) fn OpDA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -26921,8 +26921,8 @@ pub(super) fn OpDB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27084,8 +27084,8 @@ pub(super) fn OpDC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27247,8 +27247,8 @@ pub(super) fn OpDD(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27410,8 +27410,8 @@ pub(super) fn OpDE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27573,8 +27573,8 @@ pub(super) fn OpDF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27736,8 +27736,8 @@ pub(super) fn OpE0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27779,8 +27779,8 @@ pub(super) fn OpE1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27822,8 +27822,8 @@ pub(super) fn OpE2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27861,8 +27861,8 @@ pub(super) fn OpE3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27897,8 +27897,8 @@ pub(super) fn OpE4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27925,8 +27925,8 @@ pub(super) fn OpE5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27952,8 +27952,8 @@ pub(super) fn OpE6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -27978,8 +27978,8 @@ pub(super) fn OpE7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28006,8 +28006,8 @@ pub(super) fn OpE8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28053,8 +28053,8 @@ pub(super) fn OpE9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28087,8 +28087,8 @@ pub(super) fn OpEA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28128,8 +28128,8 @@ pub(super) fn OpEB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28158,8 +28158,8 @@ pub(super) fn OpEC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpEC;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28183,8 +28183,8 @@ pub(super) fn OpED(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpED;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28207,8 +28207,8 @@ pub(super) fn OpEE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpEE;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28230,8 +28230,8 @@ pub(super) fn OpEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpEF;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28255,8 +28255,8 @@ pub(super) fn OpF1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpF1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28272,8 +28272,8 @@ pub(super) fn OpF4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpF4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28290,8 +28290,8 @@ pub(super) fn OpF5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpF5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -28311,8 +28311,8 @@ pub(super) fn OpF6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -29274,8 +29274,8 @@ pub(super) fn OpF7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30239,8 +30239,8 @@ pub(super) fn OpF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpF8;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30258,8 +30258,8 @@ pub(super) fn OpF9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpF9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30277,8 +30277,8 @@ pub(super) fn OpFA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpFA;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30296,8 +30296,8 @@ pub(super) fn OpFB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpFB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30315,8 +30315,8 @@ pub(super) fn OpFC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpFC;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30334,8 +30334,8 @@ pub(super) fn OpFD(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     const ENC: Encoding = Encoding::OpFD;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30354,8 +30354,8 @@ pub(super) fn OpFE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -30959,8 +30959,8 @@ pub(super) fn OpFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -55637,8 +55637,8 @@ pub(super) fn Nec10(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -55839,8 +55839,8 @@ pub(super) fn Nec11(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -56041,8 +56041,8 @@ pub(super) fn Nec12(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -56233,8 +56233,8 @@ pub(super) fn Nec13(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -56439,8 +56439,8 @@ pub(super) fn Nec14(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -56630,8 +56630,8 @@ pub(super) fn Nec15(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -56835,8 +56835,8 @@ pub(super) fn Nec16(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -57026,8 +57026,8 @@ pub(super) fn Nec17(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -57231,8 +57231,8 @@ pub(super) fn Nec18(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -57439,8 +57439,8 @@ pub(super) fn Nec19(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -57647,8 +57647,8 @@ pub(super) fn Nec1A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -57845,8 +57845,8 @@ pub(super) fn Nec1B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -58057,8 +58057,8 @@ pub(super) fn Nec1C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -58254,8 +58254,8 @@ pub(super) fn Nec1D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -58465,8 +58465,8 @@ pub(super) fn Nec1E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -58662,8 +58662,8 @@ pub(super) fn Nec1F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -58872,8 +58872,8 @@ pub(super) fn Nec20(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     const ENC: Encoding = Encoding::Nec20;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -59048,8 +59048,8 @@ pub(super) fn Nec22(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     const ENC: Encoding = Encoding::Nec22;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -59231,8 +59231,8 @@ pub(super) fn Nec26(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     const ENC: Encoding = Encoding::Nec26;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = st.get(b, regs::REP);
     let v5 = b.konst(Width::new(1), 0x0);
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
@@ -59439,8 +59439,8 @@ pub(super) fn Nec28(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -59635,8 +59635,8 @@ pub(super) fn Nec2A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -59829,8 +59829,8 @@ pub(super) fn Nec31(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -60091,8 +60091,8 @@ pub(super) fn Nec33(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -60333,8 +60333,8 @@ pub(super) fn Nec39(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);
@@ -60604,8 +60604,8 @@ pub(super) fn Nec3B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
-    let s2: i128 = st.pre_reps().wrapping_mul((2i128));
-    let s3: bool = s2 != (0i128);
+    let s2: i128 = st.pre_reps().wrapping_mul(2i128);
+    let s3: bool = s2 != 0i128;
     let v4 = b.konst(Width::new(1), 0x1);
     if s3 {
         st.spend_if(b, v4, rt::clk(s2), 0u32, None);

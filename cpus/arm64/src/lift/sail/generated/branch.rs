@@ -319,7 +319,7 @@ pub(super) fn BLRAA_64P_branch_reg(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -382,7 +382,7 @@ pub(super) fn BLRAA_64P_branch_reg_va47d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -468,7 +468,7 @@ pub(super) fn BLRAA_64P_branch_reg_va39d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -774,7 +774,7 @@ pub(super) fn BLRAB_64P_branch_reg(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -837,7 +837,7 @@ pub(super) fn BLRAB_64P_branch_reg_va47d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -923,7 +923,7 @@ pub(super) fn BLRAB_64P_branch_reg_va39d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -1251,7 +1251,7 @@ pub(super) fn BRAA_64P_branch_reg(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -1309,7 +1309,7 @@ pub(super) fn BRAA_64P_branch_reg_va47d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -1390,7 +1390,7 @@ pub(super) fn BRAA_64P_branch_reg_va39d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -1676,7 +1676,7 @@ pub(super) fn BRAB_64P_branch_reg(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -1734,7 +1734,7 @@ pub(super) fn BRAB_64P_branch_reg_va47d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {
@@ -1815,7 +1815,7 @@ pub(super) fn BRAB_64P_branch_reg_va39d(
     let s2: u128 = (w >> 5) & 0x1f;
     let s3: i128 = s2 as i128;
     let s4: i128 = s1 as i128;
-    let s5: bool = s4 == (31i128);
+    let s5: bool = s4 == 31i128;
     let s6: bool = st.has(Feature::PAuth);
     let s7: bool = !s6;
     if s7 {

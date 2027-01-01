@@ -3509,48 +3509,48 @@ pub fn h23(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(32i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 2) & 0x1;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T348);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(0i128);
     v[usize::from(i_v[8]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T349);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((8i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(8i128);
     v[usize::from(i_v[110]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T350);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((16i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(16i128);
     v[usize::from(i_v[213]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T351);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((24i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(24i128);
     v[usize::from(i_v[316]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T352);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((32i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(32i128);
     v[usize::from(i_v[419]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -3717,7 +3717,7 @@ pub fn h28(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -3770,7 +3770,7 @@ pub fn h28(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[53]) & m_v] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
@@ -3823,7 +3823,7 @@ pub fn h28(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[95]) & m_v] = if s_bool[usize::from(i_s_bool[10]) & m_s_bool] {
@@ -3849,7 +3849,7 @@ pub fn h28(
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] = s_bool[usize::from(i_s_bool[12]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[13]) & m_s_bool];
     v[usize::from(i_v[185]) & m_v] = if s_bool[usize::from(i_s_bool[14]) & m_s_bool] {
@@ -3883,7 +3883,7 @@ pub fn h28(
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] = s_bool[usize::from(i_s_bool[12]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[15]) & m_s_bool];
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[16]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     v[usize::from(i_v[298]) & m_v] = if s_bool[usize::from(i_s_bool[18]) & m_s_bool] {
@@ -3936,7 +3936,7 @@ pub fn h28(
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] = s_bool[usize::from(i_s_bool[16]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[19]) & m_s_bool];
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] = s_bool[usize::from(i_s_bool[20]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[21]) & m_s_bool];
     v[usize::from(i_v[340]) & m_v] = if s_bool[usize::from(i_s_bool[22]) & m_s_bool] {
@@ -3989,7 +3989,7 @@ pub fn h28(
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[20]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[23]) & m_s_bool];
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] = s_bool[usize::from(i_s_bool[24]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[25]) & m_s_bool];
     v[usize::from(i_v[382]) & m_v] = if s_bool[usize::from(i_s_bool[26]) & m_s_bool] {
@@ -4042,7 +4042,7 @@ pub fn h28(
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] = s_bool[usize::from(i_s_bool[24]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[27]) & m_s_bool];
     s_bool[usize::from(i_s_bool[29]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[30]) & m_s_bool] = s_bool[usize::from(i_s_bool[28]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[29]) & m_s_bool];
     v[usize::from(i_v[424]) & m_v] = if s_bool[usize::from(i_s_bool[30]) & m_s_bool] {
@@ -4435,7 +4435,7 @@ pub fn h32(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T451);
@@ -4580,7 +4580,7 @@ pub fn h32(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T471);
@@ -4698,7 +4698,7 @@ pub fn h32(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T483);
@@ -4842,7 +4842,7 @@ pub fn h33(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T498);
@@ -4987,7 +4987,7 @@ pub fn h33(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T518);
@@ -5150,7 +5150,7 @@ pub fn h34(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T539);
@@ -5295,7 +5295,7 @@ pub fn h34(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T559);
@@ -6294,21 +6294,21 @@ pub fn h36(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     tab::run_at(b, st, v, i_v, &T656);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (8i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 8i128);
     v[usize::from(i_v[2]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T657);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (8i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        8i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
@@ -6374,23 +6374,23 @@ pub fn h36(
     };
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], 32i128);
     tab::run_at(b, st, v, i_v, &T661);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], (8i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], 8i128);
     v[usize::from(i_v[24]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T662);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (8i128).wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
+        8i128.wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
     v[usize::from(i_v[27]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -6461,15 +6461,15 @@ pub fn h36(
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], 32i128);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], (9i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], 9i128);
     tab::run_at(b, st, v, i_v, &T666);
     v[usize::from(i_v[47]) & m_v] = b.konst(
         Width::new(128),
@@ -6477,7 +6477,7 @@ pub fn h36(
     );
     tab::run_at(b, st, v, i_v, &T667);
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
-        (9i128).wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
+        9i128.wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
     v[usize::from(i_v[50]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[12]) & m_s_i128]) as u128,
@@ -6556,43 +6556,43 @@ pub fn h36(
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[30]) & m_s_bool];
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[32]) & m_s_bool];
     s_i128[usize::from(i_s_i128[13]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], 32i128);
     s_i128[usize::from(i_s_i128[15]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (9i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 9i128);
     tab::run_at(b, st, v, i_v, &T671);
     if s_bool[usize::from(i_s_bool[33]) & m_s_bool] {
         st.set(b, regs::OF, v[usize::from(i_v[71]) & m_v], None);
     }
     tab::run_at(b, st, v, i_v, &T672);
     s_i128[usize::from(i_s_i128[16]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (9i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 9i128);
     v[usize::from(i_v[74]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[16]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T673);
     s_i128[usize::from(i_s_i128[17]) & m_s_i128] =
-        (9i128).wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
+        9i128.wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
     v[usize::from(i_v[77]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[17]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T674);
     s_i128[usize::from(i_s_i128[18]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (9i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 9i128);
     v[usize::from(i_v[84]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[18]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T675);
     s_i128[usize::from(i_s_i128[19]) & m_s_i128] =
-        (9i128).wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
+        9i128.wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
     v[usize::from(i_v[87]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[19]) & m_s_i128]) as u128,
@@ -6624,7 +6624,7 @@ pub fn h36(
     );
     tab::run_at(b, st, v, i_v, &T678);
     s_i128[usize::from(i_s_i128[20]) & m_s_i128] =
-        (9i128).wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
+        9i128.wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
     v[usize::from(i_v[100]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[20]) & m_s_i128]) as u128,
@@ -6679,13 +6679,13 @@ pub fn h36(
     s_bool[usize::from(i_s_bool[43]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[42]) & m_s_bool];
     s_bool[usize::from(i_s_bool[44]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[45]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[44]) & m_s_bool];
     s_i128[usize::from(i_s_i128[21]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[22]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[25]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[22]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T680);
@@ -6708,9 +6708,9 @@ pub fn h36(
     s_i128[usize::from(i_s_i128[24]) & m_s_i128] = s_i128[usize::from(i_s_i128[22]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[23]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[25]) & m_s_i128] =
-        (72i128).wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
+        72i128.wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[26]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], 64i128);
     v[usize::from(i_v[120]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     v[usize::from(i_v[121]) & m_v] = b.konst(
         Width::new(128),
@@ -6857,13 +6857,13 @@ pub fn h36(
     s_bool[usize::from(i_s_bool[63]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[62]) & m_s_bool];
     s_bool[usize::from(i_s_bool[64]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[65]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[64]) & m_s_bool];
     s_i128[usize::from(i_s_i128[27]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[28]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[34]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[28]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T688);
@@ -6887,7 +6887,7 @@ pub fn h36(
         .wrapping_add(s_i128[usize::from(i_s_i128[29]) & m_s_i128]);
     v[usize::from(i_v[172]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     s_i128[usize::from(i_s_i128[31]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[173]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[31]) & m_s_i128]) as u128,
@@ -7034,13 +7034,13 @@ pub fn h36(
     s_bool[usize::from(i_s_bool[83]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[82]) & m_s_bool];
     s_bool[usize::from(i_s_bool[84]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[85]) & m_s_bool] = s_bool[usize::from(i_s_bool[83]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[84]) & m_s_bool];
     s_i128[usize::from(i_s_i128[32]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[33]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[43]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[33]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T694);
@@ -7063,9 +7063,9 @@ pub fn h36(
     s_i128[usize::from(i_s_i128[35]) & m_s_i128] = s_i128[usize::from(i_s_i128[33]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[34]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[36]) & m_s_i128] =
-        (72i128).wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
+        72i128.wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[37]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], 64i128);
     v[usize::from(i_v[222]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     v[usize::from(i_v[223]) & m_v] = b.konst(
         Width::new(128),
@@ -7214,21 +7214,21 @@ pub fn h37(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     tab::run_at(b, st, v, i_v, &T656);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 32i128);
     v[usize::from(i_v[2]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T702);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (32i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        32i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
@@ -7294,23 +7294,23 @@ pub fn h37(
     };
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], 32i128);
     tab::run_at(b, st, v, i_v, &T661);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], 32i128);
     v[usize::from(i_v[24]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T705);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (32i128).wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
+        32i128.wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
     v[usize::from(i_v[27]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -7381,15 +7381,15 @@ pub fn h37(
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], 32i128);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], (33i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], 33i128);
     tab::run_at(b, st, v, i_v, &T666);
     v[usize::from(i_v[47]) & m_v] = b.konst(
         Width::new(128),
@@ -7397,7 +7397,7 @@ pub fn h37(
     );
     tab::run_at(b, st, v, i_v, &T708);
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
-        (33i128).wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
+        33i128.wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
     v[usize::from(i_v[50]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[12]) & m_s_i128]) as u128,
@@ -7476,43 +7476,43 @@ pub fn h37(
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[30]) & m_s_bool];
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[32]) & m_s_bool];
     s_i128[usize::from(i_s_i128[13]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], 32i128);
     s_i128[usize::from(i_s_i128[15]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (33i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 33i128);
     tab::run_at(b, st, v, i_v, &T711);
     if s_bool[usize::from(i_s_bool[33]) & m_s_bool] {
         st.set(b, regs::OF, v[usize::from(i_v[71]) & m_v], None);
     }
     tab::run_at(b, st, v, i_v, &T672);
     s_i128[usize::from(i_s_i128[16]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (33i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 33i128);
     v[usize::from(i_v[74]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[16]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T712);
     s_i128[usize::from(i_s_i128[17]) & m_s_i128] =
-        (33i128).wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
+        33i128.wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
     v[usize::from(i_v[77]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[17]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T713);
     s_i128[usize::from(i_s_i128[18]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (33i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 33i128);
     v[usize::from(i_v[84]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[18]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T714);
     s_i128[usize::from(i_s_i128[19]) & m_s_i128] =
-        (33i128).wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
+        33i128.wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
     v[usize::from(i_v[87]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[19]) & m_s_i128]) as u128,
@@ -7544,7 +7544,7 @@ pub fn h37(
     );
     tab::run_at(b, st, v, i_v, &T716);
     s_i128[usize::from(i_s_i128[20]) & m_s_i128] =
-        (33i128).wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
+        33i128.wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
     v[usize::from(i_v[100]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[20]) & m_s_i128]) as u128,
@@ -7599,13 +7599,13 @@ pub fn h37(
     s_bool[usize::from(i_s_bool[43]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[42]) & m_s_bool];
     s_bool[usize::from(i_s_bool[44]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[45]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[44]) & m_s_bool];
     s_i128[usize::from(i_s_i128[21]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[22]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[25]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[22]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T680);
@@ -7628,9 +7628,9 @@ pub fn h37(
     s_i128[usize::from(i_s_i128[24]) & m_s_i128] = s_i128[usize::from(i_s_i128[22]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[23]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[25]) & m_s_i128] =
-        (96i128).wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
+        96i128.wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[26]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], 64i128);
     v[usize::from(i_v[120]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     v[usize::from(i_v[121]) & m_v] = b.konst(
         Width::new(128),
@@ -7777,13 +7777,13 @@ pub fn h37(
     s_bool[usize::from(i_s_bool[63]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[62]) & m_s_bool];
     s_bool[usize::from(i_s_bool[64]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[65]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[64]) & m_s_bool];
     s_i128[usize::from(i_s_i128[27]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[28]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[34]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[28]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T724);
@@ -7807,7 +7807,7 @@ pub fn h37(
         .wrapping_add(s_i128[usize::from(i_s_i128[29]) & m_s_i128]);
     v[usize::from(i_v[173]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     s_i128[usize::from(i_s_i128[31]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[174]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[31]) & m_s_i128]) as u128,
@@ -7954,13 +7954,13 @@ pub fn h37(
     s_bool[usize::from(i_s_bool[83]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[82]) & m_s_bool];
     s_bool[usize::from(i_s_bool[84]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[85]) & m_s_bool] = s_bool[usize::from(i_s_bool[83]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[84]) & m_s_bool];
     s_i128[usize::from(i_s_i128[32]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[33]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[43]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[33]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T730);
@@ -7983,9 +7983,9 @@ pub fn h37(
     s_i128[usize::from(i_s_i128[35]) & m_s_i128] = s_i128[usize::from(i_s_i128[33]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[34]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[36]) & m_s_i128] =
-        (96i128).wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
+        96i128.wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[37]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], 64i128);
     v[usize::from(i_v[224]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     v[usize::from(i_v[225]) & m_v] = b.konst(
         Width::new(128),
@@ -8128,21 +8128,21 @@ pub fn h38(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     tab::run_at(b, st, v, i_v, &T656);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 16i128);
     v[usize::from(i_v[2]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T738);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (16i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        16i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
@@ -8208,23 +8208,23 @@ pub fn h38(
     };
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], 32i128);
     tab::run_at(b, st, v, i_v, &T661);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], 16i128);
     v[usize::from(i_v[24]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T741);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (16i128).wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
+        16i128.wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
     v[usize::from(i_v[27]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -8295,15 +8295,15 @@ pub fn h38(
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], 32i128);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], (17i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], 17i128);
     tab::run_at(b, st, v, i_v, &T666);
     v[usize::from(i_v[47]) & m_v] = b.konst(
         Width::new(128),
@@ -8311,7 +8311,7 @@ pub fn h38(
     );
     tab::run_at(b, st, v, i_v, &T744);
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
-        (17i128).wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
+        17i128.wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
     v[usize::from(i_v[50]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[12]) & m_s_i128]) as u128,
@@ -8390,43 +8390,43 @@ pub fn h38(
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[30]) & m_s_bool];
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[32]) & m_s_bool];
     s_i128[usize::from(i_s_i128[13]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], 32i128);
     s_i128[usize::from(i_s_i128[15]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (17i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 17i128);
     tab::run_at(b, st, v, i_v, &T747);
     if s_bool[usize::from(i_s_bool[33]) & m_s_bool] {
         st.set(b, regs::OF, v[usize::from(i_v[71]) & m_v], None);
     }
     tab::run_at(b, st, v, i_v, &T672);
     s_i128[usize::from(i_s_i128[16]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (17i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 17i128);
     v[usize::from(i_v[74]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[16]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T748);
     s_i128[usize::from(i_s_i128[17]) & m_s_i128] =
-        (17i128).wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
+        17i128.wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
     v[usize::from(i_v[77]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[17]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T749);
     s_i128[usize::from(i_s_i128[18]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (17i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 17i128);
     v[usize::from(i_v[84]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[18]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T750);
     s_i128[usize::from(i_s_i128[19]) & m_s_i128] =
-        (17i128).wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
+        17i128.wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
     v[usize::from(i_v[87]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[19]) & m_s_i128]) as u128,
@@ -8458,7 +8458,7 @@ pub fn h38(
     );
     tab::run_at(b, st, v, i_v, &T752);
     s_i128[usize::from(i_s_i128[20]) & m_s_i128] =
-        (17i128).wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
+        17i128.wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
     v[usize::from(i_v[100]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[20]) & m_s_i128]) as u128,
@@ -8513,13 +8513,13 @@ pub fn h38(
     s_bool[usize::from(i_s_bool[43]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[42]) & m_s_bool];
     s_bool[usize::from(i_s_bool[44]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[45]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[44]) & m_s_bool];
     s_i128[usize::from(i_s_i128[21]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[22]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[25]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[22]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T680);
@@ -8542,9 +8542,9 @@ pub fn h38(
     s_i128[usize::from(i_s_i128[24]) & m_s_i128] = s_i128[usize::from(i_s_i128[22]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[23]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[25]) & m_s_i128] =
-        (80i128).wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
+        80i128.wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[26]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], 64i128);
     v[usize::from(i_v[120]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     v[usize::from(i_v[121]) & m_v] = b.konst(
         Width::new(128),
@@ -8691,13 +8691,13 @@ pub fn h38(
     s_bool[usize::from(i_s_bool[63]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[62]) & m_s_bool];
     s_bool[usize::from(i_s_bool[64]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[65]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[64]) & m_s_bool];
     s_i128[usize::from(i_s_i128[27]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[28]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[34]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[28]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T724);
@@ -8721,7 +8721,7 @@ pub fn h38(
         .wrapping_add(s_i128[usize::from(i_s_i128[29]) & m_s_i128]);
     v[usize::from(i_v[173]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     s_i128[usize::from(i_s_i128[31]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[174]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[31]) & m_s_i128]) as u128,
@@ -8868,13 +8868,13 @@ pub fn h38(
     s_bool[usize::from(i_s_bool[83]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[82]) & m_s_bool];
     s_bool[usize::from(i_s_bool[84]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[85]) & m_s_bool] = s_bool[usize::from(i_s_bool[83]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[84]) & m_s_bool];
     s_i128[usize::from(i_s_i128[32]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[33]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[43]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[33]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T730);
@@ -8897,9 +8897,9 @@ pub fn h38(
     s_i128[usize::from(i_s_i128[35]) & m_s_i128] = s_i128[usize::from(i_s_i128[33]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[34]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[36]) & m_s_i128] =
-        (80i128).wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
+        80i128.wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[37]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], 64i128);
     v[usize::from(i_v[224]) & m_v] = b.zext(v[usize::from(i_v[5]) & m_v], Width::new(64));
     v[usize::from(i_v[225]) & m_v] = b.konst(
         Width::new(128),
@@ -9042,21 +9042,21 @@ pub fn h39(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 64i128);
     tab::run_at(b, st, v, i_v, &T656);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 64i128);
     v[usize::from(i_v[2]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T762);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (64i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        64i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
@@ -9122,23 +9122,23 @@ pub fn h39(
     };
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[5]) & m_s_i128], 64i128);
     tab::run_at(b, st, v, i_v, &T661);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[6]) & m_s_i128], 64i128);
     v[usize::from(i_v[24]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T765);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (64i128).wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
+        64i128.wrapping_sub(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
     v[usize::from(i_v[27]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -9209,15 +9209,15 @@ pub fn h39(
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[9]) & m_s_i128], 64i128);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], (65i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[10]) & m_s_i128], 65i128);
     tab::run_at(b, st, v, i_v, &T666);
     v[usize::from(i_v[47]) & m_v] = b.konst(
         Width::new(128),
@@ -9225,7 +9225,7 @@ pub fn h39(
     );
     tab::run_at(b, st, v, i_v, &T768);
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
-        (65i128).wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
+        65i128.wrapping_sub(s_i128[usize::from(i_s_i128[11]) & m_s_i128]);
     v[usize::from(i_v[50]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[12]) & m_s_i128]) as u128,
@@ -9304,43 +9304,43 @@ pub fn h39(
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[30]) & m_s_bool];
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[32]) & m_s_bool];
     s_i128[usize::from(i_s_i128[13]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[13]) & m_s_i128], 64i128);
     s_i128[usize::from(i_s_i128[15]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (65i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 65i128);
     tab::run_at(b, st, v, i_v, &T771);
     if s_bool[usize::from(i_s_bool[33]) & m_s_bool] {
         st.set(b, regs::OF, v[usize::from(i_v[71]) & m_v], None);
     }
     tab::run_at(b, st, v, i_v, &T672);
     s_i128[usize::from(i_s_i128[16]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (65i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 65i128);
     v[usize::from(i_v[74]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[16]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T772);
     s_i128[usize::from(i_s_i128[17]) & m_s_i128] =
-        (65i128).wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
+        65i128.wrapping_sub(s_i128[usize::from(i_s_i128[16]) & m_s_i128]);
     v[usize::from(i_v[77]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[17]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T773);
     s_i128[usize::from(i_s_i128[18]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], (65i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[14]) & m_s_i128], 65i128);
     v[usize::from(i_v[84]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[18]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T774);
     s_i128[usize::from(i_s_i128[19]) & m_s_i128] =
-        (65i128).wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
+        65i128.wrapping_sub(s_i128[usize::from(i_s_i128[18]) & m_s_i128]);
     v[usize::from(i_v[87]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[19]) & m_s_i128]) as u128,
@@ -9372,7 +9372,7 @@ pub fn h39(
     );
     tab::run_at(b, st, v, i_v, &T776);
     s_i128[usize::from(i_s_i128[20]) & m_s_i128] =
-        (65i128).wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
+        65i128.wrapping_sub(s_i128[usize::from(i_s_i128[15]) & m_s_i128]);
     v[usize::from(i_v[100]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[20]) & m_s_i128]) as u128,
@@ -9427,13 +9427,13 @@ pub fn h39(
     s_bool[usize::from(i_s_bool[43]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[42]) & m_s_bool];
     s_bool[usize::from(i_s_bool[44]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[45]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[44]) & m_s_bool];
     s_i128[usize::from(i_s_i128[21]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[22]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[21]) & m_s_i128], 64i128);
     s_u128[usize::from(i_s_u128[25]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[22]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T680);
@@ -9456,9 +9456,9 @@ pub fn h39(
     s_i128[usize::from(i_s_i128[24]) & m_s_i128] = s_i128[usize::from(i_s_i128[22]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[23]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[25]) & m_s_i128] =
-        (128i128).wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
+        128i128.wrapping_sub(s_i128[usize::from(i_s_i128[24]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[26]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[25]) & m_s_i128], 64i128);
     v[usize::from(i_v[120]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[26]) & m_s_i128]) as u128,
@@ -9604,13 +9604,13 @@ pub fn h39(
     s_bool[usize::from(i_s_bool[63]) & m_s_bool] = s_bool[usize::from(i_s_bool[43]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[62]) & m_s_bool];
     s_bool[usize::from(i_s_bool[64]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[65]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[64]) & m_s_bool];
     s_i128[usize::from(i_s_i128[27]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[28]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[27]) & m_s_i128], 64i128);
     s_u128[usize::from(i_s_u128[34]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[28]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T688);
@@ -9633,7 +9633,7 @@ pub fn h39(
     s_i128[usize::from(i_s_i128[30]) & m_s_i128] = s_i128[usize::from(i_s_i128[28]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[29]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[31]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[172]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[31]) & m_s_i128]) as u128,
@@ -9780,13 +9780,13 @@ pub fn h39(
     s_bool[usize::from(i_s_bool[83]) & m_s_bool] = s_bool[usize::from(i_s_bool[63]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[82]) & m_s_bool];
     s_bool[usize::from(i_s_bool[84]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[85]) & m_s_bool] = s_bool[usize::from(i_s_bool[83]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[84]) & m_s_bool];
     s_i128[usize::from(i_s_i128[32]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[33]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[32]) & m_s_i128], 64i128);
     s_u128[usize::from(i_s_u128[43]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[33]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T694);
@@ -9809,9 +9809,9 @@ pub fn h39(
     s_i128[usize::from(i_s_i128[35]) & m_s_i128] = s_i128[usize::from(i_s_i128[33]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[34]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[36]) & m_s_i128] =
-        (128i128).wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
+        128i128.wrapping_sub(s_i128[usize::from(i_s_i128[35]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[37]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[36]) & m_s_i128], 64i128);
     v[usize::from(i_v[222]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[37]) & m_s_i128]) as u128,
@@ -9956,7 +9956,7 @@ pub fn h40(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T792);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[16]) & m_v], None);
@@ -9984,7 +9984,7 @@ pub fn h40(
     );
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T797);
@@ -10016,7 +10016,7 @@ pub fn h40(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T802);
@@ -10044,7 +10044,7 @@ pub fn h40(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T808);
@@ -10072,7 +10072,7 @@ pub fn h40(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T814);
@@ -10140,7 +10140,7 @@ pub fn h40(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T826);
@@ -10208,7 +10208,7 @@ pub fn h40(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T837);
@@ -10276,7 +10276,7 @@ pub fn h40(
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[24]) & m_s_bool];
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] = s_bool[usize::from(i_s_bool[25]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[26]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T849);
@@ -10298,7 +10298,7 @@ pub fn h41(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T850);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[16]) & m_v], None);
@@ -10326,7 +10326,7 @@ pub fn h41(
     );
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T852);
@@ -10358,7 +10358,7 @@ pub fn h41(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T854);
@@ -10386,7 +10386,7 @@ pub fn h41(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T857);
@@ -10414,7 +10414,7 @@ pub fn h41(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T861);
@@ -10482,7 +10482,7 @@ pub fn h41(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T873);
@@ -10550,7 +10550,7 @@ pub fn h41(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T884);
@@ -10618,7 +10618,7 @@ pub fn h41(
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[24]) & m_s_bool];
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] = s_bool[usize::from(i_s_bool[25]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[26]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T896);
@@ -10640,7 +10640,7 @@ pub fn h42(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T897);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[16]) & m_v], None);
@@ -10668,7 +10668,7 @@ pub fn h42(
     );
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T899);
@@ -10700,7 +10700,7 @@ pub fn h42(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T901);
@@ -10728,7 +10728,7 @@ pub fn h42(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T904);
@@ -10756,7 +10756,7 @@ pub fn h42(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T908);
@@ -10824,7 +10824,7 @@ pub fn h42(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T912);
@@ -10892,7 +10892,7 @@ pub fn h42(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T915);
@@ -10960,7 +10960,7 @@ pub fn h42(
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[24]) & m_s_bool];
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] = s_bool[usize::from(i_s_bool[25]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[26]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T896);
@@ -10982,7 +10982,7 @@ pub fn h43(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T919);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[16]) & m_v], None);
@@ -11010,7 +11010,7 @@ pub fn h43(
     );
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T921);
@@ -11042,7 +11042,7 @@ pub fn h43(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T923);
@@ -11070,7 +11070,7 @@ pub fn h43(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T926);
@@ -11098,7 +11098,7 @@ pub fn h43(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T930);
@@ -11166,7 +11166,7 @@ pub fn h43(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T935);
@@ -11234,7 +11234,7 @@ pub fn h43(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T939);
@@ -11302,7 +11302,7 @@ pub fn h43(
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[24]) & m_s_bool];
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] = s_bool[usize::from(i_s_bool[25]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[26]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T944);
@@ -11324,7 +11324,7 @@ pub fn h44(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
             b,
@@ -11373,7 +11373,7 @@ pub fn h44(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[53]) & m_v] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
@@ -11426,7 +11426,7 @@ pub fn h44(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[95]) & m_v] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -11452,7 +11452,7 @@ pub fn h44(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     v[usize::from(i_v[185]) & m_v] = if s_bool[usize::from(i_s_bool[11]) & m_s_bool] {
@@ -11486,7 +11486,7 @@ pub fn h44(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     v[usize::from(i_v[298]) & m_v] = if s_bool[usize::from(i_s_bool[15]) & m_s_bool] {
@@ -11539,7 +11539,7 @@ pub fn h44(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     v[usize::from(i_v[340]) & m_v] = if s_bool[usize::from(i_s_bool[19]) & m_s_bool] {
@@ -11592,7 +11592,7 @@ pub fn h44(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     v[usize::from(i_v[382]) & m_v] = if s_bool[usize::from(i_s_bool[23]) & m_s_bool] {
@@ -11645,7 +11645,7 @@ pub fn h44(
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[24]) & m_s_bool];
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] = s_bool[usize::from(i_s_bool[25]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[26]) & m_s_bool];
     v[usize::from(i_v[424]) & m_v] = if s_bool[usize::from(i_s_bool[27]) & m_s_bool] {
@@ -11697,7 +11697,7 @@ pub fn h45(
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x7;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T946);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[0]) & m_s_u128] >> 0) & 0x3;
@@ -12397,7 +12397,7 @@ pub fn h45(
     }
     s_bool[usize::from(i_s_bool[85]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[86]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[87]) & m_s_bool] = s_bool[usize::from(i_s_bool[85]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[86]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T963);
@@ -12692,15 +12692,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T971);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T972);
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[10]) & m_v]
@@ -12718,7 +12718,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T973);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[23]) & m_v]));
     }
@@ -12738,15 +12738,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T976);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T977);
     v[usize::from(i_v[34]) & m_v] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         v[usize::from(i_v[33]) & m_v]
@@ -12764,7 +12764,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T978);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[45]) & m_v]));
     }
@@ -12784,15 +12784,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[10]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T981);
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T982);
     v[usize::from(i_v[56]) & m_v] = if s_bool[usize::from(i_s_bool[12]) & m_s_bool] {
         v[usize::from(i_v[55]) & m_v]
@@ -12810,7 +12810,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T983);
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[13]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[67]) & m_v]));
     }
@@ -12830,15 +12830,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[15]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T986);
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T987);
     v[usize::from(i_v[78]) & m_v] = if s_bool[usize::from(i_s_bool[17]) & m_s_bool] {
         v[usize::from(i_v[77]) & m_v]
@@ -12856,7 +12856,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T988);
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[18]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[89]) & m_v]));
     }
@@ -12876,15 +12876,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = if s_bool[usize::from(i_s_bool[20]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[8]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[8]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T991);
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[8]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[8]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T992);
     v[usize::from(i_v[100]) & m_v] = if s_bool[usize::from(i_s_bool[22]) & m_s_bool] {
         v[usize::from(i_v[99]) & m_v]
@@ -12902,7 +12902,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[9]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T993);
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[9]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[9]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[23]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[111]) & m_v]));
     }
@@ -12922,15 +12922,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] = if s_bool[usize::from(i_s_bool[25]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[10]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[10]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T996);
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[10]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[10]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T997);
     v[usize::from(i_v[122]) & m_v] = if s_bool[usize::from(i_s_bool[27]) & m_s_bool] {
         v[usize::from(i_v[121]) & m_v]
@@ -12948,7 +12948,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[11]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T998);
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[11]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[11]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[28]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[133]) & m_v]));
     }
@@ -12968,15 +12968,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[30]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] = if s_bool[usize::from(i_s_bool[30]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[12]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[12]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1001);
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[12]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[12]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1002);
     v[usize::from(i_v[144]) & m_v] = if s_bool[usize::from(i_s_bool[32]) & m_s_bool] {
         v[usize::from(i_v[143]) & m_v]
@@ -12994,7 +12994,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[13]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1003);
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[13]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[13]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[33]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[155]) & m_v]));
     }
@@ -13014,15 +13014,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[35]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] = if s_bool[usize::from(i_s_bool[35]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[36]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[14]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[14]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1006);
     s_bool[usize::from(i_s_bool[37]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[14]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[14]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1007);
     v[usize::from(i_v[166]) & m_v] = if s_bool[usize::from(i_s_bool[37]) & m_s_bool] {
         v[usize::from(i_v[165]) & m_v]
@@ -13040,7 +13040,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[15]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1008);
     s_bool[usize::from(i_s_bool[38]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[15]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[15]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[38]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[177]) & m_v]));
     }
@@ -13060,15 +13060,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[40]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[16]) & m_s_i128] = if s_bool[usize::from(i_s_bool[40]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[41]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[16]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[16]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1011);
     s_bool[usize::from(i_s_bool[42]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[16]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[16]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1012);
     v[usize::from(i_v[188]) & m_v] = if s_bool[usize::from(i_s_bool[42]) & m_s_bool] {
         v[usize::from(i_v[187]) & m_v]
@@ -13086,7 +13086,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[17]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1013);
     s_bool[usize::from(i_s_bool[43]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[17]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[17]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[43]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[199]) & m_v]));
     }
@@ -13106,15 +13106,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[45]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[18]) & m_s_i128] = if s_bool[usize::from(i_s_bool[45]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[46]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[18]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[18]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1016);
     s_bool[usize::from(i_s_bool[47]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[18]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[18]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1017);
     v[usize::from(i_v[210]) & m_v] = if s_bool[usize::from(i_s_bool[47]) & m_s_bool] {
         v[usize::from(i_v[209]) & m_v]
@@ -13132,7 +13132,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[19]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1018);
     s_bool[usize::from(i_s_bool[48]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[19]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[19]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[48]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[221]) & m_v]));
     }
@@ -13152,15 +13152,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[50]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[20]) & m_s_i128] = if s_bool[usize::from(i_s_bool[50]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[51]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[20]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[20]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1021);
     s_bool[usize::from(i_s_bool[52]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[20]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[20]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1022);
     v[usize::from(i_v[232]) & m_v] = if s_bool[usize::from(i_s_bool[52]) & m_s_bool] {
         v[usize::from(i_v[231]) & m_v]
@@ -13178,7 +13178,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[21]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1023);
     s_bool[usize::from(i_s_bool[53]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[21]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[21]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[53]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[243]) & m_v]));
     }
@@ -13198,15 +13198,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[55]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[22]) & m_s_i128] = if s_bool[usize::from(i_s_bool[55]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[56]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[22]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[22]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1026);
     s_bool[usize::from(i_s_bool[57]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[22]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[22]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1027);
     v[usize::from(i_v[254]) & m_v] = if s_bool[usize::from(i_s_bool[57]) & m_s_bool] {
         v[usize::from(i_v[253]) & m_v]
@@ -13224,7 +13224,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[23]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1028);
     s_bool[usize::from(i_s_bool[58]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[23]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[23]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[58]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[265]) & m_v]));
     }
@@ -13244,15 +13244,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[60]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[24]) & m_s_i128] = if s_bool[usize::from(i_s_bool[60]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[61]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[24]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[24]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1031);
     s_bool[usize::from(i_s_bool[62]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[24]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[24]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1032);
     v[usize::from(i_v[276]) & m_v] = if s_bool[usize::from(i_s_bool[62]) & m_s_bool] {
         v[usize::from(i_v[275]) & m_v]
@@ -13270,7 +13270,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[25]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1033);
     s_bool[usize::from(i_s_bool[63]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[25]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[25]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[63]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[287]) & m_v]));
     }
@@ -13290,15 +13290,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[65]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[26]) & m_s_i128] = if s_bool[usize::from(i_s_bool[65]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[66]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[26]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[26]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1036);
     s_bool[usize::from(i_s_bool[67]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[26]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[26]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1037);
     v[usize::from(i_v[298]) & m_v] = if s_bool[usize::from(i_s_bool[67]) & m_s_bool] {
         v[usize::from(i_v[297]) & m_v]
@@ -13316,7 +13316,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[27]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1038);
     s_bool[usize::from(i_s_bool[68]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[27]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[27]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[68]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[309]) & m_v]));
     }
@@ -13336,15 +13336,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[70]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[28]) & m_s_i128] = if s_bool[usize::from(i_s_bool[70]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[71]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[28]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[28]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1041);
     s_bool[usize::from(i_s_bool[72]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[28]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[28]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1042);
     v[usize::from(i_v[320]) & m_v] = if s_bool[usize::from(i_s_bool[72]) & m_s_bool] {
         v[usize::from(i_v[319]) & m_v]
@@ -13362,7 +13362,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[29]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1043);
     s_bool[usize::from(i_s_bool[73]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[29]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[29]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[73]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[331]) & m_v]));
     }
@@ -13382,15 +13382,15 @@ pub fn h46(
     s_bool[usize::from(i_s_bool[75]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[30]) & m_s_i128] = if s_bool[usize::from(i_s_bool[75]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[76]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[30]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[30]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T1046);
     s_bool[usize::from(i_s_bool[77]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[30]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[30]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T1047);
     v[usize::from(i_v[342]) & m_v] = if s_bool[usize::from(i_s_bool[77]) & m_s_bool] {
         v[usize::from(i_v[341]) & m_v]
@@ -13408,7 +13408,7 @@ pub fn h46(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[31]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1048);
     s_bool[usize::from(i_s_bool[78]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[31]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[31]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[78]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[353]) & m_v]));
     }
@@ -15241,7 +15241,7 @@ pub fn h67(
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[3]) & m_v] =
         b.konst(Width::new(32), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T1201);
@@ -15287,7 +15287,7 @@ pub fn h67(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[41]) & m_v] =
@@ -15320,7 +15320,7 @@ pub fn h67(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     v[usize::from(i_v[63]) & m_v] =
@@ -15370,7 +15370,7 @@ pub fn h67(
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     v[usize::from(i_v[109]) & m_v] =
@@ -15420,7 +15420,7 @@ pub fn h67(
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[13]) & m_s_bool];
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[15]) & m_s_bool];
     v[usize::from(i_v[155]) & m_v] =
@@ -15453,7 +15453,7 @@ pub fn h67(
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[19]) & m_s_bool];
     v[usize::from(i_v[177]) & m_v] =
@@ -15503,7 +15503,7 @@ pub fn h67(
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[21]) & m_s_bool];
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[23]) & m_s_bool];
     v[usize::from(i_v[214]) & m_v] =
@@ -15536,7 +15536,7 @@ pub fn h67(
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[25]) & m_s_bool];
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] = s_bool[usize::from(i_s_bool[26]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[27]) & m_s_bool];
     v[usize::from(i_v[236]) & m_v] =
@@ -15586,7 +15586,7 @@ pub fn h68(
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[3]) & m_v] =
         b.konst(Width::new(16), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T1201);
@@ -15632,7 +15632,7 @@ pub fn h68(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[41]) & m_v] =
@@ -15665,7 +15665,7 @@ pub fn h68(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     v[usize::from(i_v[63]) & m_v] =
@@ -15715,7 +15715,7 @@ pub fn h68(
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     v[usize::from(i_v[109]) & m_v] =
@@ -15765,7 +15765,7 @@ pub fn h68(
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[13]) & m_s_bool];
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[15]) & m_s_bool];
     v[usize::from(i_v[155]) & m_v] =
@@ -15798,7 +15798,7 @@ pub fn h68(
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[19]) & m_s_bool];
     v[usize::from(i_v[177]) & m_v] =
@@ -15848,7 +15848,7 @@ pub fn h68(
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[21]) & m_s_bool];
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[23]) & m_s_bool];
     v[usize::from(i_v[214]) & m_v] =
@@ -15881,7 +15881,7 @@ pub fn h68(
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[25]) & m_s_bool];
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] = s_bool[usize::from(i_s_bool[26]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[27]) & m_s_bool];
     v[usize::from(i_v[236]) & m_v] =
@@ -15931,7 +15931,7 @@ pub fn h69(
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[3]) & m_v] =
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T1201);
@@ -15977,7 +15977,7 @@ pub fn h69(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[41]) & m_v] =
@@ -16010,7 +16010,7 @@ pub fn h69(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     v[usize::from(i_v[63]) & m_v] =
@@ -16060,7 +16060,7 @@ pub fn h69(
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     v[usize::from(i_v[109]) & m_v] =
@@ -16110,7 +16110,7 @@ pub fn h69(
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[13]) & m_s_bool];
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[15]) & m_s_bool];
     v[usize::from(i_v[155]) & m_v] =
@@ -16143,7 +16143,7 @@ pub fn h69(
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[19]) & m_s_bool];
     v[usize::from(i_v[177]) & m_v] =
@@ -16193,7 +16193,7 @@ pub fn h69(
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[21]) & m_s_bool];
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[23]) & m_s_bool];
     v[usize::from(i_v[214]) & m_v] =
@@ -16226,7 +16226,7 @@ pub fn h69(
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[25]) & m_s_bool];
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] = s_bool[usize::from(i_s_bool[26]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[27]) & m_s_bool];
     v[usize::from(i_v[236]) & m_v] =
@@ -16326,7 +16326,7 @@ pub fn h74(
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[3]) & m_v] =
         b.konst(Width::new(8), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T1201);
@@ -16372,7 +16372,7 @@ pub fn h74(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[40]) & m_v] =
@@ -16405,7 +16405,7 @@ pub fn h74(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     v[usize::from(i_v[61]) & m_v] =
@@ -16455,7 +16455,7 @@ pub fn h74(
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     v[usize::from(i_v[106]) & m_v] =
@@ -16505,7 +16505,7 @@ pub fn h74(
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[13]) & m_s_bool];
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[15]) & m_s_bool];
     v[usize::from(i_v[151]) & m_v] =
@@ -16538,7 +16538,7 @@ pub fn h74(
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[19]) & m_s_bool];
     v[usize::from(i_v[172]) & m_v] =
@@ -16588,7 +16588,7 @@ pub fn h74(
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[21]) & m_s_bool];
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[23]) & m_s_bool];
     v[usize::from(i_v[208]) & m_v] =
@@ -16621,7 +16621,7 @@ pub fn h74(
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[25]) & m_s_bool];
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] = s_bool[usize::from(i_s_bool[26]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[27]) & m_s_bool];
     v[usize::from(i_v[229]) & m_v] =
@@ -18123,7 +18123,7 @@ pub fn h79(
     s_bool[usize::from(i_s_bool[87]) & m_s_bool] = s_bool[usize::from(i_s_bool[88]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[85]) & m_s_bool];
     s_bool[usize::from(i_s_bool[89]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[90]) & m_s_bool] = s_bool[usize::from(i_s_bool[87]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[89]) & m_s_bool];
     v[usize::from(i_v[245]) & m_v] = st.get(
@@ -18230,21 +18230,21 @@ pub fn h92(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T1371);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add((40i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add(40i128);
     v[usize::from(i_v[24]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1372);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add((48i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add(48i128);
     v[usize::from(i_v[132]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1373);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add((56i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add(56i128);
 }
 
 /// Shared statements 93.
@@ -18555,7 +18555,7 @@ pub fn h111(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1404);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[8]) & m_v], None);
@@ -18578,7 +18578,7 @@ pub fn h111(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1406);
@@ -18605,7 +18605,7 @@ pub fn h111(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1408);
@@ -18633,7 +18633,7 @@ pub fn h111(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1410);
@@ -18661,7 +18661,7 @@ pub fn h111(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1412);
@@ -18724,7 +18724,7 @@ pub fn h111(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1416);
@@ -18787,7 +18787,7 @@ pub fn h111(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1419);
@@ -18829,7 +18829,7 @@ pub fn h112(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1423);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[8]) & m_v], None);
@@ -18852,7 +18852,7 @@ pub fn h112(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1425);
@@ -18879,7 +18879,7 @@ pub fn h112(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1427);
@@ -18907,7 +18907,7 @@ pub fn h112(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1429);
@@ -18935,7 +18935,7 @@ pub fn h112(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1431);
@@ -18998,7 +18998,7 @@ pub fn h112(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1435);
@@ -19061,7 +19061,7 @@ pub fn h112(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1438);
@@ -19099,7 +19099,7 @@ pub fn h113(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1442);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[8]) & m_v], None);
@@ -19122,7 +19122,7 @@ pub fn h113(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1444);
@@ -19149,7 +19149,7 @@ pub fn h113(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1446);
@@ -19177,7 +19177,7 @@ pub fn h113(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1448);
@@ -19205,7 +19205,7 @@ pub fn h113(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1450);
@@ -19268,7 +19268,7 @@ pub fn h113(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1453);
@@ -19331,7 +19331,7 @@ pub fn h113(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1455);
@@ -19369,7 +19369,7 @@ pub fn h114(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1458);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.set(b, regs::CF, v[usize::from(i_v[8]) & m_v], None);
@@ -19392,7 +19392,7 @@ pub fn h114(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1460);
@@ -19419,7 +19419,7 @@ pub fn h114(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1462);
@@ -19447,7 +19447,7 @@ pub fn h114(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1464);
@@ -19475,7 +19475,7 @@ pub fn h114(
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1466);
@@ -19538,7 +19538,7 @@ pub fn h114(
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1470);
@@ -19601,7 +19601,7 @@ pub fn h114(
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1473);
@@ -20062,7 +20062,7 @@ pub fn h116(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1516);
@@ -21092,13 +21092,13 @@ pub fn h122(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x3;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
@@ -21109,7 +21109,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
@@ -21120,7 +21120,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[13]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
@@ -21131,7 +21131,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[20]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -21142,7 +21142,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[9]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[9]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[25]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[10]) & m_s_i128]) as u128,
@@ -21153,7 +21153,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[6]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[11]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[11]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[31]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[12]) & m_s_i128]) as u128,
@@ -21164,7 +21164,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[13]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[7]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[13]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[13]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[38]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[14]) & m_s_i128]) as u128,
@@ -21175,7 +21175,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[15]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[8]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[16]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[15]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[15]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[45]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[16]) & m_s_i128]) as u128,
@@ -21199,7 +21199,7 @@ pub fn h122(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1552);
@@ -21208,9 +21208,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[18]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[9]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[19]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[18]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[18]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[20]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[19]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[19]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[53]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[20]) & m_s_i128]) as u128,
@@ -21221,9 +21221,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[21]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[10]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[22]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[21]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[21]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[23]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[22]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[22]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[60]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[23]) & m_s_i128]) as u128,
@@ -21234,9 +21234,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[24]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[11]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[25]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[24]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[24]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[26]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[25]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[25]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[67]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[26]) & m_s_i128]) as u128,
@@ -21247,9 +21247,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[27]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[12]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[28]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[27]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[27]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[29]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[28]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[28]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[74]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[29]) & m_s_i128]) as u128,
@@ -21260,9 +21260,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[30]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[13]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[31]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[30]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[32]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[31]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[31]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[82]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[32]) & m_s_i128]) as u128,
@@ -21273,9 +21273,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[33]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[14]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[34]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[33]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[33]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[35]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[34]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[34]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[89]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[35]) & m_s_i128]) as u128,
@@ -21286,9 +21286,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[36]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[15]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[37]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[36]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[36]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[38]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[37]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[37]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[96]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[38]) & m_s_i128]) as u128,
@@ -21299,9 +21299,9 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[39]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[16]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[40]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[39]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[39]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[41]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[40]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[40]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[103]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[41]) & m_s_i128]) as u128,
@@ -21327,7 +21327,7 @@ pub fn h122(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1561);
@@ -21336,7 +21336,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[42]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[17]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[43]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[42]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[42]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[111]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[43]) & m_s_i128]) as u128,
@@ -21347,7 +21347,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[44]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[18]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[45]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[44]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[44]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[116]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[45]) & m_s_i128]) as u128,
@@ -21358,7 +21358,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[46]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[19]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[47]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[46]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[46]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[123]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[47]) & m_s_i128]) as u128,
@@ -21369,7 +21369,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[48]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[20]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[49]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[48]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[48]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[130]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[49]) & m_s_i128]) as u128,
@@ -21380,7 +21380,7 @@ pub fn h122(
     s_i128[usize::from(i_s_i128[50]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[21]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[51]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[50]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[50]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[140]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[51]) & m_s_i128]) as u128,
@@ -22521,11 +22521,11 @@ pub fn h151(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (16i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 16i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -22560,13 +22560,13 @@ pub fn h151(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (16i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 16i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -22603,13 +22603,13 @@ pub fn h151(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (16i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 16i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[10]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -22653,7 +22653,7 @@ pub fn h152(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1634);
@@ -22691,23 +22691,23 @@ pub fn h152(
     );
     tab::run_at(b, st, v, i_v, &T1635);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        (32i128).wrapping_sub(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
+        32i128.wrapping_sub(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     v[usize::from(i_v[13]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1636);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] >= (16i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] >= 16i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        (31i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        31i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[37]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1637);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (32i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        32i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[40]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -22902,7 +22902,7 @@ pub fn h154(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1634);
@@ -22940,21 +22940,21 @@ pub fn h154(
     );
     tab::run_at(b, st, v, i_v, &T1652);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[14]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1653);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        (15i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        15i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[38]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1654);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (14i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        14i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[41]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -23050,18 +23050,18 @@ pub fn h154(
     };
     tab::run_at(b, st, v, i_v, &T1661);
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_add((16i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_add(16i128);
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[9]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[9]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[66]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[10]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1662);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_add((16i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_add(16i128);
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[11]) & m_s_i128].wrapping_sub((2i128));
+        s_i128[usize::from(i_s_i128[11]) & m_s_i128].wrapping_sub(2i128);
     v[usize::from(i_v[71]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[12]) & m_s_i128]) as u128,
@@ -23247,7 +23247,7 @@ pub fn h156(
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1672);
@@ -23438,7 +23438,7 @@ pub fn h156(
     s_bool[usize::from(i_s_bool[44]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[43]) & m_s_bool];
     s_bool[usize::from(i_s_bool[45]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[46]) & m_s_bool] = s_bool[usize::from(i_s_bool[44]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[45]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1677);
@@ -24423,7 +24423,7 @@ pub fn h174(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -24624,7 +24624,7 @@ pub fn h174(
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] = s_bool[usize::from(i_s_bool[29]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[26]) & m_s_bool];
     s_bool[usize::from(i_s_bool[30]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] = s_bool[usize::from(i_s_bool[28]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[30]) & m_s_bool];
     v[usize::from(i_v[73]) & m_v] = st.get(
@@ -24635,7 +24635,7 @@ pub fn h174(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1747);
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[32]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[33]) & m_s_bool] {
@@ -24904,7 +24904,7 @@ pub fn h175(
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[25]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] = s_bool[usize::from(i_s_bool[24]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[26]) & m_s_bool];
     v[usize::from(i_v[64]) & m_v] = st.get(
@@ -25893,7 +25893,7 @@ pub fn h217(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -25925,7 +25925,7 @@ pub fn h217(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1819);
@@ -26074,7 +26074,7 @@ pub fn h219(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[1]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -26084,7 +26084,7 @@ pub fn h219(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -26256,7 +26256,7 @@ pub fn h219(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1832);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -26335,7 +26335,7 @@ pub fn h220(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32),
@@ -26632,13 +26632,13 @@ pub fn h221(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1843);
@@ -26655,7 +26655,7 @@ pub fn h221(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub(1i128);
     s_u128[usize::from(i_s_u128[5]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[5]) & m_s_i128] >> 0) as u128) & 0x7f;
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] =
@@ -26827,13 +26827,13 @@ pub fn h222(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1849);
@@ -26850,7 +26850,7 @@ pub fn h222(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub(1i128);
     s_u128[usize::from(i_s_u128[5]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[5]) & m_s_i128] >> 0) as u128) & 0x7f;
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] =
@@ -27011,13 +27011,13 @@ pub fn h223(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1849);
@@ -27034,7 +27034,7 @@ pub fn h223(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub(1i128);
     s_u128[usize::from(i_s_u128[5]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[5]) & m_s_i128] >> 0) as u128) & 0x7f;
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] =
@@ -27190,13 +27190,13 @@ pub fn h224(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 64i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1843);
@@ -27213,7 +27213,7 @@ pub fn h224(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_sub(1i128);
     s_u128[usize::from(i_s_u128[5]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[5]) & m_s_i128] >> 0) as u128) & 0x7f;
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] =
@@ -27593,7 +27593,7 @@ pub fn h228(
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1864);
     v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fp(
@@ -27661,7 +27661,7 @@ pub fn h228(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1869);
@@ -27733,7 +27733,7 @@ pub fn h228(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1874);
@@ -27827,13 +27827,13 @@ pub fn h230(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (16i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 16i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -27905,11 +27905,11 @@ pub fn h231(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (32i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 32i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -27934,13 +27934,13 @@ pub fn h231(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (32i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 32i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -27967,13 +27967,13 @@ pub fn h231(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (32i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 32i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[10]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -28035,7 +28035,7 @@ pub fn h233(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1634);
@@ -28073,21 +28073,21 @@ pub fn h233(
     );
     tab::run_at(b, st, v, i_v, &T1897);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        (64i128).wrapping_sub(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
+        64i128.wrapping_sub(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     v[usize::from(i_v[13]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1898);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        (63i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        63i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[37]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1637);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (64i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        64i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[40]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -28182,7 +28182,7 @@ pub fn h234(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 64i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1634);
@@ -28220,21 +28220,21 @@ pub fn h234(
     );
     tab::run_at(b, st, v, i_v, &T1905);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        (128i128).wrapping_sub(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
+        128i128.wrapping_sub(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     v[usize::from(i_v[12]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1906);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        (127i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        127i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[36]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1907);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (128i128).wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        128i128.wrapping_sub(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[39]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -28382,7 +28382,7 @@ pub fn h237(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 32i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1634);
@@ -28420,21 +28420,21 @@ pub fn h237(
     );
     tab::run_at(b, st, v, i_v, &T1916);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[14]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1917);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        (31i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        31i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[38]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1654);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (30i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        30i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[41]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -28527,7 +28527,7 @@ pub fn h238(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 64i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
         ((s_i128[usize::from(i_s_i128[2]) & m_s_i128] >> 0) as u128) & 0x3f;
     tab::run_at(b, st, v, i_v, &T1634);
@@ -28565,21 +28565,21 @@ pub fn h238(
     );
     tab::run_at(b, st, v, i_v, &T1918);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_sub((1i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_sub(1i128);
     v[usize::from(i_v[12]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1919);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        (63i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        63i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[36]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T1907);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        (62i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        62i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     v[usize::from(i_v[39]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -29544,7 +29544,7 @@ pub fn h251(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -29558,7 +29558,7 @@ pub fn h251(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -29607,7 +29607,7 @@ pub fn h252(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -29621,7 +29621,7 @@ pub fn h252(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -29688,7 +29688,7 @@ pub fn h254(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[1]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
@@ -29866,7 +29866,7 @@ pub fn h255(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1967);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -29930,7 +29930,7 @@ pub fn h255(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1972);
@@ -29998,7 +29998,7 @@ pub fn h255(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T1977);
@@ -30072,7 +30072,7 @@ pub fn h256(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(32));
     v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -30180,7 +30180,7 @@ pub fn h256(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[37]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(32));
@@ -30292,7 +30292,7 @@ pub fn h256(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[72]) & m_v] = b.extract(v[usize::from(i_v[1]) & m_v], 0, Width::new(32));
@@ -30386,14 +30386,14 @@ pub fn h259(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     tab::run_at(b, st, v, i_v, &T2005);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x3;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[3]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
@@ -30404,7 +30404,7 @@ pub fn h259(
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[8]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
@@ -30415,7 +30415,7 @@ pub fn h259(
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[15]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
@@ -30426,7 +30426,7 @@ pub fn h259(
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[22]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -30450,7 +30450,7 @@ pub fn h259(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2010);
@@ -30459,9 +30459,9 @@ pub fn h259(
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[10]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[10]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[11]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[11]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[33]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[12]) & m_s_i128]) as u128,
@@ -30472,9 +30472,9 @@ pub fn h259(
     s_i128[usize::from(i_s_i128[13]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[6]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[13]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[13]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[15]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[14]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[14]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[40]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[15]) & m_s_i128]) as u128,
@@ -30485,9 +30485,9 @@ pub fn h259(
     s_i128[usize::from(i_s_i128[16]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[7]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[17]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[16]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[16]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[18]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[17]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[17]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[47]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[18]) & m_s_i128]) as u128,
@@ -30498,9 +30498,9 @@ pub fn h259(
     s_i128[usize::from(i_s_i128[19]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[8]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[20]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[19]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[19]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[21]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[20]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[20]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[54]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[21]) & m_s_i128]) as u128,
@@ -30526,7 +30526,7 @@ pub fn h259(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[60]) & m_v] = b.konst(Width::new(128), 0u128);
@@ -31125,7 +31125,7 @@ pub fn h281(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -31175,7 +31175,7 @@ pub fn h282(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -31225,7 +31225,7 @@ pub fn h283(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -31253,12 +31253,12 @@ pub fn h284(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     v[usize::from(i_v[0]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -31278,14 +31278,14 @@ pub fn h284(
     v[usize::from(i_v[10]) & m_v] = b.zext(v[usize::from(i_v[9]) & m_v], Width::new(128));
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[11]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2045);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
@@ -31311,7 +31311,7 @@ pub fn h284(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2047);
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[15]) & m_s_bool] {
@@ -31529,7 +31529,7 @@ pub fn h289(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2073);
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[21]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[22]) & m_s_bool] {
@@ -31668,7 +31668,7 @@ pub fn h301(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -31679,7 +31679,7 @@ pub fn h301(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[17]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -31690,7 +31690,7 @@ pub fn h301(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[32]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -31701,7 +31701,7 @@ pub fn h301(
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[47]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
@@ -31879,7 +31879,7 @@ pub fn h305(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[9]) & m_v] = b.extract(v[usize::from(i_v[10]) & m_v], 0, Width::new(1));
@@ -31996,7 +31996,7 @@ pub fn h306(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[12]) & m_v] = b.extract(v[usize::from(i_v[13]) & m_v], 0, Width::new(1));
@@ -32105,7 +32105,7 @@ pub fn h307(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[12]) & m_v] = b.extract(v[usize::from(i_v[13]) & m_v], 0, Width::new(1));
@@ -32205,7 +32205,7 @@ pub fn h308(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[9]) & m_v] = b.extract(v[usize::from(i_v[10]) & m_v], 0, Width::new(1));
@@ -32372,7 +32372,7 @@ pub fn h311(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1967);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -32440,7 +32440,7 @@ pub fn h311(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2133);
@@ -32490,7 +32490,7 @@ pub fn h311(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[43]) & m_v] = b.extract(v[usize::from(i_v[2]) & m_v], 0, Width::new(32));
@@ -32533,7 +32533,7 @@ pub fn h311(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     v[usize::from(i_v[49]) & m_v] = b.extract(v[usize::from(i_v[2]) & m_v], 0, Width::new(64));
@@ -32565,7 +32565,7 @@ pub fn h312(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -32637,7 +32637,7 @@ pub fn h312(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[43]) & m_v] = st.get(
@@ -32689,7 +32689,7 @@ pub fn h313(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -32761,7 +32761,7 @@ pub fn h313(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[43]) & m_v] = st.get(
@@ -32813,7 +32813,7 @@ pub fn h314(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -32885,7 +32885,7 @@ pub fn h314(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[43]) & m_v] = st.get(
@@ -32937,7 +32937,7 @@ pub fn h315(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -33009,7 +33009,7 @@ pub fn h315(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[43]) & m_v] = st.get(
@@ -33061,7 +33061,7 @@ pub fn h316(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -33133,7 +33133,7 @@ pub fn h316(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[43]) & m_v] = st.get(
@@ -33185,7 +33185,7 @@ pub fn h317(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -33257,7 +33257,7 @@ pub fn h317(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[43]) & m_v] = st.get(
@@ -33357,11 +33357,11 @@ pub fn h320(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (16i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 16i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -33438,13 +33438,13 @@ pub fn h321(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (16i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 16i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -33522,13 +33522,13 @@ pub fn h322(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -33567,13 +33567,13 @@ pub fn h322(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[12]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -33612,11 +33612,11 @@ pub fn h322(
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[13]) & m_s_bool];
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[15]) & m_s_bool];
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[39]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -33650,7 +33650,7 @@ pub fn h322(
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[14]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] = s_bool[usize::from(i_s_bool[18]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[19]) & m_s_bool];
 }
@@ -33829,7 +33829,7 @@ pub fn h325(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -34058,7 +34058,7 @@ pub fn h337(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -34407,7 +34407,7 @@ pub fn h352(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -34773,7 +34773,7 @@ pub fn h356(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1344);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -34837,7 +34837,7 @@ pub fn h356(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2225);
@@ -34897,7 +34897,7 @@ pub fn h357(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1167);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -35005,7 +35005,7 @@ pub fn h357(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2236);
@@ -35070,7 +35070,7 @@ pub fn h358(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1344);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -35134,7 +35134,7 @@ pub fn h358(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2225);
@@ -35194,7 +35194,7 @@ pub fn h359(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1167);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -35302,7 +35302,7 @@ pub fn h359(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2236);
@@ -35367,7 +35367,7 @@ pub fn h360(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1344);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -35431,7 +35431,7 @@ pub fn h360(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2225);
@@ -35491,7 +35491,7 @@ pub fn h361(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1167);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -35599,7 +35599,7 @@ pub fn h361(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2236);
@@ -35664,7 +35664,7 @@ pub fn h362(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1344);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -35728,7 +35728,7 @@ pub fn h362(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2225);
@@ -35788,7 +35788,7 @@ pub fn h363(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1167);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -35896,7 +35896,7 @@ pub fn h363(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2236);
@@ -35961,7 +35961,7 @@ pub fn h364(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1344);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -36025,7 +36025,7 @@ pub fn h364(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2225);
@@ -36085,7 +36085,7 @@ pub fn h365(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1167);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -36193,7 +36193,7 @@ pub fn h365(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2236);
@@ -36258,7 +36258,7 @@ pub fn h366(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1344);
     v[usize::from(i_v[8]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -36322,7 +36322,7 @@ pub fn h366(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2225);
@@ -36382,7 +36382,7 @@ pub fn h367(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1167);
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fp(
@@ -36490,7 +36490,7 @@ pub fn h367(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2236);
@@ -36670,7 +36670,7 @@ pub fn h377(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -36889,7 +36889,7 @@ pub fn h390(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -36976,7 +36976,7 @@ pub fn h391(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37086,7 +37086,7 @@ pub fn h392(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37173,7 +37173,7 @@ pub fn h393(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37283,7 +37283,7 @@ pub fn h394(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37370,7 +37370,7 @@ pub fn h395(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37480,7 +37480,7 @@ pub fn h396(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37567,7 +37567,7 @@ pub fn h397(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37677,7 +37677,7 @@ pub fn h398(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37764,7 +37764,7 @@ pub fn h399(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37874,7 +37874,7 @@ pub fn h400(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -37961,7 +37961,7 @@ pub fn h401(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -38103,7 +38103,7 @@ pub fn h404(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -38192,7 +38192,7 @@ pub fn h405(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -38395,7 +38395,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -38406,7 +38406,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -38417,7 +38417,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[13]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -38428,7 +38428,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[20]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
@@ -38439,7 +38439,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[25]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[9]) & m_s_i128]) as u128,
@@ -38450,7 +38450,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[6]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[10]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[10]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[31]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[11]) & m_s_i128]) as u128,
@@ -38461,7 +38461,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[12]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[7]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[13]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[12]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[12]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[38]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[13]) & m_s_i128]) as u128,
@@ -38472,7 +38472,7 @@ pub fn h407(
     s_i128[usize::from(i_s_i128[14]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[8]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[15]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[14]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[14]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[45]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[15]) & m_s_i128]) as u128,
@@ -38636,7 +38636,7 @@ pub fn h410(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -38650,7 +38650,7 @@ pub fn h410(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -38819,7 +38819,7 @@ pub fn h416(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -38833,7 +38833,7 @@ pub fn h416(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -38869,17 +38869,17 @@ pub fn h417(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (64i128)
+        64i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 16i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -38912,7 +38912,7 @@ pub fn h417(
     }
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 32i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[14]) & m_v] = st.gpr(
@@ -38950,7 +38950,7 @@ pub fn h417(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 64i128;
 }
 
 /// Shared statements 418.
@@ -38974,17 +38974,17 @@ pub fn h418(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (64i128)
+        64i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 16i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 64, false);
     v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2331);
@@ -39017,7 +39017,7 @@ pub fn h418(
     }
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 32i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[14]) & m_v] = st.gpr(b, 4, 64, false);
@@ -39055,7 +39055,7 @@ pub fn h418(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 64i128;
 }
 
 /// Shared statements 419.
@@ -39260,7 +39260,7 @@ pub fn h424(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -39274,7 +39274,7 @@ pub fn h424(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -39316,17 +39316,17 @@ pub fn h426(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -39344,7 +39344,7 @@ pub fn h426(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -39358,7 +39358,7 @@ pub fn h426(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -39401,7 +39401,7 @@ pub fn h427(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -39415,7 +39415,7 @@ pub fn h427(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -39806,7 +39806,7 @@ pub fn h444(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -39820,7 +39820,7 @@ pub fn h444(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -40980,7 +40980,7 @@ pub fn h473(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2420);
@@ -40988,7 +40988,7 @@ pub fn h473(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2421);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -41008,7 +41008,7 @@ pub fn h473(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2423);
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[11]) & m_s_bool] {
@@ -41069,7 +41069,7 @@ pub fn h474(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2425);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[29]) & m_v]));
     }
@@ -41123,7 +41123,7 @@ pub fn h475(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2425);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[29]) & m_v]));
     }
@@ -41177,7 +41177,7 @@ pub fn h476(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2425);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[29]) & m_v]));
     }
@@ -41222,7 +41222,7 @@ pub fn h477(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -41236,7 +41236,7 @@ pub fn h477(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -41298,7 +41298,7 @@ pub fn h480(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -41348,7 +41348,7 @@ pub fn h481(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -41398,7 +41398,7 @@ pub fn h482(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -41448,7 +41448,7 @@ pub fn h483(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -41504,7 +41504,7 @@ pub fn h484(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -42130,7 +42130,7 @@ pub fn h493(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -42162,13 +42162,13 @@ pub fn h493(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[11]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (32i128)
+        32i128
     };
 }
 
@@ -42499,21 +42499,21 @@ pub fn h501(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0xd9u128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        (209i128) <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
+        209i128 <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= (215i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= 215i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (226i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 226i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (227i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 227i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (230i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 230i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (231i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 231i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (239i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 239i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] || s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
@@ -42527,45 +42527,45 @@ pub fn h501(
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0xdau128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 4i128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (233i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 233i128;
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[15]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0xdbu128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
-        (229i128) <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
+        229i128 <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= (231i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= 231i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         || s_bool[usize::from(i_s_bool[22]) & m_s_bool];
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0xddu128;
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 6i128;
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0xdeu128;
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (217i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 217i128;
     s_bool[usize::from(i_s_bool[29]) & m_s_bool] = s_bool[usize::from(i_s_bool[27]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[28]) & m_s_bool];
     s_bool[usize::from(i_s_bool[30]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0xdfu128;
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (224i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 224i128;
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] = s_bool[usize::from(i_s_bool[31]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[32]) & m_s_bool];
     s_bool[usize::from(i_s_bool[34]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[35]) & m_s_bool] = s_bool[usize::from(i_s_bool[33]) & m_s_bool]
         || s_bool[usize::from(i_s_bool[34]) & m_s_bool];
     s_bool[usize::from(i_s_bool[36]) & m_s_bool] = if s_bool[usize::from(i_s_bool[30]) & m_s_bool] {
@@ -42633,15 +42633,15 @@ pub fn h502(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0xd9u128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0xdbu128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] || s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
@@ -42649,7 +42649,7 @@ pub fn h502(
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0xddu128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
@@ -42659,21 +42659,21 @@ pub fn h502(
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0xd9u128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] =
-        (209i128) <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
+        209i128 <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= (215i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= 215i128;
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[16]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (226i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 226i128;
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (227i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 227i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (230i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 230i128;
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (231i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 231i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (239i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 239i128;
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[22]) & m_s_bool]
         || s_bool[usize::from(i_s_bool[23]) & m_s_bool];
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
@@ -42687,27 +42687,27 @@ pub fn h502(
     s_bool[usize::from(i_s_bool[29]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0xdau128;
     s_bool[usize::from(i_s_bool[30]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 4i128;
     s_bool[usize::from(i_s_bool[31]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (233i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 233i128;
     s_bool[usize::from(i_s_bool[32]) & m_s_bool] = s_bool[usize::from(i_s_bool[30]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[31]) & m_s_bool];
     s_bool[usize::from(i_s_bool[33]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0xdbu128;
     s_bool[usize::from(i_s_bool[34]) & m_s_bool] =
-        (229i128) <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
+        229i128 <= s_i128[usize::from(i_s_i128[1]) & m_s_i128];
     s_bool[usize::from(i_s_bool[35]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= (231i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= 231i128;
     s_bool[usize::from(i_s_bool[36]) & m_s_bool] = s_bool[usize::from(i_s_bool[34]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[35]) & m_s_bool];
     s_bool[usize::from(i_s_bool[37]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[38]) & m_s_bool] = s_bool[usize::from(i_s_bool[36]) & m_s_bool]
         || s_bool[usize::from(i_s_bool[37]) & m_s_bool];
     s_bool[usize::from(i_s_bool[39]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0xddu128;
     s_bool[usize::from(i_s_bool[40]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 6i128;
 }
 
 /// Shared statements 503.
@@ -42754,11 +42754,11 @@ pub fn h503(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (217i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 217i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 4i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0xe5u128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
@@ -42777,35 +42777,35 @@ pub fn h503(
         s_bool[usize::from(i_s_bool[12]) & m_s_bool]
     };
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (218i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 218i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= 3i128;
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[15]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (219i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 219i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= 6i128;
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[20]) & m_s_bool];
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (221i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 221i128;
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 4i128;
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         s_bool[usize::from(i_s_bool[23]) & m_s_bool]
     } else {
         false
     };
     s_bool[usize::from(i_s_bool[25]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (223i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 223i128;
     s_bool[usize::from(i_s_bool[26]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[27]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 1i128;
     s_bool[usize::from(i_s_bool[28]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= 6i128;
     s_bool[usize::from(i_s_bool[29]) & m_s_bool] = s_bool[usize::from(i_s_bool[27]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[28]) & m_s_bool];
     s_bool[usize::from(i_s_bool[30]) & m_s_bool] = s_bool[usize::from(i_s_bool[26]) & m_s_bool]
@@ -42892,7 +42892,7 @@ pub fn h507(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -42916,14 +42916,14 @@ pub fn h507(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[12]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2489);
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[12]) & m_s_bool] {
@@ -42984,7 +42984,7 @@ pub fn h508(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2492);
@@ -42992,7 +42992,7 @@ pub fn h508(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2493);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
@@ -43012,7 +43012,7 @@ pub fn h508(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2495);
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[12]) & m_s_bool] {
@@ -43037,7 +43037,7 @@ pub fn h509(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1967);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.requires_zen2 = true;
@@ -43113,7 +43113,7 @@ pub fn h509(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[30]) & m_v] = b.extract(v[usize::from(i_v[2]) & m_v], 0, Width::new(32));
@@ -43156,7 +43156,7 @@ pub fn h510(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T1967);
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.requires_zen2 = true;
@@ -43232,7 +43232,7 @@ pub fn h510(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[30]) & m_v] = b.extract(v[usize::from(i_v[2]) & m_v], 0, Width::new(32));
@@ -43280,7 +43280,7 @@ pub fn h511(
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[3]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 32, Width::new(32));
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fp(
@@ -43327,7 +43327,7 @@ pub fn h511(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[9]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 64, Width::new(64));
@@ -43377,7 +43377,7 @@ pub fn h511(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     v[usize::from(i_v[17]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(32));
@@ -43420,7 +43420,7 @@ pub fn h511(
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     v[usize::from(i_v[23]) & m_v] = b.extract(v[usize::from(i_v[0]) & m_v], 0, Width::new(64));
@@ -43539,7 +43539,7 @@ pub fn h515(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -43550,7 +43550,7 @@ pub fn h515(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -43561,7 +43561,7 @@ pub fn h515(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[9]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -43572,7 +43572,7 @@ pub fn h515(
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[13]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
@@ -43608,9 +43608,9 @@ pub fn h516(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
@@ -43621,9 +43621,9 @@ pub fn h516(
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[11]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -43634,9 +43634,9 @@ pub fn h516(
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[18]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
@@ -43647,9 +43647,9 @@ pub fn h516(
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[9]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[9]) & m_s_i128].wrapping_add(4i128);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[10]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[10]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[25]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[11]) & m_s_i128]) as u128,
@@ -43695,13 +43695,13 @@ pub fn h517(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
@@ -43723,13 +43723,13 @@ pub fn h517(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[12]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
@@ -43768,13 +43768,13 @@ pub fn h518(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (32i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 32i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -43833,7 +43833,7 @@ pub fn h520(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -43905,7 +43905,7 @@ pub fn h520(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[28]) & m_v] = st.get(
@@ -43954,7 +43954,7 @@ pub fn h521(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -44026,7 +44026,7 @@ pub fn h521(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[28]) & m_v] = st.get(
@@ -44075,17 +44075,17 @@ pub fn h522(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (64i128)
+        64i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 16i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 64, false);
     v[usize::from(i_v[1]) & m_v] = st.seg_base(b, 2);
     tab::run_at(b, st, v, i_v, &T2331);
@@ -44109,7 +44109,7 @@ pub fn h522(
     }
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 32i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[14]) & m_v] = st.gpr(b, 4, 64, false);
@@ -44138,7 +44138,7 @@ pub fn h522(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 64i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     v[usize::from(i_v[29]) & m_v] = st.gpr(b, 4, 64, false);
@@ -44378,7 +44378,7 @@ pub fn h526(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -44388,7 +44388,7 @@ pub fn h526(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[1]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -44399,7 +44399,7 @@ pub fn h526(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -44410,7 +44410,7 @@ pub fn h526(
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[7]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
@@ -44421,7 +44421,7 @@ pub fn h526(
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[11]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[9]) & m_s_i128]) as u128,
@@ -44449,7 +44449,7 @@ pub fn h526(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[18]) & m_v] = st.get(
@@ -44753,7 +44753,7 @@ pub fn h542(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -44833,7 +44833,7 @@ pub fn h544(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -44847,7 +44847,7 @@ pub fn h544(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1953);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[27]) & m_v]));
     }
@@ -45081,7 +45081,7 @@ pub fn h547(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -45123,17 +45123,17 @@ pub fn h548(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -45147,7 +45147,7 @@ pub fn h548(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[1]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u32),
@@ -45156,7 +45156,7 @@ pub fn h548(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
@@ -45192,7 +45192,7 @@ pub fn h548(
     }
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[14]) & m_v] = st.get(
@@ -45203,7 +45203,7 @@ pub fn h548(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2575);
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
 }
@@ -45248,7 +45248,7 @@ pub fn h549(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -45302,7 +45302,7 @@ pub fn h550(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -45336,17 +45336,17 @@ pub fn h551(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -45360,7 +45360,7 @@ pub fn h551(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[1]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u32),
@@ -45369,7 +45369,7 @@ pub fn h551(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
@@ -45405,7 +45405,7 @@ pub fn h551(
     }
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[14]) & m_v] = st.get(
@@ -45416,7 +45416,7 @@ pub fn h551(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2575);
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
 }
@@ -45501,7 +45501,7 @@ pub fn h552(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2583);
@@ -45536,7 +45536,7 @@ pub fn h552(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2585);
@@ -45607,7 +45607,7 @@ pub fn h555(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -45618,7 +45618,7 @@ pub fn h555(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[11]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -45629,7 +45629,7 @@ pub fn h555(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[18]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -45640,7 +45640,7 @@ pub fn h555(
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[25]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
@@ -45978,12 +45978,12 @@ pub fn h579(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     tab::run_at(b, st, v, i_v, &T2624);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     tab::run_at(b, st, v, i_v, &T2625);
     v[usize::from(i_v[19]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         v[usize::from(i_v[9]) & m_v]
@@ -46014,7 +46014,7 @@ pub fn h579(
     );
     tab::run_at(b, st, v, i_v, &T2626);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     tab::run_at(b, st, v, i_v, &T2627);
     v[usize::from(i_v[28]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[27]) & m_v]
@@ -46040,12 +46040,12 @@ pub fn h580(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     tab::run_at(b, st, v, i_v, &T2629);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     tab::run_at(b, st, v, i_v, &T2630);
     v[usize::from(i_v[19]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         v[usize::from(i_v[9]) & m_v]
@@ -46076,7 +46076,7 @@ pub fn h580(
     );
     tab::run_at(b, st, v, i_v, &T2631);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     tab::run_at(b, st, v, i_v, &T2632);
     v[usize::from(i_v[28]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[27]) & m_v]
@@ -46102,7 +46102,7 @@ pub fn h581(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -46157,7 +46157,7 @@ pub fn h582(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -46219,7 +46219,7 @@ pub fn h584(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -46275,7 +46275,7 @@ pub fn h585(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -46356,7 +46356,7 @@ pub fn h586(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -46374,11 +46374,11 @@ pub fn h586(
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     v[usize::from(i_v[15]) & m_v] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         v[usize::from(i_v[11]) & m_v]
     } else {
@@ -46414,9 +46414,9 @@ pub fn h586(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[8]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 1i128;
 }
 
 /// Shared statements 587.
@@ -46600,7 +46600,7 @@ pub fn h589(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     tab::run_at(b, st, v, i_v, &T2656);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
@@ -46611,7 +46611,7 @@ pub fn h589(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2658);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 590.
@@ -46808,7 +46808,7 @@ pub fn h593(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -46846,7 +46846,7 @@ pub fn h594(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2421);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -47066,28 +47066,28 @@ pub fn h599(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0xffffu128
     } else {
@@ -47111,22 +47111,22 @@ pub fn h599(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[5]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -47166,28 +47166,28 @@ pub fn h600(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0xffffu128
     } else {
@@ -47211,22 +47211,22 @@ pub fn h600(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[5]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -47273,24 +47273,24 @@ pub fn h602(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x5500u128
     } else {
@@ -47307,29 +47307,29 @@ pub fn h602(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] != 0x3u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] = s_i128[usize::from(i_s_i128[8]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[9]) & m_s_i128]);
@@ -47387,7 +47387,7 @@ pub fn h603(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -47439,7 +47439,7 @@ pub fn h604(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -47491,7 +47491,7 @@ pub fn h605(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -47522,7 +47522,7 @@ pub fn h606(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -47580,7 +47580,7 @@ pub fn h607(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -47651,7 +47651,7 @@ pub fn h608(
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[14]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T2331);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -47746,7 +47746,7 @@ pub fn h609(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2693);
     s_bool[usize::from(i_s_bool[23]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[24]) & m_s_bool] = s_bool[usize::from(i_s_bool[21]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[23]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[24]) & m_s_bool] {
@@ -47826,7 +47826,7 @@ pub fn h610(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2694);
     s_bool[usize::from(i_s_bool[21]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[22]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[21]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[22]) & m_s_bool] {
@@ -47950,7 +47950,7 @@ pub fn h613(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -47972,14 +47972,14 @@ pub fn h613(
     }
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[12]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2489);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
@@ -48018,7 +48018,7 @@ pub fn h614(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -48078,7 +48078,7 @@ pub fn h618(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -48089,7 +48089,7 @@ pub fn h618(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -48100,7 +48100,7 @@ pub fn h618(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[13]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -48385,7 +48385,7 @@ pub fn h637(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -48407,7 +48407,7 @@ pub fn h637(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2724);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -48440,7 +48440,7 @@ pub fn h638(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -48462,7 +48462,7 @@ pub fn h638(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2724);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -48495,7 +48495,7 @@ pub fn h639(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -48517,7 +48517,7 @@ pub fn h639(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2724);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -48566,7 +48566,7 @@ pub fn h641(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -48590,7 +48590,7 @@ pub fn h641(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2727);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 642.
@@ -48699,7 +48699,7 @@ pub fn h643(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2421);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -48754,7 +48754,7 @@ pub fn h644(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -48792,7 +48792,7 @@ pub fn h645(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
@@ -48812,7 +48812,7 @@ pub fn h645(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2733);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 646.
@@ -49461,7 +49461,7 @@ pub fn h661(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -49504,7 +49504,7 @@ pub fn h662(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -49547,7 +49547,7 @@ pub fn h663(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -49689,56 +49689,56 @@ pub fn h665(
     s_u128[usize::from(i_s_u128[8]) & m_s_u128] =
         rt::sext(s_u128[usize::from(i_s_u128[7]) & m_s_u128], 32, 64);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (6i128)
+        6i128
     } else {
-        (7i128)
+        7i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (5i128)
+        5i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[5]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
         s_i128[usize::from(i_s_i128[6]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[7]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[8]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[8]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
 }
@@ -49788,46 +49788,46 @@ pub fn h666(
     s_u128[usize::from(i_s_u128[11]) & m_s_u128] =
         rt::sext(s_u128[usize::from(i_s_u128[10]) & m_s_u128], 32, 64);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (6i128)
+        6i128
     } else {
-        (7i128)
+        7i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (5i128)
+        5i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[5]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
         s_i128[usize::from(i_s_i128[6]) & m_s_i128]
     };
@@ -50021,7 +50021,7 @@ pub fn h670(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2756);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -50130,9 +50130,9 @@ pub fn h673(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (217i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 217i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0xe5u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
@@ -50146,21 +50146,21 @@ pub fn h673(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] || s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (218i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 218i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= 3i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (219i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 219i128;
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= 6i128;
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (221i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 221i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (223i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 223i128;
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 1i128;
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] <= 6i128;
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[16]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[17]) & m_s_bool];
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = if s_bool[usize::from(i_s_bool[15]) & m_s_bool] {
@@ -50231,35 +50231,35 @@ pub fn h675(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (217i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 217i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 4i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (221i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 221i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 6i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] || s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (219i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 219i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] >= (224i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] >= 224i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] <= (228i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] <= 228i128;
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = s_bool[usize::from(i_s_bool[10]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[11]) & m_s_bool];
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (223i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 223i128;
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0xe0u128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = if s_bool[usize::from(i_s_bool[13]) & m_s_bool] {
@@ -50530,14 +50530,14 @@ pub fn h687(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -50596,7 +50596,7 @@ pub fn h688(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[3]) & m_v] = st.gpr(
@@ -50639,7 +50639,7 @@ pub fn h688(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
 }
@@ -50784,7 +50784,7 @@ pub fn h693(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -50811,7 +50811,7 @@ pub fn h693(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -50842,7 +50842,7 @@ pub fn h693(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[4]) & m_v] = st.get(
@@ -50879,7 +50879,7 @@ pub fn h693(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     v[usize::from(i_v[10]) & m_v] = st.get(
@@ -50905,7 +50905,7 @@ pub fn h694(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -50933,7 +50933,7 @@ pub fn h694(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[19]) & m_v] = st.get(
@@ -50959,7 +50959,7 @@ pub fn h695(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -50987,7 +50987,7 @@ pub fn h695(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[19]) & m_v] = st.get(
@@ -51025,14 +51025,14 @@ pub fn h696(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
@@ -51095,7 +51095,7 @@ pub fn h697(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -51142,7 +51142,7 @@ pub fn h697(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[11]) & m_v] = st.get(
@@ -51222,7 +51222,7 @@ pub fn h698(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -51269,7 +51269,7 @@ pub fn h698(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[11]) & m_v] = st.get(
@@ -51349,7 +51349,7 @@ pub fn h699(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -51396,7 +51396,7 @@ pub fn h699(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[11]) & m_v] = st.get(
@@ -51476,7 +51476,7 @@ pub fn h700(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -51523,7 +51523,7 @@ pub fn h700(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[11]) & m_v] = st.get(
@@ -51603,7 +51603,7 @@ pub fn h701(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -51650,7 +51650,7 @@ pub fn h701(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[11]) & m_v] = st.get(
@@ -51730,7 +51730,7 @@ pub fn h702(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -51777,7 +51777,7 @@ pub fn h702(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[11]) & m_v] = st.get(
@@ -51910,7 +51910,7 @@ pub fn h706(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -51950,7 +51950,7 @@ pub fn h707(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -51961,7 +51961,7 @@ pub fn h707(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[9]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -51972,7 +51972,7 @@ pub fn h707(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[16]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -52021,13 +52021,13 @@ pub fn h709(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -52049,13 +52049,13 @@ pub fn h709(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -52094,11 +52094,11 @@ pub fn h710(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (32i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 32i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -52155,13 +52155,13 @@ pub fn h711(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (32i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 32i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -52217,11 +52217,11 @@ pub fn h712(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -52241,13 +52241,13 @@ pub fn h712(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -52311,7 +52311,7 @@ pub fn h714(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 64i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[16]) & m_v] = b.zext(v[usize::from(i_v[2]) & m_v], Width::new(64));
@@ -52426,7 +52426,7 @@ pub fn h718(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -52457,7 +52457,7 @@ pub fn h719(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -52529,7 +52529,7 @@ pub fn h719(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[22]) & m_v] = st.get(
@@ -52568,7 +52568,7 @@ pub fn h720(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -52606,7 +52606,7 @@ pub fn h721(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -52814,7 +52814,7 @@ pub fn h730(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -52836,7 +52836,7 @@ pub fn h730(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[15]) & m_v] = st.gpr(
@@ -52864,7 +52864,7 @@ pub fn h731(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -52886,7 +52886,7 @@ pub fn h731(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[15]) & m_v] = st.gpr(
@@ -52973,28 +52973,28 @@ pub fn h733(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0x7777u128
     } else {
@@ -53018,22 +53018,22 @@ pub fn h733(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[5]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -53073,28 +53073,28 @@ pub fn h734(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0x7777u128
     } else {
@@ -53118,22 +53118,22 @@ pub fn h734(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[5]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -53184,7 +53184,7 @@ pub fn h735(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -53284,7 +53284,7 @@ pub fn h737(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -53334,7 +53334,7 @@ pub fn h738(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -53434,7 +53434,7 @@ pub fn h740(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -53480,7 +53480,7 @@ pub fn h741(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -53514,7 +53514,7 @@ pub fn h742(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -53671,7 +53671,7 @@ pub fn h744(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2897);
@@ -53706,7 +53706,7 @@ pub fn h744(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -53736,28 +53736,28 @@ pub fn h745(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0xffffu128
     } else {
@@ -53781,22 +53781,22 @@ pub fn h745(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[5]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -53983,7 +53983,7 @@ pub fn h747(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2901);
@@ -54018,7 +54018,7 @@ pub fn h747(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -54048,28 +54048,28 @@ pub fn h748(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0xffffu128
     } else {
@@ -54093,22 +54093,22 @@ pub fn h748(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[6]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[5]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -54313,7 +54313,7 @@ pub fn h751(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2904);
@@ -54348,7 +54348,7 @@ pub fn h751(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T2906);
@@ -54394,7 +54394,7 @@ pub fn h755(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -54405,7 +54405,7 @@ pub fn h755(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[9]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -54416,7 +54416,7 @@ pub fn h755(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[16]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -54561,7 +54561,7 @@ pub fn h758(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -54583,7 +54583,7 @@ pub fn h758(
     }
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 11) & 0x7;
@@ -54596,7 +54596,7 @@ pub fn h758(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2724);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 759.
@@ -54718,7 +54718,7 @@ pub fn h759(
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] = s_bool[usize::from(i_s_bool[19]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[20]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
 }
 
 /// Shared statements 760.
@@ -54734,56 +54734,56 @@ pub fn h760(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2920);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2921);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[7]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2546);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[11]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2922);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[14]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[8]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2923);
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[18]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[9]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2924);
     s_i128[usize::from(i_s_i128[10]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[21]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[10]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2925);
     s_i128[usize::from(i_s_i128[11]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[25]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[11]) & m_s_i128]) as u128,
@@ -54885,7 +54885,7 @@ pub fn h762(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -55074,7 +55074,7 @@ pub fn h777(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -55118,7 +55118,7 @@ pub fn h778(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -55250,7 +55250,7 @@ pub fn h789(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -55400,7 +55400,7 @@ pub fn h794(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2968);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -55527,7 +55527,7 @@ pub fn h796(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2968);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -55570,7 +55570,7 @@ pub fn h797(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -55636,7 +55636,7 @@ pub fn h798(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -55786,7 +55786,7 @@ pub fn h800(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2968);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -55913,7 +55913,7 @@ pub fn h802(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2968);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -56040,7 +56040,7 @@ pub fn h804(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2968);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -56167,7 +56167,7 @@ pub fn h806(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2968);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -56211,7 +56211,7 @@ pub fn h807(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -56222,7 +56222,7 @@ pub fn h807(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -56233,7 +56233,7 @@ pub fn h807(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[7]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u128,
@@ -56244,7 +56244,7 @@ pub fn h807(
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[14]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[7]) & m_s_i128]) as u128,
@@ -56314,11 +56314,11 @@ pub fn h808(
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[7]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     v[usize::from(i_v[4]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[2]) & m_v]
     } else {
@@ -56375,7 +56375,7 @@ pub fn h809(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -56384,7 +56384,7 @@ pub fn h809(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[16]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -56645,7 +56645,7 @@ pub fn h814(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -56685,7 +56685,7 @@ pub fn h815(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -56722,22 +56722,22 @@ pub fn h816(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -56746,22 +56746,22 @@ pub fn h816(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -56793,22 +56793,22 @@ pub fn h817(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -56817,22 +56817,22 @@ pub fn h817(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 818.
@@ -56859,22 +56859,22 @@ pub fn h818(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -56883,22 +56883,22 @@ pub fn h818(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -56930,22 +56930,22 @@ pub fn h819(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -56954,22 +56954,22 @@ pub fn h819(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 820.
@@ -57006,7 +57006,7 @@ pub fn h820(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -57051,7 +57051,7 @@ pub fn h821(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -57091,22 +57091,22 @@ pub fn h823(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57116,14 +57116,14 @@ pub fn h823(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57162,22 +57162,22 @@ pub fn h824(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57187,14 +57187,14 @@ pub fn h824(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57231,22 +57231,22 @@ pub fn h825(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57256,14 +57256,14 @@ pub fn h825(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57302,22 +57302,22 @@ pub fn h826(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57327,14 +57327,14 @@ pub fn h826(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57371,22 +57371,22 @@ pub fn h827(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57396,14 +57396,14 @@ pub fn h827(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (4i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        4i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57442,22 +57442,22 @@ pub fn h828(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57467,14 +57467,14 @@ pub fn h828(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (4i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        4i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57511,22 +57511,22 @@ pub fn h829(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57536,14 +57536,14 @@ pub fn h829(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (12i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        12i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57582,22 +57582,22 @@ pub fn h830(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         0xffffu128
     } else {
@@ -57607,14 +57607,14 @@ pub fn h830(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (12i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        12i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[2]) & m_s_u128],
         s_i128[usize::from(i_s_i128[6]) & m_s_i128],
@@ -57653,22 +57653,22 @@ pub fn h831(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x33u128
     } else {
@@ -57677,22 +57677,22 @@ pub fn h831(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
@@ -57722,22 +57722,22 @@ pub fn h832(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x3333u128
     } else {
@@ -57746,22 +57746,22 @@ pub fn h832(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -57793,22 +57793,22 @@ pub fn h833(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x3333u128
     } else {
@@ -57817,22 +57817,22 @@ pub fn h833(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 834.
@@ -57859,22 +57859,22 @@ pub fn h834(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x3333u128
     } else {
@@ -57883,22 +57883,22 @@ pub fn h834(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -57930,22 +57930,22 @@ pub fn h835(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x3333u128
     } else {
@@ -57954,22 +57954,22 @@ pub fn h835(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 836.
@@ -57996,28 +57996,28 @@ pub fn h836(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0xffffu128
     } else {
@@ -58041,9 +58041,9 @@ pub fn h836(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -58082,22 +58082,22 @@ pub fn h839(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x33u128
     } else {
@@ -58106,27 +58106,27 @@ pub fn h839(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[9]) & m_s_i128],
@@ -58173,7 +58173,7 @@ pub fn h840(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -58208,22 +58208,22 @@ pub fn h841(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -58232,22 +58232,22 @@ pub fn h841(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(0i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -58279,22 +58279,22 @@ pub fn h842(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -58303,22 +58303,22 @@ pub fn h842(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(0i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 843.
@@ -58345,22 +58345,22 @@ pub fn h843(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -58369,22 +58369,22 @@ pub fn h843(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(4i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -58416,22 +58416,22 @@ pub fn h844(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -58440,22 +58440,22 @@ pub fn h844(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(4i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 845.
@@ -58563,7 +58563,7 @@ pub fn h849(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3003);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -58604,22 +58604,22 @@ pub fn h850(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x303u128
     } else {
@@ -58628,22 +58628,22 @@ pub fn h850(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -58675,22 +58675,22 @@ pub fn h851(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x303u128
     } else {
@@ -58699,22 +58699,22 @@ pub fn h851(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 852.
@@ -58741,22 +58741,22 @@ pub fn h852(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x303u128
     } else {
@@ -58765,22 +58765,22 @@ pub fn h852(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -58812,22 +58812,22 @@ pub fn h853(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x303u128
     } else {
@@ -58836,22 +58836,22 @@ pub fn h853(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 854.
@@ -58892,7 +58892,7 @@ pub fn h854(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -58941,7 +58941,7 @@ pub fn h855(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -58990,7 +58990,7 @@ pub fn h856(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -59021,7 +59021,7 @@ pub fn h857(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3006);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[16]) & m_v]));
     }
@@ -59059,12 +59059,12 @@ pub fn h858(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -59113,7 +59113,7 @@ pub fn h859(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -59147,15 +59147,15 @@ pub fn h860(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x1u128;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (32i128)
+        32i128
     } else {
-        (64i128)
+        64i128
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 16i128;
     tab::run_at(b, st, v, i_v, &T3007);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 32i128;
     tab::run_at(b, st, v, i_v, &T3008);
     v[usize::from(i_v[7]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[6]) & m_v]
@@ -59221,7 +59221,7 @@ pub fn h861(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2968);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -59252,22 +59252,22 @@ pub fn h862(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xffu128
     } else {
@@ -59276,22 +59276,22 @@ pub fn h862(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
@@ -59321,22 +59321,22 @@ pub fn h863(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xf0fu128
     } else {
@@ -59345,22 +59345,22 @@ pub fn h863(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -59392,22 +59392,22 @@ pub fn h864(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xf0fu128
     } else {
@@ -59416,22 +59416,22 @@ pub fn h864(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 865.
@@ -59458,22 +59458,22 @@ pub fn h865(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xf0fu128
     } else {
@@ -59482,22 +59482,22 @@ pub fn h865(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -59529,22 +59529,22 @@ pub fn h866(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xf0fu128
     } else {
@@ -59553,22 +59553,22 @@ pub fn h866(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 867.
@@ -59609,7 +59609,7 @@ pub fn h867(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -59652,7 +59652,7 @@ pub fn h868(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -59701,7 +59701,7 @@ pub fn h869(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -59736,22 +59736,22 @@ pub fn h870(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xf00u128
     } else {
@@ -59760,22 +59760,22 @@ pub fn h870(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
@@ -59807,22 +59807,22 @@ pub fn h871(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xf00u128
     } else {
@@ -59831,22 +59831,22 @@ pub fn h871(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -59890,7 +59890,7 @@ pub fn h872(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -59941,7 +59941,7 @@ pub fn h873(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -60006,7 +60006,7 @@ pub fn h876(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -60045,7 +60045,7 @@ pub fn h877(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -60110,7 +60110,7 @@ pub fn h878(
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[6]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T2331);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -60171,7 +60171,7 @@ pub fn h880(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -60243,12 +60243,12 @@ pub fn h885(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -60372,7 +60372,7 @@ pub fn h895(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -60523,28 +60523,28 @@ pub fn h905(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0x7777u128
     } else {
@@ -60568,9 +60568,9 @@ pub fn h905(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -60609,7 +60609,7 @@ pub fn h906(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -60641,7 +60641,7 @@ pub fn h906(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
     v[usize::from(i_v[8]) & m_v] = st.get(
@@ -60678,28 +60678,28 @@ pub fn h907(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0xffffu128
     } else {
@@ -60723,9 +60723,9 @@ pub fn h907(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -60753,24 +60753,24 @@ pub fn h908(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xffffu128
     } else {
@@ -60784,17 +60784,17 @@ pub fn h908(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -60825,24 +60825,24 @@ pub fn h909(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xffffu128
     } else {
@@ -60856,17 +60856,17 @@ pub fn h909(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -60894,24 +60894,24 @@ pub fn h910(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xffffu128
     } else {
@@ -60925,17 +60925,17 @@ pub fn h910(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -60966,24 +60966,24 @@ pub fn h911(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xffffu128
     } else {
@@ -60997,17 +60997,17 @@ pub fn h911(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -61030,7 +61030,7 @@ pub fn h912(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3044);
@@ -61065,7 +61065,7 @@ pub fn h912(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3046);
@@ -61100,7 +61100,7 @@ pub fn h913(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3044);
@@ -61135,7 +61135,7 @@ pub fn h913(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3046);
@@ -61170,7 +61170,7 @@ pub fn h914(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3044);
@@ -61205,7 +61205,7 @@ pub fn h914(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3046);
@@ -61240,7 +61240,7 @@ pub fn h915(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3044);
@@ -61275,7 +61275,7 @@ pub fn h915(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3046);
@@ -61310,7 +61310,7 @@ pub fn h916(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3044);
@@ -61345,7 +61345,7 @@ pub fn h916(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3046);
@@ -61380,7 +61380,7 @@ pub fn h917(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3044);
@@ -61415,7 +61415,7 @@ pub fn h917(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3046);
@@ -61463,7 +61463,7 @@ pub fn h918(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -61514,7 +61514,7 @@ pub fn h920(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -61558,7 +61558,7 @@ pub fn h921(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -61595,22 +61595,22 @@ pub fn h922(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xa0au128
     } else {
@@ -61619,22 +61619,22 @@ pub fn h922(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
@@ -61663,22 +61663,22 @@ pub fn h923(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xa0au128
     } else {
@@ -61687,27 +61687,27 @@ pub fn h923(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -61737,22 +61737,22 @@ pub fn h924(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xf0fu128
     } else {
@@ -61764,22 +61764,22 @@ pub fn h924(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] != 0x3u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -61909,22 +61909,22 @@ pub fn h927(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -61933,22 +61933,22 @@ pub fn h927(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[7]) & m_s_i128],
@@ -61984,22 +61984,22 @@ pub fn h928(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffffu128
     } else {
@@ -62008,22 +62008,22 @@ pub fn h928(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[7]) & m_s_i128],
@@ -62068,28 +62068,28 @@ pub fn h930(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0xffu128
     } else {
@@ -62113,9 +62113,9 @@ pub fn h930(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -62143,22 +62143,22 @@ pub fn h931(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x11u128
     } else {
@@ -62170,22 +62170,22 @@ pub fn h931(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] != 0x3u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -62219,41 +62219,41 @@ pub fn h932(
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         rt::sext(s_u128[usize::from(i_s_u128[1]) & m_s_u128], 8, 64);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (6i128)
+        6i128
     } else {
-        (7i128)
+        7i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (5i128)
+        5i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[5]) & m_s_i128]
     };
@@ -62292,26 +62292,26 @@ pub fn h933(
     s_u128[usize::from(i_s_u128[5]) & m_s_u128] =
         rt::sext(s_u128[usize::from(i_s_u128[4]) & m_s_u128], 8, 64);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (6i128)
+        6i128
     } else {
-        (7i128)
+        7i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (5i128)
+        5i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -62354,7 +62354,7 @@ pub fn h934(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -62395,7 +62395,7 @@ pub fn h936(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -62419,7 +62419,7 @@ pub fn h936(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 937.
@@ -62457,14 +62457,14 @@ pub fn h937(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
@@ -62511,7 +62511,7 @@ pub fn h938(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -62547,7 +62547,7 @@ pub fn h939(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
@@ -62673,7 +62673,7 @@ pub fn h941(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -62697,7 +62697,7 @@ pub fn h941(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -62726,7 +62726,7 @@ pub fn h942(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -62750,7 +62750,7 @@ pub fn h942(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -62787,7 +62787,7 @@ pub fn h943(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -62831,7 +62831,7 @@ pub fn h944(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -62869,7 +62869,7 @@ pub fn h946(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -62934,24 +62934,24 @@ pub fn h947(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x11u128
     } else {
@@ -62968,14 +62968,14 @@ pub fn h947(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] != 0x3u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
@@ -63003,22 +63003,22 @@ pub fn h948(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x5555u128
     } else {
@@ -63027,22 +63027,22 @@ pub fn h948(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[7]) & m_s_i128],
@@ -63080,22 +63080,22 @@ pub fn h949(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x5555u128
     } else {
@@ -63104,22 +63104,22 @@ pub fn h949(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -63148,22 +63148,22 @@ pub fn h950(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x5555u128
     } else {
@@ -63172,22 +63172,22 @@ pub fn h950(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[6]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[7]) & m_s_i128],
@@ -63225,22 +63225,22 @@ pub fn h951(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x5555u128
     } else {
@@ -63249,22 +63249,22 @@ pub fn h951(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -63307,7 +63307,7 @@ pub fn h952(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -63350,7 +63350,7 @@ pub fn h953(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -63623,7 +63623,7 @@ pub fn h960(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
@@ -63641,7 +63641,7 @@ pub fn h960(
         b.konst(Width::new(32), 0)
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 16i128);
     v[usize::from(i_v[10]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -63672,7 +63672,7 @@ pub fn h961(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
@@ -63690,7 +63690,7 @@ pub fn h961(
         b.konst(Width::new(64), 0)
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 16i128);
     v[usize::from(i_v[10]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -63725,22 +63725,22 @@ pub fn h962(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xffffu128
     } else {
@@ -63749,22 +63749,22 @@ pub fn h962(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
@@ -63796,22 +63796,22 @@ pub fn h963(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xffffu128
     } else {
@@ -63820,22 +63820,22 @@ pub fn h963(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -63880,7 +63880,7 @@ pub fn h964(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -63931,7 +63931,7 @@ pub fn h965(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 966.
@@ -63966,7 +63966,7 @@ pub fn h966(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -64016,7 +64016,7 @@ pub fn h967(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -64443,12 +64443,12 @@ pub fn h979(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[4]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3077);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
@@ -64540,23 +64540,23 @@ pub fn h983(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (217i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 217i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (221i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 221i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (219i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 219i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] >= (224i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] >= 224i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] <= (228i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] <= 228i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (223i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 223i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0xe0u128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
@@ -64724,14 +64724,14 @@ pub fn h994(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
@@ -64772,7 +64772,7 @@ pub fn h995(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = st.gpr(
@@ -64894,7 +64894,7 @@ pub fn h997(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
@@ -64938,14 +64938,14 @@ pub fn h998(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
@@ -64979,7 +64979,7 @@ pub fn h999(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -65003,7 +65003,7 @@ pub fn h999(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -65043,14 +65043,14 @@ pub fn h1000(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[4]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3077);
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
@@ -65100,7 +65100,7 @@ pub fn h1001(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -65129,38 +65129,38 @@ pub fn h1002(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = !s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] = !s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[9]) & m_s_bool] && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
     s_bool[usize::from(i_s_bool[14]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[15]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     s_bool[usize::from(i_s_bool[16]) & m_s_bool] = !s_bool[usize::from(i_s_bool[14]) & m_s_bool];
     s_bool[usize::from(i_s_bool[17]) & m_s_bool] = s_bool[usize::from(i_s_bool[13]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[16]) & m_s_bool];
     s_bool[usize::from(i_s_bool[18]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[19]) & m_s_bool] = s_bool[usize::from(i_s_bool[17]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[18]) & m_s_bool];
 }
@@ -65185,17 +65185,17 @@ pub fn h1003(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -65203,7 +65203,7 @@ pub fn h1003(
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 11) & 0x7;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = (s_u128[usize::from(i_s_u128[2]) & m_s_u128]
         << 3)
@@ -65211,12 +65211,12 @@ pub fn h1003(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (32i128)
+        32i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[5]) & m_s_i128]
     };
@@ -65255,7 +65255,7 @@ pub fn h1004(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 11) & 0x7;
@@ -65265,12 +65265,12 @@ pub fn h1004(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (32i128)
+        32i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
@@ -65278,7 +65278,7 @@ pub fn h1004(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
@@ -65377,7 +65377,7 @@ pub fn h1006(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[1]) & m_v] = st.get(
@@ -65489,7 +65489,7 @@ pub fn h1008(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -65651,7 +65651,7 @@ pub fn h1013(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -65719,13 +65719,13 @@ pub fn h1015(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
@@ -65765,7 +65765,7 @@ pub fn h1017(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (16i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 16i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(b, 4, 64, false);
     tab::run_at(b, st, v, i_v, &T3107);
     v[usize::from(i_v[3]) & m_v] = st.seg_base(b, 2);
@@ -65792,7 +65792,7 @@ pub fn h1017(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (32i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 32i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
@@ -65830,7 +65830,7 @@ pub fn h1018(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -65907,7 +65907,7 @@ pub fn h1020(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -65951,7 +65951,7 @@ pub fn h1021(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -65995,7 +65995,7 @@ pub fn h1022(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -66039,7 +66039,7 @@ pub fn h1023(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -66076,7 +66076,7 @@ pub fn h1025(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -66115,7 +66115,7 @@ pub fn h1026(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = st.get(b, regs::MXCSR);
@@ -66123,7 +66123,7 @@ pub fn h1026(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
@@ -66304,7 +66304,7 @@ pub fn h1034(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -66348,7 +66348,7 @@ pub fn h1035(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -66392,7 +66392,7 @@ pub fn h1036(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -66520,7 +66520,7 @@ pub fn h1040(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -66700,7 +66700,7 @@ pub fn h1044(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -66837,7 +66837,7 @@ pub fn h1049(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1951);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[13]) & m_v]));
     }
@@ -66884,7 +66884,7 @@ pub fn h1051(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3160);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -67050,7 +67050,7 @@ pub fn h1059(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67230,7 +67230,7 @@ pub fn h1067(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67296,7 +67296,7 @@ pub fn h1071(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67340,7 +67340,7 @@ pub fn h1072(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67384,7 +67384,7 @@ pub fn h1073(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67416,17 +67416,17 @@ pub fn h1074(
     let m_v = v.len().wrapping_sub(1);
     st.used(2);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -67443,7 +67443,7 @@ pub fn h1074(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67482,7 +67482,7 @@ pub fn h1075(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67516,7 +67516,7 @@ pub fn h1076(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
@@ -67556,13 +67556,13 @@ pub fn h1077(
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
     );
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (32i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 32i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (16i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 16i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_sub((16i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_sub(16i128);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[1]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -67573,9 +67573,9 @@ pub fn h1077(
         v[usize::from(i_v[1]) & m_v],
     );
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[3]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
@@ -67586,9 +67586,9 @@ pub fn h1077(
         v[usize::from(i_v[3]) & m_v],
     );
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (16i128).wrapping_sub(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        16i128.wrapping_sub(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
@@ -67718,7 +67718,7 @@ pub fn h1079(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -67779,7 +67779,7 @@ pub fn h1081(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -67837,7 +67837,7 @@ pub fn h1082(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -67892,7 +67892,7 @@ pub fn h1083(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -67955,7 +67955,7 @@ pub fn h1084(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -68010,28 +68010,28 @@ pub fn h1085(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0x3333u128
     } else {
@@ -68055,9 +68055,9 @@ pub fn h1085(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -68097,11 +68097,11 @@ pub fn h1086(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != 0i128;
 }
 
 /// Shared statements 1087.
@@ -68129,28 +68129,28 @@ pub fn h1087(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0x3333u128
     } else {
@@ -68195,17 +68195,17 @@ pub fn h1088(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -68223,7 +68223,7 @@ pub fn h1088(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u32),
@@ -68303,24 +68303,24 @@ pub fn h1090(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x22u128
     } else {
@@ -68334,14 +68334,14 @@ pub fn h1090(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -68372,24 +68372,24 @@ pub fn h1091(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x22u128
     } else {
@@ -68403,22 +68403,22 @@ pub fn h1091(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -68618,17 +68618,17 @@ pub fn h1096(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -68646,7 +68646,7 @@ pub fn h1096(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u32),
@@ -68725,24 +68725,24 @@ pub fn h1098(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -68756,17 +68756,17 @@ pub fn h1098(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -68797,24 +68797,24 @@ pub fn h1099(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -68828,17 +68828,17 @@ pub fn h1099(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -68866,24 +68866,24 @@ pub fn h1100(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -68897,17 +68897,17 @@ pub fn h1100(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -68938,24 +68938,24 @@ pub fn h1101(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -68969,17 +68969,17 @@ pub fn h1101(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -69008,24 +69008,24 @@ pub fn h1102(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0xffffu128
     } else {
@@ -69039,14 +69039,14 @@ pub fn h1102(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -69092,7 +69092,7 @@ pub fn h1103(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3077);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
@@ -69130,24 +69130,24 @@ pub fn h1104(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -69161,22 +69161,22 @@ pub fn h1104(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -69206,14 +69206,14 @@ pub fn h1105(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
@@ -69231,9 +69231,9 @@ pub fn h1105(
         b.konst(Width::new(64), 0)
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[9]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
-        (32i128)
+        32i128
     };
 }
 
@@ -69262,24 +69262,24 @@ pub fn h1106(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -69293,14 +69293,14 @@ pub fn h1106(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
@@ -69332,24 +69332,24 @@ pub fn h1107(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -69363,14 +69363,14 @@ pub fn h1107(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -69403,24 +69403,24 @@ pub fn h1108(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -69434,14 +69434,14 @@ pub fn h1108(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -69472,24 +69472,24 @@ pub fn h1109(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0xffffu128
     } else {
@@ -69503,14 +69503,14 @@ pub fn h1109(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -69551,7 +69551,7 @@ pub fn h1110(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[5]) & m_v] = st.get(
@@ -69562,7 +69562,7 @@ pub fn h1110(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3202);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
@@ -69596,24 +69596,24 @@ pub fn h1111(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0xffffu128
     } else {
@@ -69627,14 +69627,14 @@ pub fn h1111(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -69718,11 +69718,11 @@ pub fn h1112(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
 }
@@ -69840,24 +69840,24 @@ pub fn h1115(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -69871,17 +69871,17 @@ pub fn h1115(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -69916,12 +69916,12 @@ pub fn h1116(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     v[usize::from(i_v[1]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -69957,24 +69957,24 @@ pub fn h1117(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -69988,17 +69988,17 @@ pub fn h1117(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -70026,24 +70026,24 @@ pub fn h1118(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -70057,17 +70057,17 @@ pub fn h1118(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -70098,24 +70098,24 @@ pub fn h1119(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3333u128
     } else {
@@ -70129,17 +70129,17 @@ pub fn h1119(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -70167,26 +70167,26 @@ pub fn h1120(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -70205,12 +70205,12 @@ pub fn h1120(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
@@ -70239,26 +70239,26 @@ pub fn h1121(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -70277,12 +70277,12 @@ pub fn h1121(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
 }
 
 /// Shared statements 1122.
@@ -70309,26 +70309,26 @@ pub fn h1122(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -70347,12 +70347,12 @@ pub fn h1122(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
@@ -70381,26 +70381,26 @@ pub fn h1123(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -70419,12 +70419,12 @@ pub fn h1123(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
 }
 
 /// Shared statements 1124.
@@ -70524,26 +70524,26 @@ pub fn h1127(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
         0x11u128
     } else {
@@ -70565,22 +70565,22 @@ pub fn h1127(
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] != 0x3u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[10]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -70844,7 +70844,7 @@ pub fn h1130(
     }
     s_bool[usize::from(i_s_bool[11]) & m_s_bool] = !s_bool[usize::from(i_s_bool[10]) & m_s_bool];
     s_bool[usize::from(i_s_bool[12]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[13]) & m_s_bool] = s_bool[usize::from(i_s_bool[11]) & m_s_bool]
         && s_bool[usize::from(i_s_bool[12]) & m_s_bool];
 }
@@ -70893,7 +70893,7 @@ pub fn h1131(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3003);
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
@@ -70920,28 +70920,28 @@ pub fn h1132(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2920);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2921);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[7]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T2546);
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[11]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[6]) & m_s_i128]) as u128,
@@ -71115,14 +71115,14 @@ pub fn h1137(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] =
         st.seg_base(b, (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
@@ -71291,7 +71291,7 @@ pub fn h1140(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -71517,22 +71517,22 @@ pub fn h1151(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x200u128
     } else {
@@ -71541,22 +71541,22 @@ pub fn h1151(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
@@ -71594,7 +71594,7 @@ pub fn h1152(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -71635,22 +71635,22 @@ pub fn h1153(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x200u128
     } else {
@@ -71659,27 +71659,27 @@ pub fn h1153(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[9]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[8]) & m_s_i128].wrapping_add(0i128);
 }
 
 /// Shared statements 1154.
@@ -71721,7 +71721,7 @@ pub fn h1155(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -71765,7 +71765,7 @@ pub fn h1156(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -71809,7 +71809,7 @@ pub fn h1157(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -71853,7 +71853,7 @@ pub fn h1158(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -71897,7 +71897,7 @@ pub fn h1159(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -71949,7 +71949,7 @@ pub fn h1160(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1826);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -72103,22 +72103,22 @@ pub fn h1167(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0xaaaau128
     } else {
@@ -72127,22 +72127,22 @@ pub fn h1167(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[8]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -72178,7 +72178,7 @@ pub fn h1168(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -72215,22 +72215,22 @@ pub fn h1169(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0xaaaau128
     } else {
@@ -72239,27 +72239,27 @@ pub fn h1169(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[8]) & m_s_i128],
@@ -72323,26 +72323,26 @@ pub fn h1171(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0xffu128
     } else {
@@ -72361,12 +72361,12 @@ pub fn h1171(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(0i128);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
@@ -72401,26 +72401,26 @@ pub fn h1173(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0xffu128
     } else {
@@ -72439,12 +72439,12 @@ pub fn h1173(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(4i128);
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
@@ -72477,7 +72477,7 @@ pub fn h1174(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
@@ -72506,22 +72506,22 @@ pub fn h1175(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3000u128
     } else {
@@ -72530,27 +72530,27 @@ pub fn h1175(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[7]) & m_s_i128].wrapping_add(1i128);
 }
 
 /// Shared statements 1176.
@@ -72578,22 +72578,22 @@ pub fn h1176(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x3000u128
     } else {
@@ -72602,22 +72602,22 @@ pub fn h1176(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -72723,7 +72723,7 @@ pub fn h1179(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[6]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -72756,22 +72756,22 @@ pub fn h1180(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x300u128
     } else {
@@ -72780,22 +72780,22 @@ pub fn h1180(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[8]) & m_s_i128] = s_i128[usize::from(i_s_i128[6]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[7]) & m_s_i128]);
@@ -72878,22 +72878,22 @@ pub fn h1182(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x300u128
     } else {
@@ -72902,22 +72902,22 @@ pub fn h1182(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -72981,7 +72981,7 @@ pub fn h1184(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2043);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -73010,7 +73010,7 @@ pub fn h1185(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -73045,7 +73045,7 @@ pub fn h1186(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -73111,7 +73111,7 @@ pub fn h1190(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -73221,22 +73221,22 @@ pub fn h1194(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         rt::lshr(0xffffu128, s_i128[usize::from(i_s_i128[5]) & m_s_i128]) & 0x1;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
@@ -73266,22 +73266,22 @@ pub fn h1195(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         rt::lshr(0xffffu128, s_i128[usize::from(i_s_i128[5]) & m_s_i128]) & 0x1;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
@@ -73316,7 +73316,7 @@ pub fn h1196(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2180);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -73373,7 +73373,7 @@ pub fn h1198(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -73420,7 +73420,7 @@ pub fn h1199(
         b.konst(Width::new(64), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T2331);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -73496,7 +73496,7 @@ pub fn h1202(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3077);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[12]) & m_v]));
     }
@@ -73532,17 +73532,17 @@ pub fn h1203(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -73640,7 +73640,7 @@ pub fn h1207(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -73703,51 +73703,51 @@ pub fn h1210(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (6i128)
+        6i128
     } else {
-        (7i128)
+        7i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (5i128)
+        5i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
         s_i128[usize::from(i_s_i128[5]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[6]) & m_s_i128]
     };
@@ -73776,7 +73776,7 @@ pub fn h1211(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -73900,35 +73900,35 @@ pub fn h1214(
         b.konst(Width::new(11), s_u128[usize::from(i_s_u128[0]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T3275);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         v[usize::from(i_v[3]) & m_v]
     } else {
         v[usize::from(i_v[4]) & m_v]
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         v[usize::from(i_v[6]) & m_v]
     } else {
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     v[usize::from(i_v[7]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[8]) & m_v]
     } else {
         v[usize::from(i_v[5]) & m_v]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     v[usize::from(i_v[9]) & m_v] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         v[usize::from(i_v[10]) & m_v]
     } else {
         v[usize::from(i_v[7]) & m_v]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         v[usize::from(i_v[12]) & m_v]
     } else {
@@ -74005,35 +74005,35 @@ pub fn h1216(
         st.set(b, regs::FDP, v[usize::from(i_v[1]) & m_v], None);
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     v[usize::from(i_v[2]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         v[usize::from(i_v[3]) & m_v]
     } else {
         v[usize::from(i_v[4]) & m_v]
     };
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     v[usize::from(i_v[5]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[6]) & m_v]
     } else {
         v[usize::from(i_v[2]) & m_v]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     v[usize::from(i_v[7]) & m_v] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
         v[usize::from(i_v[8]) & m_v]
     } else {
         v[usize::from(i_v[5]) & m_v]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     v[usize::from(i_v[9]) & m_v] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         v[usize::from(i_v[10]) & m_v]
     } else {
         v[usize::from(i_v[7]) & m_v]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     v[usize::from(i_v[11]) & m_v] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         v[usize::from(i_v[12]) & m_v]
     } else {
@@ -74087,7 +74087,7 @@ pub fn h1219(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3279);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -74264,26 +74264,26 @@ pub fn h1231(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -74311,26 +74311,26 @@ pub fn h1232(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x3333u128
     } else {
@@ -74349,9 +74349,9 @@ pub fn h1232(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -74380,26 +74380,26 @@ pub fn h1233(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
 }
 
 /// Shared statements 1234.
@@ -74421,22 +74421,22 @@ pub fn h1234(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x11u128
     } else {
@@ -74445,22 +74445,22 @@ pub fn h1234(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -74506,22 +74506,22 @@ pub fn h1236(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x303u128
     } else {
@@ -74530,22 +74530,22 @@ pub fn h1236(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -74574,29 +74574,29 @@ pub fn h1237(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] != 0x3u128;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = s_i128[usize::from(i_s_i128[0]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -75066,22 +75066,22 @@ pub fn h1250(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffu128
     } else {
@@ -75090,9 +75090,9 @@ pub fn h1250(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -75116,22 +75116,22 @@ pub fn h1251(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffu128
     } else {
@@ -75140,17 +75140,17 @@ pub fn h1251(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(0i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -75176,22 +75176,22 @@ pub fn h1252(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffu128
     } else {
@@ -75200,17 +75200,17 @@ pub fn h1252(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((4i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(4i128);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -75240,22 +75240,22 @@ pub fn h1253(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffu128
     } else {
@@ -75264,9 +75264,9 @@ pub fn h1253(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -75294,22 +75294,22 @@ pub fn h1254(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 2i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x33u128
     } else {
@@ -75318,9 +75318,9 @@ pub fn h1254(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -75349,7 +75349,7 @@ pub fn h1255(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -75390,7 +75390,7 @@ pub fn h1256(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2815);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[9]) & m_v]));
     }
@@ -75426,7 +75426,7 @@ pub fn h1257(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -75488,7 +75488,7 @@ pub fn h1259(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -75574,7 +75574,7 @@ pub fn h1261(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -75629,7 +75629,7 @@ pub fn h1263(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[11]) & m_v]));
     }
@@ -75700,29 +75700,29 @@ pub fn h1265(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] != 0x3u128;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = s_i128[usize::from(i_s_i128[0]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -76145,7 +76145,7 @@ pub fn h1280(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -76234,7 +76234,7 @@ pub fn h1283(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 4i128;
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(1),
         u128::from(s_bool[usize::from(i_s_bool[2]) & m_s_bool]),
@@ -76393,7 +76393,7 @@ pub fn h1290(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -76427,7 +76427,7 @@ pub fn h1291(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
@@ -76462,11 +76462,11 @@ pub fn h1292(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (224i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 224i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= (228i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] <= 228i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
@@ -76582,7 +76582,7 @@ pub fn h1296(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3330);
@@ -76611,21 +76611,21 @@ pub fn h1297(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xdeu128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (217i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 217i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0xdfu128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (224i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 224i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] || s_bool[usize::from(i_s_bool[8]) & m_s_bool];
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
@@ -76876,17 +76876,17 @@ pub fn h1305(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -76898,7 +76898,7 @@ pub fn h1305(
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = (w >> 11) & 0x7;
     s_u128[usize::from(i_s_u128[4]) & m_s_u128] = (s_u128[usize::from(i_s_u128[5]) & m_s_u128]
         << 3)
@@ -76906,12 +76906,12 @@ pub fn h1305(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (32i128)
+        32i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[5]) & m_s_i128]
     };
@@ -77019,7 +77019,7 @@ pub fn h1310(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[3]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -77084,11 +77084,11 @@ pub fn h1312(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > (64i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] > 64i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -77162,9 +77162,9 @@ pub fn h1314(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 0i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        (64i128).wrapping_sub(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
+        64i128.wrapping_sub(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
     s_u128[usize::from(i_s_u128[7]) & m_s_u128] = rt::lshr(
         0xffffffffffffffffu128,
         s_i128[usize::from(i_s_i128[2]) & m_s_i128],
@@ -77204,7 +77204,7 @@ pub fn h1315(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T1741);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[8]) & m_v]));
     }
@@ -77243,7 +77243,7 @@ pub fn h1316(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T2488);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[11]) & m_v]));
     }
@@ -77326,17 +77326,17 @@ pub fn h1320(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[0]) & m_s_i128], (32i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[0]) & m_s_i128], 32i128);
     v[usize::from(i_v[3]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T3351);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
@@ -77373,17 +77373,17 @@ pub fn h1321(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[0]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[0]) & m_s_i128], 16i128);
     v[usize::from(i_v[3]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T3351);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
@@ -77420,17 +77420,17 @@ pub fn h1322(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[0]) & m_s_i128], (64i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[0]) & m_s_i128], 64i128);
     v[usize::from(i_v[3]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
     );
     tab::run_at(b, st, v, i_v, &T3351);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] =
@@ -77461,7 +77461,7 @@ pub fn h1323(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(16i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         rt::shl(0xffffu128, s_i128[usize::from(i_s_i128[1]) & m_s_i128], 128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
@@ -77474,7 +77474,7 @@ pub fn h1323(
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T3352);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((16i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(16i128);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -77806,7 +77806,7 @@ pub fn h1335(
         st.seg_base(b, (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32);
     tab::run_at(b, st, v, i_v, &T3012);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[10]) & m_v]));
     }
@@ -77846,7 +77846,7 @@ pub fn h1336(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(8i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         rt::shl(0xffu128, s_i128[usize::from(i_s_i128[2]) & m_s_i128], 128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
@@ -77898,7 +77898,7 @@ pub fn h1337(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3366);
@@ -77906,7 +77906,7 @@ pub fn h1337(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     tab::run_at(b, st, v, i_v, &T3367);
@@ -77941,7 +77941,7 @@ pub fn h1338(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::shl(
         0xffffffffu128,
         s_i128[usize::from(i_s_i128[2]) & m_s_i128],
@@ -78021,7 +78021,7 @@ pub fn h1339(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -78156,7 +78156,7 @@ pub fn h1342(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -78208,24 +78208,24 @@ pub fn h1344(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0x2222u128
     } else {
@@ -78239,14 +78239,14 @@ pub fn h1344(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -78269,24 +78269,24 @@ pub fn h1345(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x1111u128
     } else {
@@ -78300,14 +78300,14 @@ pub fn h1345(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = s_i128[usize::from(i_s_i128[3]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
@@ -78334,17 +78334,17 @@ pub fn h1346(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -78370,9 +78370,9 @@ pub fn h1346(
         regs::xmm((s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32),
     );
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] != 0i128;
 }
 
 /// Shared statements 1347.
@@ -78395,17 +78395,17 @@ pub fn h1347(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -78435,7 +78435,7 @@ pub fn h1347(
         regs::ymmh((s_i128[usize::from(i_s_i128[4]) & m_s_i128]) as u32),
     );
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1348.
@@ -78833,24 +78833,24 @@ pub fn h1359(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x33u128
     } else {
@@ -78888,24 +78888,24 @@ pub fn h1360(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.vvvv();
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 3i128;
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x33u128
     } else {
@@ -78943,7 +78943,7 @@ pub fn h1361(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 11) & 0x7;
@@ -78989,22 +78989,22 @@ pub fn h1362(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x22u128
     } else {
@@ -79013,9 +79013,9 @@ pub fn h1362(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -79039,17 +79039,17 @@ pub fn h1363(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -79070,7 +79070,7 @@ pub fn h1363(
     s_u128[usize::from(i_s_u128[7]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[6]) & m_s_u128] >> 0) & 0x1f;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[5]) & m_s_i128]) as u32),
@@ -79097,7 +79097,7 @@ pub fn h1364(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        (16i128).wrapping_mul(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        16i128.wrapping_mul(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         rt::shl(0xffffu128, s_i128[usize::from(i_s_i128[1]) & m_s_i128], 128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
@@ -79106,7 +79106,7 @@ pub fn h1364(
         b.konst(Width::new(128), s_u128[usize::from(i_s_u128[3]) & m_s_u128]);
     tab::run_at(b, st, v, i_v, &T3387);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        (16i128).wrapping_mul(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        16i128.wrapping_mul(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     v[usize::from(i_v[5]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u128,
@@ -79141,24 +79141,24 @@ pub fn h1365(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
         0xffffu128
     } else {
@@ -79172,14 +79172,14 @@ pub fn h1365(
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -79383,22 +79383,22 @@ pub fn h1371(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x1111u128
     } else {
@@ -79407,17 +79407,17 @@ pub fn h1371(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -79443,22 +79443,22 @@ pub fn h1372(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x1111u128
     } else {
@@ -79467,17 +79467,17 @@ pub fn h1372(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -79588,22 +79588,22 @@ pub fn h1375(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
         0x2222u128
     } else {
@@ -79612,14 +79612,14 @@ pub fn h1375(
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (8i128)
+        8i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = s_i128[usize::from(i_s_i128[4]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[5]) & m_s_i128]);
@@ -79757,22 +79757,22 @@ pub fn h1383(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x300u128
     } else {
@@ -79781,12 +79781,12 @@ pub fn h1383(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
@@ -79810,22 +79810,22 @@ pub fn h1384(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x300u128
     } else {
@@ -79834,17 +79834,17 @@ pub fn h1384(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -79998,22 +79998,22 @@ pub fn h1390(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0x2222u128
     } else {
@@ -80022,9 +80022,9 @@ pub fn h1390(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -80364,7 +80364,7 @@ pub fn h1403(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -80375,7 +80375,7 @@ pub fn h1403(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul((64i128));
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128].wrapping_mul(64i128);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[3]) & m_s_i128]) as u128,
@@ -80402,11 +80402,11 @@ pub fn h1404(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
         v[usize::from(i_v[1]) & m_v]
     } else {
@@ -80625,7 +80625,7 @@ pub fn h1408(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(8i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] =
         rt::shl(0xffu128, s_i128[usize::from(i_s_i128[1]) & m_s_i128], 128);
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] =
@@ -80675,7 +80675,7 @@ pub fn h1409(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(32i128);
     s_u128[usize::from(i_s_u128[2]) & m_s_u128] = rt::shl(
         0xffffffffu128,
         s_i128[usize::from(i_s_i128[1]) & m_s_i128],
@@ -80729,22 +80729,22 @@ pub fn h1410(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffu128
     } else {
@@ -80753,17 +80753,17 @@ pub fn h1410(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[4]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[6]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[7]) & m_s_i128] = s_i128[usize::from(i_s_i128[5]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[6]) & m_s_i128]);
@@ -80791,22 +80791,22 @@ pub fn h1411(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
         0xffu128
     } else {
@@ -80815,12 +80815,12 @@ pub fn h1411(
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = (w & 0x8000000) != 0;
 }
 
@@ -80911,7 +80911,7 @@ pub fn h1414(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3427);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[6]) & m_v]));
     }
@@ -81021,7 +81021,7 @@ pub fn h1418(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3429);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[5]) & m_v]));
     }
@@ -81054,17 +81054,17 @@ pub fn h1419(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -81284,7 +81284,7 @@ pub fn h1424(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3279);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -81371,17 +81371,17 @@ pub fn h1427(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -81612,22 +81612,22 @@ pub fn h1434(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(1i128);
 }
 
 /// Shared statements 1435.
@@ -81651,22 +81651,22 @@ pub fn h1435(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[1]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(1i128);
 }
 
 /// Shared statements 1436.
@@ -82226,43 +82226,43 @@ pub fn h1451(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
-        (3i128)
+        3i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1452.
@@ -82414,17 +82414,17 @@ pub fn h1457(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -82438,7 +82438,7 @@ pub fn h1457(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1458.
@@ -82762,7 +82762,7 @@ pub fn h1468(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 2i128;
 }
 
 /// Shared statements 1469.
@@ -82778,43 +82778,43 @@ pub fn h1469(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1470.
@@ -83057,13 +83057,13 @@ pub fn h1482(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] || s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
@@ -83561,7 +83561,7 @@ pub fn h1499(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     v[usize::from(i_v[3]) & m_v] = b.konst(
@@ -83696,22 +83696,22 @@ pub fn h1503(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[2]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[4]) & m_s_i128],
@@ -83743,22 +83743,22 @@ pub fn h1504(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[2]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[4]) & m_s_i128],
@@ -83806,7 +83806,7 @@ pub fn h1505(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     v[usize::from(i_v[0]) & m_v] = st.get(
         b,
         regs::xmm((s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32),
@@ -83904,22 +83904,22 @@ pub fn h1508(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[5]) & m_s_i128],
@@ -83954,17 +83954,17 @@ pub fn h1509(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -84706,7 +84706,7 @@ pub fn h1535(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1536.
@@ -84831,7 +84831,7 @@ pub fn h1540(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = b.konst(Width::new(1), 0x0);
@@ -84867,7 +84867,7 @@ pub fn h1541(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = b.konst(Width::new(1), 0x0);
@@ -84901,7 +84901,7 @@ pub fn h1542(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3491);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -85094,7 +85094,7 @@ pub fn h1548(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = st.gpr(
@@ -85110,7 +85110,7 @@ pub fn h1548(
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[7]) & m_s_bool];
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (5i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 5i128;
     s_bool[usize::from(i_s_bool[10]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[8]) & m_s_bool] && s_bool[usize::from(i_s_bool[9]) & m_s_bool];
 }
@@ -85135,17 +85135,17 @@ pub fn h1549(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -85159,7 +85159,7 @@ pub fn h1549(
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1550.
@@ -85175,43 +85175,43 @@ pub fn h1550(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1551.
@@ -85399,7 +85399,7 @@ pub fn h1554(
     }
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 1555.
@@ -85492,7 +85492,7 @@ pub fn h1556(
     }
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = !s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 11) & 0x7;
@@ -85502,12 +85502,12 @@ pub fn h1556(
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[1]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[6]) & m_s_bool] {
-        (16i128)
+        16i128
     } else {
-        (32i128)
+        32i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[7]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
@@ -85530,43 +85530,43 @@ pub fn h1557(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1558.
@@ -85805,24 +85805,24 @@ pub fn h1566(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] || s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] || s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -86072,17 +86072,17 @@ pub fn h1577(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -86428,7 +86428,7 @@ pub fn h1587(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
 }
 
 /// Shared statements 1588.
@@ -86614,43 +86614,43 @@ pub fn h1592(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 3i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
-        (2i128)
+        2i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[5]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[4]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[5]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1593.
@@ -87236,17 +87236,17 @@ pub fn h1614(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     st.used(2);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -87307,22 +87307,22 @@ pub fn h1616(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        (0i128).wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        0i128.wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[2]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[4]) & m_s_i128],
@@ -87355,22 +87355,22 @@ pub fn h1617(
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] == 0x0u128;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (4i128)
+        4i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        (8i128).wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        8i128.wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[2]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[0]) & m_s_u128],
         s_i128[usize::from(i_s_i128[4]) & m_s_i128],
@@ -87401,7 +87401,7 @@ pub fn h1618(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3491);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[3]) & m_v]));
     }
@@ -87546,13 +87546,13 @@ pub fn h1621(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[5]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
-        (32i128)
+        32i128
     };
 }
 
@@ -87572,7 +87572,7 @@ pub fn h1622(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 64i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -87637,7 +87637,7 @@ pub fn h1623(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 64i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -87730,7 +87730,7 @@ pub fn h1624(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
@@ -87769,7 +87769,7 @@ pub fn h1625(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     v[usize::from(i_v[5]) & m_v] = st.get(
@@ -87838,7 +87838,7 @@ pub fn h1626(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
 }
 
 /// Shared statements 1627.
@@ -88057,7 +88057,7 @@ pub fn h1636(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[2]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[3]) & m_s_u128] = (w >> 11) & 0x7;
     s_u128[usize::from(i_s_u128[4]) & m_s_u128] = (s_u128[usize::from(i_s_u128[5]) & m_s_u128]
         << 3)
@@ -88094,17 +88094,17 @@ pub fn h1637(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -88176,7 +88176,7 @@ pub fn h1639(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] =
         (s_u128[usize::from(i_s_u128[1]) & m_s_u128] >> 0) & 0x3;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
@@ -89078,22 +89078,22 @@ pub fn h1676(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 1i128;
 }
 
 /// Shared statements 1677.
@@ -89344,9 +89344,9 @@ pub fn h1689(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[3]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] > (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] > 3i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] || s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
@@ -89380,11 +89380,11 @@ pub fn h1690(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[3]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[3]) & m_s_i128], 16i128);
     v[usize::from(i_v[5]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[2]) & m_s_i128]) as u32,
@@ -89427,7 +89427,7 @@ pub fn h1691(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -89498,7 +89498,7 @@ pub fn h1693(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[5]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -89621,7 +89621,7 @@ pub fn h1697(
     let m_v = v.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         v[usize::from(i_v[1]) & m_v]
     } else {
@@ -89756,7 +89756,7 @@ pub fn h1700(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     tab::run_at(b, st, v, i_v, &T3615);
     v[usize::from(i_v[6]) & m_v] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         v[usize::from(i_v[2]) & m_v]
@@ -89855,36 +89855,36 @@ pub fn h1703(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1704.
@@ -90047,7 +90047,7 @@ pub fn h1708(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3491);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[3]) & m_v]));
     }
@@ -90080,14 +90080,14 @@ pub fn h1709(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[3]) & m_s_i128],
@@ -90149,36 +90149,36 @@ pub fn h1711(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1712.
@@ -90234,14 +90234,14 @@ pub fn h1713(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[3]) & m_s_i128],
@@ -90382,17 +90382,17 @@ pub fn h1718(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -90489,7 +90489,7 @@ pub fn h1721(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3618);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[3]) & m_v]));
     }
@@ -90597,19 +90597,19 @@ pub fn h1726(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] || s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] || s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -90669,11 +90669,11 @@ pub fn h1729(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] || s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
@@ -90972,7 +90972,7 @@ pub fn h1743(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] >= 2i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
@@ -91047,36 +91047,36 @@ pub fn h1747(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1748.
@@ -91353,7 +91353,7 @@ pub fn h1757(
     v[usize::from(i_v[0]) & m_v] =
         b.and(v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[0]) & m_v]));
     }
@@ -91460,7 +91460,7 @@ pub fn h1761(
     let m_v = v.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(8i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -91556,7 +91556,7 @@ pub fn h1763(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (4i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 4i128;
 }
 
 /// Shared statements 1764.
@@ -91632,11 +91632,11 @@ pub fn h1766(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
 }
@@ -91659,16 +91659,16 @@ pub fn h1767(
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = (w & 0x8000000) != 0;
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[3]) & m_s_i128]);
@@ -92686,7 +92686,7 @@ pub fn h1810(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
 }
 
 /// Shared statements 1811.
@@ -92702,36 +92702,36 @@ pub fn h1811(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (3i128)
+        3i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1812.
@@ -92750,14 +92750,14 @@ pub fn h1812(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] = !s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
     s_bool[usize::from(i_s_bool[8]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[9]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[7]) & m_s_bool] && s_bool[usize::from(i_s_bool[8]) & m_s_bool];
 }
@@ -92862,7 +92862,7 @@ pub fn h1815(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -92880,7 +92880,7 @@ pub fn h1815(
         b.konst(Width::new(32), 0)
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 64i128;
 }
 
 /// Shared statements 1816.
@@ -93064,36 +93064,36 @@ pub fn h1820(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[4]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1821.
@@ -93207,7 +93207,7 @@ pub fn h1826(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -93381,17 +93381,17 @@ pub fn h1832(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
@@ -93810,31 +93810,31 @@ pub fn h1848(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     st.used(2);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[4]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (0i128)
+        0i128
     } else {
         s_i128[usize::from(i_s_i128[3]) & m_s_i128]
     };
@@ -94143,11 +94143,11 @@ pub fn h1856(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != 0i128;
 }
 
 /// Shared statements 1857.
@@ -94210,7 +94210,7 @@ pub fn h1859(
     v[usize::from(i_v[0]) & m_v] =
         b.and(v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[0]) & m_v]));
     }
@@ -94292,12 +94292,12 @@ pub fn h1861(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
-        (32i128)
+        32i128
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 64i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -94350,12 +94350,12 @@ pub fn h1862(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (64i128)
+        64i128
     } else {
-        (32i128)
+        32i128
     };
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (64i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 64i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     v[usize::from(i_v[0]) & m_v] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
@@ -94410,22 +94410,22 @@ pub fn h1863(
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = (w & 0x4000000) != 0;
     st.used_op(0);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[4]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[2]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] == 0i128;
 }
 
 /// Shared statements 1864.
@@ -94628,7 +94628,7 @@ pub fn h1869(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[4]) & m_s_u128] as i128;
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 1i128;
 }
 
 /// Shared statements 1870.
@@ -94703,13 +94703,13 @@ pub fn h1871(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul(8i128);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (128i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 128i128;
 }
 
 /// Shared statements 1872.
@@ -94747,13 +94747,13 @@ pub fn h1872(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (7i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 7i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul((8i128));
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128].wrapping_mul(8i128);
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > (128i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] > 128i128;
 }
 
 /// Shared statements 1873.
@@ -94847,7 +94847,7 @@ pub fn h1875(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = (w >> 11) & 0x7;
     s_u128[usize::from(i_s_u128[1]) & m_s_u128] = (s_u128[usize::from(i_s_u128[2]) & m_s_u128]
         << 3)
@@ -94969,7 +94969,7 @@ pub fn h1878(
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
     v[usize::from(i_v[2]) & m_v] = st.get(
@@ -95255,7 +95255,7 @@ pub fn h1888(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -95286,7 +95286,7 @@ pub fn h1889(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[1]) & m_s_i128], 16i128);
     v[usize::from(i_v[0]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u32,
@@ -95330,9 +95330,9 @@ pub fn h1890(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] > (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] > 3i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] || s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
@@ -95358,11 +95358,11 @@ pub fn h1891(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 16i128);
     v[usize::from(i_v[4]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -95392,11 +95392,11 @@ pub fn h1892(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 16i128);
     v[usize::from(i_v[4]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -95483,7 +95483,7 @@ pub fn h1895(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[0]) & m_s_i128]) as u128,
@@ -95679,7 +95679,7 @@ pub fn h1901(
     );
     tab::run_at(b, st, v, i_v, &T3715);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        (32i128).wrapping_sub(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        32i128.wrapping_sub(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -95705,7 +95705,7 @@ pub fn h1902(
     );
     tab::run_at(b, st, v, i_v, &T3717);
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        (64i128).wrapping_sub(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
+        64i128.wrapping_sub(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
     v[usize::from(i_v[4]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -95748,12 +95748,12 @@ pub fn h1904(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] = !s_bool[usize::from(i_s_bool[1]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] = !s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[3]) & m_s_bool];
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[5]) & m_s_bool];
 }
@@ -95851,7 +95851,7 @@ pub fn h1908(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[2]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_add((0i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_add(0i128);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[3]) & m_s_i128],
@@ -95883,7 +95883,7 @@ pub fn h1909(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     tab::run_at(b, st, v, i_v, &T3491);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[3]) & m_v]));
     }
@@ -95940,24 +95940,24 @@ pub fn h1912(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] || s_bool[usize::from(i_s_bool[4]) & m_s_bool];
 }
@@ -95980,7 +95980,7 @@ pub fn h1913(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = s_i128[usize::from(i_s_i128[1]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[2]) & m_s_i128]);
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_add((1i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_add(1i128);
     s_u128[usize::from(i_s_u128[0]) & m_s_u128] = rt::lshr(
         s_u128[usize::from(i_s_u128[1]) & m_s_u128],
         s_i128[usize::from(i_s_i128[3]) & m_s_i128],
@@ -96091,26 +96091,26 @@ pub fn h1918(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     st.used(2);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] == 0i128;
     s_i128[usize::from(i_s_i128[3]) & m_s_i128] = if s_bool[usize::from(i_s_bool[3]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
-        (0i128)
+        0i128
     };
 }
 
@@ -96248,9 +96248,9 @@ pub fn h1925(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = s_i128[usize::from(i_s_i128[2]) & m_s_i128]
         .wrapping_add(s_i128[usize::from(i_s_i128[0]) & m_s_i128]);
@@ -96281,24 +96281,24 @@ pub fn h1926(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != (1i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != 1i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] || s_bool[usize::from(i_s_bool[6]) & m_s_bool];
 }
@@ -96391,7 +96391,7 @@ pub fn h1929(
     v[usize::from(i_v[0]) & m_v] =
         b.and(v[usize::from(i_v[1]) & m_v], v[usize::from(i_v[2]) & m_v]);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
         st.fault(b, 12u8, Some(v[usize::from(i_v[0]) & m_v]));
     }
@@ -96423,11 +96423,11 @@ pub fn h1930(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (3i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 3i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
 }
@@ -96449,17 +96449,17 @@ pub fn h1931(
     let m_s_bool = s_bool.len().wrapping_sub(1);
     let m_s_u128 = s_u128.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
@@ -96665,7 +96665,7 @@ pub fn h1939(
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = st.ea_seg();
     v[usize::from(i_v[0]) & m_v] = st.ea(b);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] != 0i128;
 }
 
 /// Shared statements 1940.
@@ -96684,7 +96684,7 @@ pub fn h1940(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_v = v.len().wrapping_sub(1);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
@@ -96923,11 +96923,11 @@ pub fn h1949(
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[3]) & m_s_bool] && s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (2i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 2i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[2]) & m_s_bool] && s_bool[usize::from(i_s_bool[4]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
 }
@@ -97021,9 +97021,9 @@ pub fn h1952(
     tab::run_at(b, st, v, i_v, &T3733);
     v[usize::from(i_v[3]) & m_v] = st.load(b, v[usize::from(i_v[1]) & m_v], 128, None);
     s_bool[usize::from(i_s_bool[0]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == (0i128);
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128] == 0i128;
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[0]) & m_s_bool] && s_bool[usize::from(i_s_bool[1]) & m_s_bool];
 }
@@ -97160,24 +97160,24 @@ pub fn h1958(
     let m_s_i128 = s_i128.len().wrapping_sub(1);
     let m_s_bool = s_bool.len().wrapping_sub(1);
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] = if s_bool[usize::from(i_s_bool[0]) & m_s_bool] {
-        (1i128)
+        1i128
     } else {
-        (0i128)
+        0i128
     };
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] = if s_bool[usize::from(i_s_bool[1]) & m_s_bool] {
-        (3i128)
+        3i128
     } else {
         s_i128[usize::from(i_s_i128[0]) & m_s_i128]
     };
     s_i128[usize::from(i_s_i128[2]) & m_s_i128] = if s_bool[usize::from(i_s_bool[2]) & m_s_bool] {
-        (2i128)
+        2i128
     } else {
         s_i128[usize::from(i_s_i128[1]) & m_s_i128]
     };
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != (2i128);
+        s_i128[usize::from(i_s_i128[2]) & m_s_i128] != 2i128;
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != (0i128);
+        s_i128[usize::from(i_s_i128[3]) & m_s_i128] != 0i128;
     s_bool[usize::from(i_s_bool[5]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[6]) & m_s_bool] || s_bool[usize::from(i_s_bool[4]) & m_s_bool];
 }
@@ -97323,7 +97323,7 @@ pub fn h1967(
     }
     s_bool[usize::from(i_s_bool[1]) & m_s_bool] = !s_bool[usize::from(i_s_bool[0]) & m_s_bool];
     s_bool[usize::from(i_s_bool[2]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (1i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 1i128;
     s_bool[usize::from(i_s_bool[3]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[1]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
 }
@@ -97768,7 +97768,7 @@ pub fn h1985(
     s_bool[usize::from(i_s_bool[4]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[5]) & m_s_bool] && s_bool[usize::from(i_s_bool[2]) & m_s_bool];
     s_bool[usize::from(i_s_bool[6]) & m_s_bool] =
-        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == (6i128);
+        s_i128[usize::from(i_s_i128[1]) & m_s_i128] == 6i128;
     s_bool[usize::from(i_s_bool[7]) & m_s_bool] =
         s_bool[usize::from(i_s_bool[4]) & m_s_bool] && s_bool[usize::from(i_s_bool[6]) & m_s_bool];
 }
@@ -97818,7 +97818,7 @@ pub fn h1987(
     s_i128[usize::from(i_s_i128[0]) & m_s_i128] =
         s_u128[usize::from(i_s_u128[0]) & m_s_u128] as i128;
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul((32i128));
+        s_i128[usize::from(i_s_i128[0]) & m_s_i128].wrapping_mul(32i128);
     v[usize::from(i_v[0]) & m_v] = b.konst(
         Width::new(128),
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u128,
@@ -97914,7 +97914,7 @@ pub fn h1990(
         false,
     );
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 16i128);
     v[usize::from(i_v[1]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,
@@ -97948,7 +97948,7 @@ pub fn h1991(
         false,
     );
     s_i128[usize::from(i_s_i128[1]) & m_s_i128] =
-        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], (16i128));
+        rt::tmod(s_i128[usize::from(i_s_i128[2]) & m_s_i128], 16i128);
     v[usize::from(i_v[1]) & m_v] = st.gpr(
         b,
         (s_i128[usize::from(i_s_i128[1]) & m_s_i128]) as u32,

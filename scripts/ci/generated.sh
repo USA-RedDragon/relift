@@ -4,11 +4,20 @@
 # half-written templates.
 . "$(dirname "$0")/lib.sh"
 
+consumers=$(meta_jq '.workspace_root as $root | .packages[] |
+  select(any(.dependencies[]; .path == ($root + "/core/sail"))) |
+  .manifest_path | ltrimstr($root + "/") | rtrimstr("Cargo.toml") + "regen.sh"')
+printf '%s\n' "$consumers" | sort >"$CI_WORK/sail-expected"
+awk '{ i = 1; while ($i ~ /^[A-Z_]+=/) i++; if ($i ~ /^cpus\/.*\/gen\/regen\.sh$/) print $i }' \
+  scripts/ci/generated.sh | sort >"$CI_WORK/sail-scheduled"
+diff -u "$CI_WORK/sail-expected" "$CI_WORK/sail-scheduled"
+
 src="$CI_WORK/generated-src"
 rm -rf "$src"
 mkdir -p "$src"
 git ls-files -z | rsync -a --delete --from0 --files-from=- "$ROOT/" "$src/"
 cd "$src"
+cp -a cpus original-cpus
 export CARGO_TARGET_DIR="$CI_WORK/generated-target"
 
 cpus/arm64/gen/fetch-sail.sh "$CI_WORK/sail" >/dev/null
@@ -27,6 +36,7 @@ cpus/f8/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/s1c88/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/ppc/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/spu/gen/regen.sh "$CI_WORK/sail/lib"
+cpus/teak/gen/regen.sh
 cpus/arm32/gen/fetch-sail.sh "$CI_WORK/sail-arm32" >/dev/null
 cpus/arm32/gen/regen.sh "$CI_WORK/sail-arm32/lib" "$CI_WORK/sail-arm32/model"
 cpus/mips/gen/fetch-sail.sh "$CI_WORK/sail-mips" >/dev/null
@@ -56,24 +66,8 @@ cpus/jvm/gen/regen.sh "$CI_WORK/sail/lib"
 cargo run --locked -q -p relift-cpu-jvm-gen --bin relift-jvm-natives -- runtime/cpus/jvm
 
 fail=0
-for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs \
-  cpus/arm32/src/decode/generated.rs cpus/arm32/src/lift/generated \
-  cpus/mips/src/vr4300/decode/generated.rs cpus/mips/src/vr4300/lift/generated \
-  cpus/mips/src/r3000a/decode/generated.rs cpus/mips/src/r3000a/lift/generated \
-  cpus/mips/src/r5900/decode/generated.rs cpus/mips/src/r5900/lift/generated \
-  cpus/mips/src/allegrex/decode/generated.rs cpus/mips/src/allegrex/lift/generated \
-  cpus/rsp/src/decode/generated.rs cpus/rsp/src/lift/generated \
-  cpus/riscv/src/decode/generated.rs cpus/riscv/src/lift/generated \
-  cpus/z80/src/lift/generated.rs cpus/z80/src/lift/generated_r800.rs cpus/dalvik/src/lift/generated.rs cpus/jvm/src/lift/generated.rs cpus/mos6502/src/lift/generated.rs cpus/m6809/src/lift/generated.rs cpus/w65c816/src/lift/generated.rs cpus/spc700/src/lift/generated.rs cpus/tlcs900h/src/lift/generated.rs cpus/x86/v30mz/src/lift/generated cpus/mcs48/src/lift/generated.rs cpus/f8/src/lift/generated.rs cpus/s1c88/src/lift/generated.rs cpus/ppc/src/decode/generated.rs cpus/ppc/src/lift/generated.rs \
-  cpus/cp1610/src/lift/generated.rs \
-  cpus/x86/src/lift/generated cpus/x86/gen/missing.txt \
-  cpus/x86/src/lift/generated64 cpus/x86/gen/missing64.txt \
-  cpus/x86/src/lift/generated_sys cpus/x86/gen/missing-sys.txt cpus/x86/rt/src/lift/encoding_sys.rs \
-  cpus/x86/templates cpus/spu/src/lift/generated.rs cpus/m68k/src/lift/generated cpus/m68k/src/lift/generated070 cpus/m68k/src/lift/generated008 \
-  cpus/sh/src/decode/generated.rs cpus/sh/src/lift/generated.rs \
-  cpus/v810/src/decode/generated.rs cpus/v810/src/lift/generated.rs \
-  cpus/avm2/src/lift/generated.rs \
-  guests/vita/nids/src/generated.rs guests/orbis/formats/src/names.tsv \
+diff -ru original-cpus cpus || fail=1
+for p in guests/vita/nids/src/generated.rs guests/orbis/formats/src/names.tsv \
   runtime/cpus/jvm/natives_gen.h runtime/cpus/jvm/natives_gen.c \
   gpus/amdgpu/gen/gfx10_3.tsv gpus/amdgpu/src/gfx10_3/table.rs; do
   diff -r -u "$ROOT/$p" "$src/$p" || fail=1

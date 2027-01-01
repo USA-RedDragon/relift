@@ -8007,58 +8007,58 @@ pub(super) fn RSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T16);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T17);
-            let s25: i128 = s10.wrapping_sub((1i128));
-            let s26: i128 = rt::shl_int((1i128), s25);
+            let s25: i128 = s10.wrapping_sub(1i128);
+            let s26: i128 = rt::shl_int(1i128, s25);
             v[27] = b.konst(Width::new(128), (s26) as u128);
             v[28] = b.bin(BinOp::Add, v[24], v[27]);
             v[29] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T18);
-            let s38: i128 = s10.wrapping_sub((1i128));
-            let s39: i128 = rt::shl_int((1i128), s38);
+            let s38: i128 = s10.wrapping_sub(1i128);
+            let s39: i128 = rt::shl_int(1i128, s38);
             v[40] = b.konst(Width::new(128), (s39) as u128);
             v[41] = b.bin(BinOp::Add, v[37], v[40]);
             v[42] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T19);
-            let s51: i128 = s10.wrapping_sub((1i128));
-            let s52: i128 = rt::shl_int((1i128), s51);
+            let s51: i128 = s10.wrapping_sub(1i128);
+            let s52: i128 = rt::shl_int(1i128, s51);
             v[53] = b.konst(Width::new(128), (s52) as u128);
             v[54] = b.bin(BinOp::Add, v[50], v[53]);
             v[55] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T20);
-            let s64: i128 = s10.wrapping_sub((1i128));
-            let s65: i128 = rt::shl_int((1i128), s64);
+            let s64: i128 = s10.wrapping_sub(1i128);
+            let s65: i128 = rt::shl_int(1i128, s64);
             v[66] = b.konst(Width::new(128), (s65) as u128);
             v[67] = b.bin(BinOp::Add, v[63], v[66]);
             v[68] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T21);
-            let s77: i128 = s10.wrapping_sub((1i128));
-            let s78: i128 = rt::shl_int((1i128), s77);
+            let s77: i128 = s10.wrapping_sub(1i128);
+            let s78: i128 = rt::shl_int(1i128, s77);
             v[79] = b.konst(Width::new(128), (s78) as u128);
             v[80] = b.bin(BinOp::Add, v[76], v[79]);
             v[81] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T22);
-            let s90: i128 = s10.wrapping_sub((1i128));
-            let s91: i128 = rt::shl_int((1i128), s90);
+            let s90: i128 = s10.wrapping_sub(1i128);
+            let s91: i128 = rt::shl_int(1i128, s90);
             v[92] = b.konst(Width::new(128), (s91) as u128);
             v[93] = b.bin(BinOp::Add, v[89], v[92]);
             v[94] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T23);
-            let s103: i128 = s10.wrapping_sub((1i128));
-            let s104: i128 = rt::shl_int((1i128), s103);
+            let s103: i128 = s10.wrapping_sub(1i128);
+            let s104: i128 = rt::shl_int(1i128, s103);
             v[105] = b.konst(Width::new(128), (s104) as u128);
             v[106] = b.bin(BinOp::Add, v[102], v[105]);
             v[107] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T24);
-            let s112: bool = s7 == (0i128);
+            let s112: bool = s7 == 0i128;
             if s112 {
                 st.v_set(b, s5 as u32, v[111], None);
             }
@@ -8079,34 +8079,34 @@ pub(super) fn RSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T26);
-            let s25: i128 = s10.wrapping_sub((1i128));
-            let s26: i128 = rt::shl_int((1i128), s25);
+            let s25: i128 = s10.wrapping_sub(1i128);
+            let s26: i128 = rt::shl_int(1i128, s25);
             v[27] = b.konst(Width::new(128), (s26) as u128);
             v[28] = b.bin(BinOp::Add, v[24], v[27]);
             v[29] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T27);
-            let s38: i128 = s10.wrapping_sub((1i128));
-            let s39: i128 = rt::shl_int((1i128), s38);
+            let s38: i128 = s10.wrapping_sub(1i128);
+            let s39: i128 = rt::shl_int(1i128, s38);
             v[40] = b.konst(Width::new(128), (s39) as u128);
             v[41] = b.bin(BinOp::Add, v[37], v[40]);
             v[42] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T28);
-            let s51: i128 = s10.wrapping_sub((1i128));
-            let s52: i128 = rt::shl_int((1i128), s51);
+            let s51: i128 = s10.wrapping_sub(1i128);
+            let s52: i128 = rt::shl_int(1i128, s51);
             v[53] = b.konst(Width::new(128), (s52) as u128);
             v[54] = b.bin(BinOp::Add, v[50], v[53]);
             v[55] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T29);
-            let s60: bool = s7 == (0i128);
+            let s60: bool = s7 == 0i128;
             if s60 {
                 st.v_set(b, s5 as u32, v[59], None);
             }
@@ -8127,34 +8127,34 @@ pub(super) fn RSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T26);
-            let s25: i128 = s10.wrapping_sub((1i128));
-            let s26: i128 = rt::shl_int((1i128), s25);
+            let s25: i128 = s10.wrapping_sub(1i128);
+            let s26: i128 = rt::shl_int(1i128, s25);
             v[27] = b.konst(Width::new(128), (s26) as u128);
             v[28] = b.bin(BinOp::Add, v[24], v[27]);
             v[29] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T27);
-            let s38: i128 = s10.wrapping_sub((1i128));
-            let s39: i128 = rt::shl_int((1i128), s38);
+            let s38: i128 = s10.wrapping_sub(1i128);
+            let s39: i128 = rt::shl_int(1i128, s38);
             v[40] = b.konst(Width::new(128), (s39) as u128);
             v[41] = b.bin(BinOp::Add, v[37], v[40]);
             v[42] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T28);
-            let s51: i128 = s10.wrapping_sub((1i128));
-            let s52: i128 = rt::shl_int((1i128), s51);
+            let s51: i128 = s10.wrapping_sub(1i128);
+            let s52: i128 = rt::shl_int(1i128, s51);
             v[53] = b.konst(Width::new(128), (s52) as u128);
             v[54] = b.bin(BinOp::Add, v[50], v[53]);
             v[55] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T29);
-            let s60: bool = s7 == (0i128);
+            let s60: bool = s7 == 0i128;
             if s60 {
                 st.v_set(b, s5 as u32, v[59], None);
             }
@@ -8175,22 +8175,22 @@ pub(super) fn RSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T31);
-            let s25: i128 = s10.wrapping_sub((1i128));
-            let s26: i128 = rt::shl_int((1i128), s25);
+            let s25: i128 = s10.wrapping_sub(1i128);
+            let s26: i128 = rt::shl_int(1i128, s25);
             v[27] = b.konst(Width::new(128), (s26) as u128);
             v[28] = b.bin(BinOp::Add, v[24], v[27]);
             v[29] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T32);
-            let s34: bool = s7 == (0i128);
+            let s34: bool = s7 == 0i128;
             if s34 {
                 st.v_set(b, s5 as u32, v[33], None);
             }
@@ -8211,22 +8211,22 @@ pub(super) fn RSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T31);
-            let s25: i128 = s10.wrapping_sub((1i128));
-            let s26: i128 = rt::shl_int((1i128), s25);
+            let s25: i128 = s10.wrapping_sub(1i128);
+            let s26: i128 = rt::shl_int(1i128, s25);
             v[27] = b.konst(Width::new(128), (s26) as u128);
             v[28] = b.bin(BinOp::Add, v[24], v[27]);
             v[29] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T32);
-            let s34: bool = s7 == (0i128);
+            let s34: bool = s7 == 0i128;
             if s34 {
                 st.v_set(b, s5 as u32, v[33], None);
             }
@@ -8247,22 +8247,22 @@ pub(super) fn RSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T31);
-            let s25: i128 = s10.wrapping_sub((1i128));
-            let s26: i128 = rt::shl_int((1i128), s25);
+            let s25: i128 = s10.wrapping_sub(1i128);
+            let s26: i128 = rt::shl_int(1i128, s25);
             v[27] = b.konst(Width::new(128), (s26) as u128);
             v[28] = b.bin(BinOp::Add, v[24], v[27]);
             v[29] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T32);
-            let s34: bool = s7 == (0i128);
+            let s34: bool = s7 == 0i128;
             if s34 {
                 st.v_set(b, s5 as u32, v[33], None);
             }
@@ -8283,22 +8283,22 @@ pub(super) fn RSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resul
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T31);
-            let s25: i128 = s10.wrapping_sub((1i128));
-            let s26: i128 = rt::shl_int((1i128), s25);
+            let s25: i128 = s10.wrapping_sub(1i128);
+            let s26: i128 = rt::shl_int(1i128, s25);
             v[27] = b.konst(Width::new(128), (s26) as u128);
             v[28] = b.bin(BinOp::Add, v[24], v[27]);
             v[29] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T32);
-            let s34: bool = s7 == (0i128);
+            let s34: bool = s7 == 0i128;
             if s34 {
                 st.v_set(b, s5 as u32, v[33], None);
             }
@@ -12353,7 +12353,7 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T16);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -12372,7 +12372,7 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             tab::run(b, &mut v, &T39);
             v[75] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T40);
-            let s80: bool = s7 == (0i128);
+            let s80: bool = s7 == 0i128;
             if s80 {
                 st.v_set(b, s5 as u32, v[79], None);
             }
@@ -12393,7 +12393,7 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -12404,7 +12404,7 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             tab::run(b, &mut v, &T43);
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T44);
-            let s44: bool = s7 == (0i128);
+            let s44: bool = s7 == 0i128;
             if s44 {
                 st.v_set(b, s5 as u32, v[43], None);
             }
@@ -12425,7 +12425,7 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -12436,7 +12436,7 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             tab::run(b, &mut v, &T43);
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T44);
-            let s44: bool = s7 == (0i128);
+            let s44: bool = s7 == 0i128;
             if s44 {
                 st.v_set(b, s5 as u32, v[43], None);
             }
@@ -12457,14 +12457,14 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T45);
             v[21] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T46);
-            let s26: bool = s7 == (0i128);
+            let s26: bool = s7 == 0i128;
             if s26 {
                 st.v_set(b, s5 as u32, v[25], None);
             }
@@ -12485,14 +12485,14 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T45);
             v[21] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T46);
-            let s26: bool = s7 == (0i128);
+            let s26: bool = s7 == 0i128;
             if s26 {
                 st.v_set(b, s5 as u32, v[25], None);
             }
@@ -12513,14 +12513,14 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T45);
             v[21] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T46);
-            let s26: bool = s7 == (0i128);
+            let s26: bool = s7 == 0i128;
             if s26 {
                 st.v_set(b, s5 as u32, v[25], None);
             }
@@ -12541,14 +12541,14 @@ pub(super) fn SHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Result
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T45);
             v[21] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T46);
-            let s26: bool = s7 == (0i128);
+            let s26: bool = s7 == 0i128;
             if s26 {
                 st.v_set(b, s5 as u32, v[25], None);
             }
@@ -12620,73 +12620,73 @@ pub(super) fn SQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T47);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T48);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T49);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T50);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T51);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T52);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T53);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T54);
             st.set_qc(b, Some(v[127]));
             tab::run(b, &mut v, &T55);
-            let s136: i128 = s10.wrapping_sub((1i128));
-            let s137: i128 = rt::shl_int((1i128), s136);
+            let s136: i128 = s10.wrapping_sub(1i128);
+            let s137: i128 = rt::shl_int(1i128, s136);
             v[138] = b.konst(Width::new(128), (s137) as u128);
             v[139] = b.bin(BinOp::Add, v[135], v[138]);
             v[140] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T56);
             st.set_qc(b, Some(v[158]));
             tab::run(b, &mut v, &T57);
-            let s167: i128 = s10.wrapping_sub((1i128));
-            let s168: i128 = rt::shl_int((1i128), s167);
+            let s167: i128 = s10.wrapping_sub(1i128);
+            let s168: i128 = rt::shl_int(1i128, s167);
             v[169] = b.konst(Width::new(128), (s168) as u128);
             v[170] = b.bin(BinOp::Add, v[166], v[169]);
             v[171] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T58);
             st.set_qc(b, Some(v[189]));
             tab::run(b, &mut v, &T59);
-            let s198: i128 = s10.wrapping_sub((1i128));
-            let s199: i128 = rt::shl_int((1i128), s198);
+            let s198: i128 = s10.wrapping_sub(1i128);
+            let s199: i128 = rt::shl_int(1i128, s198);
             v[200] = b.konst(Width::new(128), (s199) as u128);
             v[201] = b.bin(BinOp::Add, v[197], v[200]);
             v[202] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T60);
             st.set_qc(b, Some(v[220]));
             tab::run(b, &mut v, &T61);
-            let s229: i128 = s10.wrapping_sub((1i128));
-            let s230: i128 = rt::shl_int((1i128), s229);
+            let s229: i128 = s10.wrapping_sub(1i128);
+            let s230: i128 = rt::shl_int(1i128, s229);
             v[231] = b.konst(Width::new(128), (s230) as u128);
             v[232] = b.bin(BinOp::Add, v[228], v[231]);
             v[233] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T62);
             st.set_qc(b, Some(v[251]));
-            let s256: bool = s7 == (0i128);
+            let s256: bool = s7 == 0i128;
             if s256 {
                 st.v_set(b, s5 as u32, v[254], None);
             }
@@ -12707,41 +12707,41 @@ pub(super) fn SQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T64);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T65);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T66);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T67);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T68);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T69);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T70);
             st.set_qc(b, Some(v[127]));
-            let s132: bool = s7 == (0i128);
+            let s132: bool = s7 == 0i128;
             if s132 {
                 st.v_set(b, s5 as u32, v[130], None);
             }
@@ -12762,41 +12762,41 @@ pub(super) fn SQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T64);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T65);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T66);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T67);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T68);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T69);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T70);
             st.set_qc(b, Some(v[127]));
-            let s132: bool = s7 == (0i128);
+            let s132: bool = s7 == 0i128;
             if s132 {
                 st.v_set(b, s5 as u32, v[130], None);
             }
@@ -12817,25 +12817,25 @@ pub(super) fn SQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T72);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T74);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -12856,25 +12856,25 @@ pub(super) fn SQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T72);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T74);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -12895,25 +12895,25 @@ pub(super) fn SQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T72);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T74);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -12934,25 +12934,25 @@ pub(super) fn SQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T72);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T74);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -13028,73 +13028,73 @@ pub(super) fn SQRSHRUN_asimdshf_N(
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T47);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T75);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T49);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T76);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T51);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T77);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T53);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T78);
             st.set_qc(b, Some(v[127]));
             tab::run(b, &mut v, &T55);
-            let s136: i128 = s10.wrapping_sub((1i128));
-            let s137: i128 = rt::shl_int((1i128), s136);
+            let s136: i128 = s10.wrapping_sub(1i128);
+            let s137: i128 = rt::shl_int(1i128, s136);
             v[138] = b.konst(Width::new(128), (s137) as u128);
             v[139] = b.bin(BinOp::Add, v[135], v[138]);
             v[140] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T79);
             st.set_qc(b, Some(v[158]));
             tab::run(b, &mut v, &T57);
-            let s167: i128 = s10.wrapping_sub((1i128));
-            let s168: i128 = rt::shl_int((1i128), s167);
+            let s167: i128 = s10.wrapping_sub(1i128);
+            let s168: i128 = rt::shl_int(1i128, s167);
             v[169] = b.konst(Width::new(128), (s168) as u128);
             v[170] = b.bin(BinOp::Add, v[166], v[169]);
             v[171] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T80);
             st.set_qc(b, Some(v[189]));
             tab::run(b, &mut v, &T59);
-            let s198: i128 = s10.wrapping_sub((1i128));
-            let s199: i128 = rt::shl_int((1i128), s198);
+            let s198: i128 = s10.wrapping_sub(1i128);
+            let s199: i128 = rt::shl_int(1i128, s198);
             v[200] = b.konst(Width::new(128), (s199) as u128);
             v[201] = b.bin(BinOp::Add, v[197], v[200]);
             v[202] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T81);
             st.set_qc(b, Some(v[220]));
             tab::run(b, &mut v, &T61);
-            let s229: i128 = s10.wrapping_sub((1i128));
-            let s230: i128 = rt::shl_int((1i128), s229);
+            let s229: i128 = s10.wrapping_sub(1i128);
+            let s230: i128 = rt::shl_int(1i128, s229);
             v[231] = b.konst(Width::new(128), (s230) as u128);
             v[232] = b.bin(BinOp::Add, v[228], v[231]);
             v[233] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T82);
             st.set_qc(b, Some(v[251]));
-            let s256: bool = s7 == (0i128);
+            let s256: bool = s7 == 0i128;
             if s256 {
                 st.v_set(b, s5 as u32, v[254], None);
             }
@@ -13115,41 +13115,41 @@ pub(super) fn SQRSHRUN_asimdshf_N(
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T83);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T65);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T84);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T67);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T85);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T69);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T86);
             st.set_qc(b, Some(v[127]));
-            let s132: bool = s7 == (0i128);
+            let s132: bool = s7 == 0i128;
             if s132 {
                 st.v_set(b, s5 as u32, v[130], None);
             }
@@ -13170,41 +13170,41 @@ pub(super) fn SQRSHRUN_asimdshf_N(
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T83);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T65);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T84);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T67);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T85);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T69);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T86);
             st.set_qc(b, Some(v[127]));
-            let s132: bool = s7 == (0i128);
+            let s132: bool = s7 == 0i128;
             if s132 {
                 st.v_set(b, s5 as u32, v[130], None);
             }
@@ -13225,25 +13225,25 @@ pub(super) fn SQRSHRUN_asimdshf_N(
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -13264,25 +13264,25 @@ pub(super) fn SQRSHRUN_asimdshf_N(
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -13303,25 +13303,25 @@ pub(super) fn SQRSHRUN_asimdshf_N(
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -13342,25 +13342,25 @@ pub(super) fn SQRSHRUN_asimdshf_N(
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T73);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -13432,7 +13432,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T47);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13466,7 +13466,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[201] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T103);
             st.set_qc(b, Some(v[219]));
-            let s224: bool = s7 == (0i128);
+            let s224: bool = s7 == 0i128;
             if s224 {
                 st.v_set(b, s5 as u32, v[222], None);
             }
@@ -13487,7 +13487,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13505,7 +13505,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[93] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T110);
             st.set_qc(b, Some(v[111]));
-            let s116: bool = s7 == (0i128);
+            let s116: bool = s7 == 0i128;
             if s116 {
                 st.v_set(b, s5 as u32, v[114], None);
             }
@@ -13526,7 +13526,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13544,7 +13544,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[93] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T110);
             st.set_qc(b, Some(v[111]));
-            let s116: bool = s7 == (0i128);
+            let s116: bool = s7 == 0i128;
             if s116 {
                 st.v_set(b, s5 as u32, v[114], None);
             }
@@ -13565,7 +13565,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13575,7 +13575,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T113);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -13596,7 +13596,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13606,7 +13606,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T113);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -13627,7 +13627,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13637,7 +13637,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T113);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -13658,7 +13658,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13668,7 +13668,7 @@ pub(super) fn SQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T113);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -13740,7 +13740,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T47);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13774,7 +13774,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[201] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T121);
             st.set_qc(b, Some(v[219]));
-            let s224: bool = s7 == (0i128);
+            let s224: bool = s7 == 0i128;
             if s224 {
                 st.v_set(b, s5 as u32, v[222], None);
             }
@@ -13795,7 +13795,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13813,7 +13813,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[93] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T125);
             st.set_qc(b, Some(v[111]));
-            let s116: bool = s7 == (0i128);
+            let s116: bool = s7 == 0i128;
             if s116 {
                 st.v_set(b, s5 as u32, v[114], None);
             }
@@ -13834,7 +13834,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T63);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13852,7 +13852,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[93] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T125);
             st.set_qc(b, Some(v[111]));
-            let s116: bool = s7 == (0i128);
+            let s116: bool = s7 == 0i128;
             if s116 {
                 st.v_set(b, s5 as u32, v[114], None);
             }
@@ -13873,7 +13873,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13883,7 +13883,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -13904,7 +13904,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13914,7 +13914,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -13935,7 +13935,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13945,7 +13945,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -13966,7 +13966,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T71);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -13976,7 +13976,7 @@ pub(super) fn SQSHRUN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -18031,73 +18031,73 @@ pub(super) fn UQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T16);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T75);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T128);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T76);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T129);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T77);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T130);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T78);
             st.set_qc(b, Some(v[127]));
             tab::run(b, &mut v, &T131);
-            let s136: i128 = s10.wrapping_sub((1i128));
-            let s137: i128 = rt::shl_int((1i128), s136);
+            let s136: i128 = s10.wrapping_sub(1i128);
+            let s137: i128 = rt::shl_int(1i128, s136);
             v[138] = b.konst(Width::new(128), (s137) as u128);
             v[139] = b.bin(BinOp::Add, v[135], v[138]);
             v[140] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T79);
             st.set_qc(b, Some(v[158]));
             tab::run(b, &mut v, &T132);
-            let s167: i128 = s10.wrapping_sub((1i128));
-            let s168: i128 = rt::shl_int((1i128), s167);
+            let s167: i128 = s10.wrapping_sub(1i128);
+            let s168: i128 = rt::shl_int(1i128, s167);
             v[169] = b.konst(Width::new(128), (s168) as u128);
             v[170] = b.bin(BinOp::Add, v[166], v[169]);
             v[171] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T80);
             st.set_qc(b, Some(v[189]));
             tab::run(b, &mut v, &T133);
-            let s198: i128 = s10.wrapping_sub((1i128));
-            let s199: i128 = rt::shl_int((1i128), s198);
+            let s198: i128 = s10.wrapping_sub(1i128);
+            let s199: i128 = rt::shl_int(1i128, s198);
             v[200] = b.konst(Width::new(128), (s199) as u128);
             v[201] = b.bin(BinOp::Add, v[197], v[200]);
             v[202] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T81);
             st.set_qc(b, Some(v[220]));
             tab::run(b, &mut v, &T134);
-            let s229: i128 = s10.wrapping_sub((1i128));
-            let s230: i128 = rt::shl_int((1i128), s229);
+            let s229: i128 = s10.wrapping_sub(1i128);
+            let s230: i128 = rt::shl_int(1i128, s229);
             v[231] = b.konst(Width::new(128), (s230) as u128);
             v[232] = b.bin(BinOp::Add, v[228], v[231]);
             v[233] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T82);
             st.set_qc(b, Some(v[251]));
-            let s256: bool = s7 == (0i128);
+            let s256: bool = s7 == 0i128;
             if s256 {
                 st.v_set(b, s5 as u32, v[254], None);
             }
@@ -18118,41 +18118,41 @@ pub(super) fn UQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T83);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T135);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T84);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T136);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T85);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T137);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T86);
             st.set_qc(b, Some(v[127]));
-            let s132: bool = s7 == (0i128);
+            let s132: bool = s7 == 0i128;
             if s132 {
                 st.v_set(b, s5 as u32, v[130], None);
             }
@@ -18173,41 +18173,41 @@ pub(super) fn UQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T83);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T135);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T84);
             st.set_qc(b, Some(v[65]));
             tab::run(b, &mut v, &T136);
-            let s74: i128 = s10.wrapping_sub((1i128));
-            let s75: i128 = rt::shl_int((1i128), s74);
+            let s74: i128 = s10.wrapping_sub(1i128);
+            let s75: i128 = rt::shl_int(1i128, s74);
             v[76] = b.konst(Width::new(128), (s75) as u128);
             v[77] = b.bin(BinOp::Add, v[73], v[76]);
             v[78] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T85);
             st.set_qc(b, Some(v[96]));
             tab::run(b, &mut v, &T137);
-            let s105: i128 = s10.wrapping_sub((1i128));
-            let s106: i128 = rt::shl_int((1i128), s105);
+            let s105: i128 = s10.wrapping_sub(1i128);
+            let s106: i128 = rt::shl_int(1i128, s105);
             v[107] = b.konst(Width::new(128), (s106) as u128);
             v[108] = b.bin(BinOp::Add, v[104], v[107]);
             v[109] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T86);
             st.set_qc(b, Some(v[127]));
-            let s132: bool = s7 == (0i128);
+            let s132: bool = s7 == 0i128;
             if s132 {
                 st.v_set(b, s5 as u32, v[130], None);
             }
@@ -18228,25 +18228,25 @@ pub(super) fn UQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T138);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -18267,25 +18267,25 @@ pub(super) fn UQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T138);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -18306,25 +18306,25 @@ pub(super) fn UQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T138);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -18345,25 +18345,25 @@ pub(super) fn UQRSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
-            let s14: i128 = s10.wrapping_sub((1i128));
-            let s15: i128 = rt::shl_int((1i128), s14);
+            let s14: i128 = s10.wrapping_sub(1i128);
+            let s15: i128 = rt::shl_int(1i128, s14);
             v[16] = b.konst(Width::new(128), (s15) as u128);
             v[17] = b.bin(BinOp::Add, v[13], v[16]);
             v[18] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T87);
             st.set_qc(b, Some(v[36]));
             tab::run(b, &mut v, &T138);
-            let s43: i128 = s10.wrapping_sub((1i128));
-            let s44: i128 = rt::shl_int((1i128), s43);
+            let s43: i128 = s10.wrapping_sub(1i128);
+            let s44: i128 = rt::shl_int(1i128, s43);
             v[45] = b.konst(Width::new(128), (s44) as u128);
             v[46] = b.bin(BinOp::Add, v[42], v[45]);
             v[47] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T88);
             st.set_qc(b, Some(v[65]));
-            let s70: bool = s7 == (0i128);
+            let s70: bool = s7 == 0i128;
             if s70 {
                 st.v_set(b, s5 as u32, v[68], None);
             }
@@ -18435,7 +18435,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (16i128).wrapping_sub(s9);
+            let s10: i128 = 16i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T16);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -18469,7 +18469,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[201] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T121);
             st.set_qc(b, Some(v[219]));
-            let s224: bool = s7 == (0i128);
+            let s224: bool = s7 == 0i128;
             if s224 {
                 st.v_set(b, s5 as u32, v[222], None);
             }
@@ -18490,7 +18490,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -18508,7 +18508,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[93] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T125);
             st.set_qc(b, Some(v[111]));
-            let s116: bool = s7 == (0i128);
+            let s116: bool = s7 == 0i128;
             if s116 {
                 st.v_set(b, s5 as u32, v[114], None);
             }
@@ -18529,7 +18529,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (32i128).wrapping_sub(s9);
+            let s10: i128 = 32i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T25);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -18547,7 +18547,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[93] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T125);
             st.set_qc(b, Some(v[111]));
-            let s116: bool = s7 == (0i128);
+            let s116: bool = s7 == 0i128;
             if s116 {
                 st.v_set(b, s5 as u32, v[114], None);
             }
@@ -18568,7 +18568,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -18578,7 +18578,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -18599,7 +18599,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -18609,7 +18609,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -18630,7 +18630,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -18640,7 +18640,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }
@@ -18661,7 +18661,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             let s7: i128 = s4 as i128;
             let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
-            let s10: i128 = (64i128).wrapping_sub(s9);
+            let s10: i128 = 64i128.wrapping_sub(s9);
             v[11] = st.v_read(b, s6 as u32, 128);
             tab::run(b, &mut v, &T30);
             v[14] = b.konst(Width::new(128), (s10) as u128);
@@ -18671,7 +18671,7 @@ pub(super) fn UQSHRN_asimdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
             v[39] = b.konst(Width::new(128), (s10) as u128);
             tab::run(b, &mut v, &T127);
             st.set_qc(b, Some(v[57]));
-            let s62: bool = s7 == (0i128);
+            let s62: bool = s7 == 0i128;
             if s62 {
                 st.v_set(b, s5 as u32, v[60], None);
             }

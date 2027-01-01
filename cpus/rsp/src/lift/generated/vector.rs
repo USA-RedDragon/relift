@@ -1593,7 +1593,7 @@ pub(super) fn Vrcp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s5: u128 = (w >> 11) & 0x7;
     let s6: u128 = (w >> 21) & 0x7;
     let s7: i128 = s6 as i128;
-    let s8: i128 = (7i128).wrapping_sub(s7);
+    let s8: i128 = 7i128.wrapping_sub(s7);
     let v9 = st.vpr(b, (s2) as u8);
     let v10 = b.lane_imm(LaneKind::Extract, LaneWidth::L16, (s8) as u8, &[v9]);
     let v11 = b.sext(v10, Width::new(32));
@@ -1646,7 +1646,7 @@ pub(super) fn Vrcp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.set_reg(b, "ACCL", v60, None);
     let v61 = st.vpr(b, (s4) as u8);
     let s62: i128 = s5 as i128;
-    let s63: i128 = (7i128).wrapping_sub(s62);
+    let s63: i128 = 7i128.wrapping_sub(s62);
     let v64 = b.extract(v55, 0, Width::new(16));
     let v65 = b.lane_imm(LaneKind::Insert, LaneWidth::L16, (s63) as u8, &[v61, v64]);
     st.set_vpr(b, (s4) as u8, v65, None);
@@ -1666,7 +1666,7 @@ pub(super) fn Vrcpl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s5: u128 = (w >> 11) & 0x7;
     let s6: u128 = (w >> 21) & 0x7;
     let s7: i128 = s6 as i128;
-    let s8: i128 = (7i128).wrapping_sub(s7);
+    let s8: i128 = 7i128.wrapping_sub(s7);
     let v9 = st.vpr(b, (s2) as u8);
     let v10 = b.lane_imm(LaneKind::Extract, LaneWidth::L16, (s8) as u8, &[v9]);
     let v11 = st.reg(b, "DIVDP");
@@ -1725,7 +1725,7 @@ pub(super) fn Vrcpl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     st.set_reg(b, "ACCL", v67, None);
     let v68 = st.vpr(b, (s4) as u8);
     let s69: i128 = s5 as i128;
-    let s70: i128 = (7i128).wrapping_sub(s69);
+    let s70: i128 = 7i128.wrapping_sub(s69);
     let v71 = b.extract(v62, 0, Width::new(16));
     let v72 = b.lane_imm(LaneKind::Insert, LaneWidth::L16, (s70) as u8, &[v68, v71]);
     st.set_vpr(b, (s4) as u8, v72, None);
@@ -1745,7 +1745,7 @@ pub(super) fn Vrcph(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s5: u128 = (w >> 11) & 0x7;
     let s6: u128 = (w >> 21) & 0x7;
     let s7: i128 = s6 as i128;
-    let s8: i128 = (7i128).wrapping_sub(s7);
+    let s8: i128 = 7i128.wrapping_sub(s7);
     let v9 = st.vpr(b, (s2) as u8);
     let v10 = b.lane_imm(LaneKind::Extract, LaneWidth::L16, (s8) as u8, &[v9]);
     let v11 = st.reg(b, "DIVOUT");
@@ -1758,7 +1758,7 @@ pub(super) fn Vrcph(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     st.set_reg(b, "DIVIN", v10, None);
     let v16 = st.vpr(b, (s4) as u8);
     let s17: i128 = s5 as i128;
-    let s18: i128 = (7i128).wrapping_sub(s17);
+    let s18: i128 = 7i128.wrapping_sub(s17);
     let v19 = b.lane_imm(LaneKind::Insert, LaneWidth::L16, (s18) as u8, &[v16, v11]);
     st.set_vpr(b, (s4) as u8, v19, None);
     Ok(())
@@ -1780,8 +1780,8 @@ pub(super) fn Vmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v8 = st.permute(b, v7, s6);
     st.set_reg(b, "ACCL", v8, None);
     let s9: i128 = s5 as i128;
-    let s10: i128 = (7i128).wrapping_sub(s9);
-    let s11: i128 = (16i128).wrapping_mul(s10);
+    let s10: i128 = 7i128.wrapping_sub(s9);
+    let s11: i128 = 16i128.wrapping_mul(s10);
     let s12: u128 = rt::shl(0xffffu128, s11, 128);
     let v13 = st.vpr(b, (s4) as u8);
     let v14 = b.konst(Width::new(128), s12);
@@ -1803,7 +1803,7 @@ pub(super) fn Vrsq(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s5: u128 = (w >> 11) & 0x7;
     let s6: u128 = (w >> 21) & 0x7;
     let s7: i128 = s6 as i128;
-    let s8: i128 = (7i128).wrapping_sub(s7);
+    let s8: i128 = 7i128.wrapping_sub(s7);
     let v9 = st.vpr(b, (s2) as u8);
     let v10 = b.lane_imm(LaneKind::Extract, LaneWidth::L16, (s8) as u8, &[v9]);
     let v11 = b.sext(v10, Width::new(32));
@@ -1860,7 +1860,7 @@ pub(super) fn Vrsq(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.set_reg(b, "ACCL", v65, None);
     let v66 = st.vpr(b, (s4) as u8);
     let s67: i128 = s5 as i128;
-    let s68: i128 = (7i128).wrapping_sub(s67);
+    let s68: i128 = 7i128.wrapping_sub(s67);
     let v69 = b.extract(v60, 0, Width::new(16));
     let v70 = b.lane_imm(LaneKind::Insert, LaneWidth::L16, (s68) as u8, &[v66, v69]);
     st.set_vpr(b, (s4) as u8, v70, None);
@@ -1880,7 +1880,7 @@ pub(super) fn Vrsql(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s5: u128 = (w >> 11) & 0x7;
     let s6: u128 = (w >> 21) & 0x7;
     let s7: i128 = s6 as i128;
-    let s8: i128 = (7i128).wrapping_sub(s7);
+    let s8: i128 = 7i128.wrapping_sub(s7);
     let v9 = st.vpr(b, (s2) as u8);
     let v10 = b.lane_imm(LaneKind::Extract, LaneWidth::L16, (s8) as u8, &[v9]);
     let v11 = st.reg(b, "DIVDP");
@@ -1943,7 +1943,7 @@ pub(super) fn Vrsql(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     st.set_reg(b, "ACCL", v72, None);
     let v73 = st.vpr(b, (s4) as u8);
     let s74: i128 = s5 as i128;
-    let s75: i128 = (7i128).wrapping_sub(s74);
+    let s75: i128 = 7i128.wrapping_sub(s74);
     let v76 = b.extract(v67, 0, Width::new(16));
     let v77 = b.lane_imm(LaneKind::Insert, LaneWidth::L16, (s75) as u8, &[v73, v76]);
     st.set_vpr(b, (s4) as u8, v77, None);
@@ -1963,7 +1963,7 @@ pub(super) fn Vrsqh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let s5: u128 = (w >> 11) & 0x7;
     let s6: u128 = (w >> 21) & 0x7;
     let s7: i128 = s6 as i128;
-    let s8: i128 = (7i128).wrapping_sub(s7);
+    let s8: i128 = 7i128.wrapping_sub(s7);
     let v9 = st.vpr(b, (s2) as u8);
     let v10 = b.lane_imm(LaneKind::Extract, LaneWidth::L16, (s8) as u8, &[v9]);
     let v11 = st.reg(b, "DIVOUT");
@@ -1976,7 +1976,7 @@ pub(super) fn Vrsqh(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     st.set_reg(b, "DIVIN", v10, None);
     let v16 = st.vpr(b, (s4) as u8);
     let s17: i128 = s5 as i128;
-    let s18: i128 = (7i128).wrapping_sub(s17);
+    let s18: i128 = 7i128.wrapping_sub(s17);
     let v19 = b.lane_imm(LaneKind::Insert, LaneWidth::L16, (s18) as u8, &[v16, v11]);
     st.set_vpr(b, (s4) as u8, v19, None);
     Ok(())
@@ -2237,10 +2237,10 @@ pub(super) fn Mtc2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v8 = b.zext(v7, Width::new(128));
     let v9 = b.konst(Width::new(128), 112u128);
     let v10 = b.bin(BinOp::Shl, v8, v9);
-    let s11: i128 = (8i128).wrapping_mul(s5);
+    let s11: i128 = 8i128.wrapping_mul(s5);
     let v12 = b.konst(Width::new(128), (s11) as u128);
     let v13 = b.bin(BinOp::LShr, v10, v12);
-    let s14: i128 = (8i128).wrapping_mul(s5);
+    let s14: i128 = 8i128.wrapping_mul(s5);
     let s15: u128 = rt::lshr(0xffff0000000000000000000000000000u128, s14);
     let v16 = st.vpr(b, (s2) as u8);
     let v17 = b.konst(Width::new(128), s15);
