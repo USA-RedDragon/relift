@@ -188,11 +188,12 @@ fn run_image(name: &str, mode: &str, bytes: &[u8], stop: Option<&str>) {
         .output()
         .unwrap();
     let log = String::from_utf8_lossy(&out.stderr);
-    if mode == "native"
-        && out.status.code() == Some(70)
-        && (log.contains("native-x64-feature") || log.contains("native-x64-profile:"))
-    {
-        relift_build::skip_test(&format!("native PS4 host requirements: {log}"));
+    if let ("native", Some(reason)) = (mode, stop) {
+        assert_eq!(
+            super::orbis_profile::native_profile_refusal(&out).as_deref(),
+            Some(reason),
+            "{out:?}"
+        );
     } else if let Some(reason) = stop {
         assert!(!out.status.success() && log.contains(reason), "{out:?}");
     } else {
@@ -209,7 +210,8 @@ fn ps4_compute_lifted() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn ps4_compute_native() {
-    run("ps4-cs-native", "native", None, false, None);
+    let refusal = (!std::is_x86_feature_detected!("sse4a")).then_some("missing SSE4a");
+    run("ps4-cs-native", "native", None, false, refusal);
 }
 
 #[test]
