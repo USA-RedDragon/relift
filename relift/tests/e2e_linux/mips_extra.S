@@ -293,7 +293,12 @@ _start:
     attributes SYS_setxattr, SYS_getxattr, SYS_listxattr, SYS_removexattr, 0
     attributes SYS_lsetxattr, SYS_lgetxattr, SYS_llistxattr, SYS_lremovexattr, 0
     attributes SYS_fsetxattr, SYS_fgetxattr, SYS_flistxattr, SYS_fremovexattr, 1
-    move $4, $16
+    addiu $4, $zero, -1
+    addiu $2, $zero, SYS_syncfs
+    syscall
+    check $7, 1
+    check $2, 9
+    addiu $4, $zero, 1
     call SYS_syncfs
     move $4, $16
     move $5, $16
