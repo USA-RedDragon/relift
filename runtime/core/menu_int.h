@@ -282,6 +282,8 @@ typedef struct rl_menu_presenter {
     bool (*live_backdrop)(void);
 } rl_menu_presenter;
 
+/** @brief Whether the Controls page has bindings for this player. */
+bool rl_menu_has_player(int player);
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */
 extern const rl_menu_presenter rl_menu_default_presenter;
 /** @brief The approved license page, even when a game skins the other settings pages. */

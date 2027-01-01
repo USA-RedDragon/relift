@@ -1258,6 +1258,35 @@ static row *controls_leading(row *r, enum kind kind, const char *title)
     return r;
 }
 
+typedef struct {
+    char port[16];
+    char prefix[32];
+} player_bindings;
+
+static player_bindings bindings_for(int player)
+{
+    player_bindings b;
+    const char *first = player == 1 ? rl_ports_first_pad() : NULL;
+    if (first)
+        snprintf(b.port, sizeof b.port, "%s", first);
+    else
+        snprintf(b.port, sizeof b.port, "p%d", player);
+    snprintf(b.prefix, sizeof b.prefix, "bind.%s.", b.port);
+    return b;
+}
+
+bool rl_menu_has_player(int player)
+{
+    player_bindings b = bindings_for(player);
+    size_t count = rl_settings_count();
+    for (size_t i = 0; i < count; i++) {
+        const rl_setting_def *d = rl_settings_def_at(i);
+        if (d && !strncmp(d->key, b.prefix, strlen(b.prefix)))
+            return true;
+    }
+    return false;
+}
+
 static int controls_rows(row *rows, int max)
 {
     int k = 0;
@@ -1296,9 +1325,7 @@ static int controls_rows(row *rows, int max)
     }
     unsigned wm = words_model();
     size_t count = rl_settings_count();
-    char port_id[16], prefix[32];
-    snprintf(port_id, sizeof port_id, "p%d", g.player);
-    snprintf(prefix, sizeof prefix, "bind.%s.", port_id);
+    player_bindings b = bindings_for(g.player);
     for (uint32_t i = 0; i < g.nextras && k < max; i++)
         if (g.extras[i].page && !strcmp(g.extras[i].page, "Controls") && g.extras[i].order < 0) {
             row *r = &rows[k++];
@@ -1325,9 +1352,9 @@ static int controls_rows(row *rows, int max)
     }
     for (size_t i = 0; i < count && k < max; i++) {
         const rl_setting_def *d = rl_settings_def_at(i);
-        if (!d || strncmp(d->key, prefix, strlen(prefix)))
+        if (!d || strncmp(d->key, b.prefix, strlen(b.prefix)))
             continue;
-        const char *id = d->key + strlen(prefix);
+        const char *id = d->key + strlen(b.prefix);
         /* one row for an axis's two halves */
         size_t idn = strlen(id);
         if (idn > 2 && (id[idn - 1] == '-' || id[idn - 1] == '+'))
@@ -1337,7 +1364,7 @@ static int controls_rows(row *rows, int max)
         r->kind = K_BIND;
         r->d = d;
         r->col = 0;
-        if (!rl_ports_control_label(port_id, id, r->title, sizeof r->title))
+        if (!rl_ports_control_label(b.port, id, r->title, sizeof r->title))
             control_word(id, r->title, sizeof r->title);
         binding_words(wm, rl_setting_binding(d->key), r->sub, sizeof r->sub, r->sub2, sizeof r->sub2);
     }
@@ -1837,12 +1864,11 @@ static void activate(const row *r, int index)
                 g.scroll = 0;
             }
         } else if (!strcmp(r->id, "reset_player")) {
-            char prefix[32];
-            snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
+            player_bindings b = bindings_for(g.player);
             size_t n = rl_settings_count();
             for (size_t i = 0; i < n; i++) {
                 const rl_setting_def *d = rl_settings_def_at(i);
-                if (d && !strncmp(d->key, prefix, strlen(prefix)))
+                if (d && !strncmp(d->key, b.prefix, strlen(b.prefix)))
                     queue(d->key, NULL, false);
                 if (g.ntodo == PENDING_MAX) {
                     pthread_mutex_unlock(&g.lock);
@@ -2984,16 +3010,8 @@ void rl_menu_nav(int nav)
                 queue(spin->key, nav == RL_MENU_LEFT ? "false" : "true", false);
             else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_TABS) {
                 int p = g.player + (nav == RL_MENU_LEFT ? -1 : 1);
-                char key[32];
-                snprintf(key, sizeof key, "bind.p%d.", p);
-                size_t cnt = rl_settings_count();
-                for (size_t i = 0; i < cnt; i++) {
-                    const rl_setting_def *s = rl_settings_def_at(i);
-                    if (s && !strncmp(s->key, key, strlen(key))) {
-                        g.player = p;
-                        break;
-                    }
-                }
+                if (rl_menu_has_player(p))
+                    g.player = p;
             } else if (nav == RL_MENU_LEFT && !portrait() && !g.compact) {
                 /* the left column, then the pages */
                 if (r && two && r->x > rows[0].x + 10) {
@@ -3156,12 +3174,11 @@ void rl_menu_capture(const char *token)
             return;
         }
         if (!strncmp(token, "gamepad", 7)) {
-            char prefix[32];
-            snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
+            player_bindings b = bindings_for(g.player);
             size_t count = rl_settings_count();
             for (size_t i = 0; i < count; i++) {
                 const rl_setting_def *d = rl_settings_def_at(i);
-                if (!d || strncmp(d->key, prefix, strlen(prefix)) || !strcmp(d->key, g.capture_key))
+                if (!d || strncmp(d->key, b.prefix, strlen(b.prefix)) || !strcmp(d->key, g.capture_key))
                     continue;
                 char other[sizeof g.todo[0].val];
                 const char *cur = rl_setting_binding(d->key);

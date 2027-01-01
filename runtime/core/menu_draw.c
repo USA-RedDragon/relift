@@ -1089,15 +1089,7 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
         float px = x;
         int players = 0;
         for (int p = 1; p <= 8; p++) {
-            char key[32];
-            snprintf(key, sizeof key, "bind.p%d.", p);
-            size_t n = rl_settings_count();
-            bool any = false;
-            for (size_t i = 0; i < n && !any; i++) {
-                const rl_setting_def *s = rl_settings_def_at(i);
-                any = s && !strncmp(s->key, key, strlen(key));
-            }
-            if (!any)
+            if (!rl_menu_has_player(p))
                 continue;
             players++;
             char lab[16];

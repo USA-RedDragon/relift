@@ -2613,6 +2613,48 @@ static float mid(const float *b, int axis) { return axis ? (b[1] + b[3]) / 2 : (
 
 static bool inside_box(const float *b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; }
 
+TEST(menu_controls_follow_the_first_declared_pad)
+{
+    static const rl_control_decl controls[] = {
+        { "a", RL_CONTROL_BUTTON, "gamepad:east,key:x", "Action A" },
+        { "b", RL_CONTROL_BUTTON, "gamepad:south,key:z", "Action B" },
+    };
+    static const char *const ids[] = { "pad", "pad1", "p1" };
+    for (size_t i = 0; i < sizeof ids / sizeof ids[0]; ++i) {
+        const rl_port_decl port = { ids[i], "pad", 2, controls };
+        g_fresh_port = &port;
+        fresh(false, ids[i]);
+        rl_menu_controls_info info = controls_page(390, 844, 0.36f, true, NULL);
+        CHECK(find("Action A") >= 0 && find("Action B") >= 0);
+        CHECK(info.first_row[2] > info.first_row[0]);
+        float x = mid(info.first_row, 0), y = mid(info.first_row, 1);
+        rl_menu_pointer(0, x, y);
+        rl_menu_pointer(2, x, y);
+        CHECK(rl_menu_capturing());
+        rl_menu_capture("gamepad:south");
+        char a[32], b[32];
+        snprintf(a, sizeof a, "bind.%s.a", ids[i]);
+        snprintf(b, sizeof b, "bind.%s.b", ids[i]);
+        CHECK(!strcmp(rl_setting_binding(a), "key:x,gamepad:south"));
+        CHECK(!strcmp(rl_setting_binding(b), "key:z"));
+        rl_menu_pointer(0, x, y);
+        rl_menu_pointer(2, x, y);
+        CHECK(rl_menu_capturing());
+        rl_menu_nav(RL_MENU_CLEAR);
+        CHECK(!rl_menu_capturing());
+        CHECK(!*rl_setting_binding(a));
+        int reset = find("Reset player 1");
+        CHECK(reset >= 0);
+        for (int j = 0; j < 10 && rl_menu_test_focus() != reset; j++)
+            rl_menu_nav(RL_MENU_DOWN);
+        CHECK_EQ(rl_menu_test_focus(), reset);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK(!strcmp(rl_setting_binding(a), controls[0].defaults));
+        CHECK(!strcmp(rl_setting_binding(b), controls[1].defaults));
+        cleanup();
+    }
+}
+
 TEST(menu_controls_use_declared_labels_and_load_bindings_by_id)
 {
     char label[] = "Left stick horizontal";
