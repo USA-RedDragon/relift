@@ -616,9 +616,15 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gpu-amdgpu",
-        why: "AMD GCN and RDNA shader microcode: per-generation ISA tables, decoder and LLVM-style disassembler checked against llvm-mc, plus SPIR-V lowering using relift-gpu-nv's module builder and relift-gpu-softfloat's finite FP64 emitter; its lowering tests run on relift-gpu-spvi",
+        why: "AMD GCN and RDNA shader microcode: per-generation ISA tables, decoder and LLVM-style disassembler checked against llvm-mc, plus SPIR-V lowering using relift-gpu-nv's module builder and relift-gpu-softfloat's finite FP64 emitter; its lowering tests run on relift-gpu-spvi and decode compressed trigonometric tables with zstd",
         normal: &["relift-gpu-nv", "relift-gpu-softfloat"],
-        dev: &["relift-cache", "relift-gpu-spvi", "relift-proc", "sha2"],
+        dev: &[
+            "relift-cache",
+            "relift-gpu-spvi",
+            "relift-proc",
+            "sha2",
+            "zstd",
+        ],
         build: NONE,
     },
     Charter {
@@ -2596,12 +2602,13 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-supervision",
-        why: "the Supervision guest: the 65SC02 frontend under the console's map and a cartridge's code lifted and emitted as one unit per window bank and one for the fixed region, dispatched by the bank shown at run time, and one for the interrupt entries, over the C emitter, for the runtime's Supervision run layer",
+        why: "the Supervision guest: the 65SC02 frontend under the console's map and a cartridge's code lifted and emitted as one unit per window bank and one for the fixed region, dispatched by the bank shown at run time, one for the interrupt entries and versioned RAM code through relift-ramcode, over the C emitter, for the runtime's Supervision run layer",
         normal: &[
             "relift-cpu-mos6502",
             "relift-emit",
             "relift-guest",
             "relift-ir",
+            "relift-ramcode",
             "relift-supervision-analyze",
         ],
         dev: NONE,
@@ -3316,7 +3323,7 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-orbis-stage",
-        why: "the PS4 and PS5 command stage, over the shared Orbis loader and x86-64 lifter",
+        why: "the PS4 and PS5 command stage, over the shared Orbis loader and x86-64 lifter; its checked math tests locate clang through relift-build",
         normal: &[
             "relift-cache",
             "relift-emit",
@@ -3334,7 +3341,7 @@ const CHARTERS: &[Charter] = &[
             "sha2",
             "toml",
         ],
-        dev: NONE,
+        dev: &["relift-build"],
         build: NONE,
     },
     Charter {
