@@ -323,6 +323,12 @@ opt-level = 2
 [profile.dev.package.relift-analyze]
 opt-level = 2
 
+[profile.dev.package.relift-cpu-arm32-analyze]
+opt-level = 2
+
+[profile.dev.package.relift-emit]
+opt-level = 2
+
 [profile.dev.package.relift-gb-analyze]
 opt-level = 3
 
