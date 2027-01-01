@@ -180,6 +180,8 @@ int t_run_staged_exe(const char *test);
 #if defined(__linux__) && !defined(__ANDROID__)
 /** @brief Read through EOF, returning zero or an errno. The caller frees even a partial buffer on failure. */
 int t_read_pipe(FILE *f, char **text, size_t *len);
+/** @brief Name the test environment keys relevant to an Xid mismatch without printing their values. */
+void t_xid_environment(void);
 #endif
 
 /** @brief One test's run, for laying a GPU fault in the kernel log to it: its index, child and wall times (s). */

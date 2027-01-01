@@ -104,6 +104,7 @@ TEST(runner_fails_a_test_that_faulted_the_gpu_even_if_it_skipped)
             if (len)
                 fwrite(out, 1, len, stderr);
             fputc('\n', stderr);
+            t_xid_environment();
         }
         free(out);
         CHECK(ok);

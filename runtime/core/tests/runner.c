@@ -780,8 +780,8 @@ static const char *xid_method_name(unsigned cls, unsigned off)
     }
 }
 
-int t_xid_attribute(const char *log, const char *comm, const t_span *spans, int n, char *why, size_t why_len,
-                    const char **next)
+static int xid_attribute(const char *log, const char *comm, const t_span *spans, int n, char *why, size_t why_len,
+                         const char **next, bool *unmatched)
 {
     *next = NULL;
     for (const char *line = log; line && *line;) {
@@ -812,8 +812,19 @@ int t_xid_attribute(const char *log, const char *comm, const t_span *spans, int 
         for (int i = 0; i < n && hit < 0 && ours; i++)
             if (at >= spans[i].start && at <= spans[i].end + 2.0)
                 hit = i;
-        if (hit < 0)
+        if (hit < 0) {
+            if (unmatched && !*unmatched) {
+                *unmatched = true;
+                fprintf(stderr, "unmatched NVIDIA Xid: time=%.9f pid=%ld name=%.*s comm=%s\n", at, pid,
+                        nm ? (int)strcspn(nm + 5, ", ") : 0, nm ? nm + 5 : "", comm ? comm : "");
+                int i = 0;
+                while (i + 1 < n && spans[i + 1].start <= at)
+                    i++;
+                if (i < n)
+                    fprintf(stderr, "  span pid=%ld start=%.9f end=%.9f\n", spans[i].pid, spans[i].start, spans[i].end);
+            }
             continue;
+        }
         unsigned xid = 0, cls = 0, off = 0, data = 0, code = 0;
         const char *k = strstr(x, "): ");
         if (k)
@@ -834,7 +845,24 @@ int t_xid_attribute(const char *log, const char *comm, const t_span *spans, int 
     return -1;
 }
 
+int t_xid_attribute(const char *log, const char *comm, const t_span *spans, int n, char *why, size_t why_len,
+                    const char **next)
+{
+    return xid_attribute(log, comm, spans, n, why, why_len, next, NULL);
+}
+
 #if defined(__linux__) && !defined(__ANDROID__)
+void t_xid_environment(void)
+{
+    extern char **environ;
+    fputs("  Xid environment:", stderr);
+    for (char **v = environ; *v; v++) {
+        if (!strncmp(*v, "RELIFT_TEST_", 12) || !strncmp(*v, "RELIFT_XID_", 11) || !strncmp(*v, "TMPDIR=", 7))
+            fprintf(stderr, " %.*s", (int)strcspn(*v, "="), *v);
+    }
+    fputc('\n', stderr);
+}
+
 int t_read_pipe(FILE *f, char **text, size_t *len)
 {
     size_t cap = 65536;
@@ -929,10 +957,11 @@ static int xid_check(const t_span *spans, int n, t_outcome *result, double start
     if (!*reason && !*comm && log && strstr(log, "NVRM: Xid"))
         snprintf(reason, sizeof reason, "cannot match Xid names without /proc/self/comm");
     int newly = 0;
+    bool unmatched = false;
     for (const char *at = log; at && *at;) {
         char why[512];
         const char *next;
-        int i = t_xid_attribute(at, comm, spans, n, why, sizeof why, &next);
+        int i = xid_attribute(at, comm, spans, n, why, sizeof why, &next, &unmatched);
         if (i < 0)
             break;
         fprintf(stderr, "FAIL %s faulted the GPU: %s\n", g_tests[spans[i].test].name, why);
@@ -943,6 +972,8 @@ static int xid_check(const t_span *spans, int n, t_outcome *result, double start
         at = next;
     }
     free(log);
+    if (unmatched)
+        t_xid_environment();
     if (*reason)
         newly += xid_incomplete(custom, n, result, skipped, reason);
     return newly;

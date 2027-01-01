@@ -104,6 +104,13 @@ if [ "$(uname -s)" = Linux ] && [ -r /proc/self/comm ]; then
     cmp "$work/want" "$work/bad-log"
     PATH="$work/missing" "$runner" runner_results_probe_pass 2>"$work/no-journal.err"
     grep -F 'GPU fault check incomplete: journalctl exited with status 127' "$work/no-journal.err"
+    TMPDIR="$work" RELIFT_TEST_DIAG=private-value RELIFT_XID_DIAG=private-value UNRELATED_DIAG=private-value \
+        RELIFT_TEST_KLOG='printf "1.25 k: NVRM: Xid (PCI:0000:01:00): 69, pid=1, name=elsewhere,\n" && :' \
+        "$runner" runner_results_probe_pass 2>"$work/unmatched"
+    grep -F 'unmatched NVIDIA Xid: time=1.250000000 pid=1 name=elsewhere comm=' "$work/unmatched"
+    grep -E 'span pid=[0-9]+ start=[0-9]+\.[0-9]+ end=[0-9]+\.[0-9]+' "$work/unmatched"
+    for key in RELIFT_TEST_DIAG RELIFT_XID_DIAG TMPDIR; do grep -qw "$key" "$work/unmatched"; done
+    if grep -Eq 'private-value|UNRELATED_DIAG' "$work/unmatched"; then exit 1; fi
     rc=0
     RELIFT_XID_TEST_LOG="$work/log" RELIFT_TEST_KLOG='IFS= read -r xid < "$RELIFT_XID_TEST_LOG" && printf "%s\n" "$xid" && :' \
         RELIFT_TEST_RESULT_FILE="$work/xid" "$runner" runner_xid_probe_passes_slowly || rc=$?
