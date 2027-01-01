@@ -51,7 +51,7 @@ jobs:
       - name: Set up the WASI ownership tools
         run: |
           scripts/ci/install-zig.sh
-          scripts/ci/apt-install.sh clang llvm llvm-dev
+          scripts/ci/apt-install.sh clang llvm llvm-dev libsdl3-dev
       - name: Audit NVN worker safety and publication (Zig 0.17.1 and LLVM 18–23)
         run: PATH="$(llvm-config --bindir):$PATH" runtime/guests/switch/nvn/check.sh --static
       - name: Core names no guest OS or CPU; Vulkan types hold the guest layout
