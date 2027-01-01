@@ -18,7 +18,7 @@ function page(AudioContext = Audio, events = {}, clock = {}) {
         })});
         return elements.get(name);
     }});
-    const host = { document, AudioContext, URL, Blob, clearInterval, setInterval, navigator:{}, location:new URL('file:///viewer'), performance,
+    const host = { document, AudioContext, URL, Blob, clearInterval, setInterval, clearTimeout, setTimeout, navigator:{}, location:new URL('file:///viewer'), performance,
         crossOriginIsolated:true, requestAnimationFrame() {}, cancelAnimationFrame() {}, addEventListener(type, callback) { (events[type] ??= []).push(callback); },
         resumeControls:{}, gameMenu:{}, noticePicker:{}, window:new EventTarget(), TextEncoder, console,
         Worker:class { constructor() { w=this; } postMessage(m) { this.sent=m; } terminate() {} },
@@ -27,7 +27,7 @@ function page(AudioContext = Audio, events = {}, clock = {}) {
     runInNewContext(main, host);
     // Saving is orthogonal to PCM delivery; do not require IndexedDB in Node.
     host.programData = async () => undefined;
-    return async bytes => { await host.stream(bytes, 'program', []); w.run = host.run; return w; };
+    return async bytes => { await host.stream(bytes, 'program', []); w.run = host.run; w.host = host; return w; };
 }
 const played = [];
 class Audio {
@@ -39,7 +39,7 @@ class Audio {
         return {rate, data, duration: frames/rate, getChannelData(c) { return data[c]; }};
     }
     createBufferSource() {
-        return {connect(target) { this.target = target; }, start(t) { this.t=t; played.push(this); }};
+        return {playbackRate: {value: 1}, stop(t) { this.stopped = true; this.until = t; }, connect(target) { this.target = target; }, start(t) { this.t=t; played.push(this); }};
     }
 }
 function packet(rate=32728) {
@@ -60,6 +60,25 @@ test('fractional timing can request input between display refreshes', async () =
     assert.equal(Atomics.load(ctl, 0), 1);
     tick(performance.now() + 200);
     assert.equal(Atomics.load(ctl, 0), 2);
+});
+test('convert guest packets to the default device rate', async () => {
+    const rates = [];
+    const w = await page(class extends Audio {
+        constructor({sampleRate}) {
+            super();
+            rates.push(sampleRate);
+            this.sampleRate = sampleRate ?? 48000;
+        }
+    })();
+    for (const rate of [44100, 48000, 44100]) {
+        const audio = new ArrayBuffer(8 + 4 * rate / 50);
+        new Uint8Array(audio).set(new Uint8Array(packet(rate)));
+        w.onmessage({data:{audio}});
+        const {buffer} = played.pop();
+        assert.equal(buffer.rate, 48000);
+        assert.ok(Math.abs(buffer.data[0].length - buffer.rate / 50) <= 1);
+    }
+    assert.deepEqual(rates, [undefined]);
 });
 test('page schedules signed stereo at guest rate with no gap', async () => {
     played.length = 0;
@@ -112,6 +131,173 @@ test('autoplay suspension drops stale packets and unlocks on gesture', async () 
     w.onmessage({data:{audio:packet()}});
     assert.equal(played.length, 1);
 });
+test('opening the device uses the same budget as waiting for it', async () => {
+    let now = 0;
+    const w = await page(class extends Audio {
+        constructor() { super(); now = 110; this.state = 'suspended'; }
+    }, {}, {performance:{now: () => now}})();
+    w.onmessage({data:{audio:packet()}});
+    w.onmessage({data:{want:true, paced:true}});
+    assert.equal(Atomics.load(new Int32Array(w.sent.sab), 0), 1);
+    assert.equal(w.host.window.relift.audioBeforeStart, 2);
+});
+for (const state of ['ready', 'late', 'blocked', 'hidden']) {
+    test(`first packet on a cold device: ${state}`, async () => {
+        played.length = 0;
+        let tick, now = 0;
+        const ctx = new Audio();
+        ctx.state = 'suspended';
+        const w = await page(class { constructor() { return ctx; } }, {}, {
+            requestAnimationFrame(f) { tick = f; }, performance:{now: () => now},
+        })();
+        const ctl = new Int32Array(w.sent.sab);
+        w.onmessage({data:{audio:packet()}});
+        w.onmessage({data:{want:true, paced:true}});
+        tick(now = 10);
+        assert.equal(Atomics.load(ctl, 0), 0);
+        assert.equal(played.length, 0);
+        if (state === 'hidden') {
+            w.host.document.hidden = true;
+            w.host.document.dispatchEvent(new Event('visibilitychange'));
+            w.host.document.hidden = false;
+        }
+        if (state !== 'blocked') ctx.state = 'running';
+        tick(now = state === 'ready' || state === 'hidden' ? 30 : 150);
+        assert.equal(Atomics.load(ctl, 0), 1);
+        assert.equal(Atomics.load(ctl, 3), 2);
+        assert.equal(w.host.window.relift.audioBeforeStart, state === 'ready' ? 0 : 2);
+        assert.equal(played.length, Number(state === 'ready'));
+        w.onmessage({data:{audio:packet()}});
+        w.onmessage({data:{want:true, paced:true}});
+        assert.equal(Atomics.load(ctl, 0), 2);
+        assert.equal(Atomics.load(ctl, 3), 0);
+        assert.equal(played.length, Number(state === 'ready') + Number(state !== 'blocked'));
+        assert.equal(w.host.window.relift.audioDropped, 0);
+    });
+}
+const block = new ArrayBuffer(8 + 160 * 4);
+new Uint8Array(block).set(new Uint8Array(packet(8000)));
+for (const skew of [-0.004, 0, 0.004]) {
+    test(`ten minutes of audio with clock skew ${skew} and bounded stall recovery`, async () => {
+        played.length = 0;
+        const ctx = new Audio();
+        const w = await page(class { constructor() { return ctx; } })();
+        const ctl = new Int32Array(w.sent.sab);
+        let end, previous = 1, low = 1, high = 1, peak = 0, sent = 0, gaps = 0;
+        for (let i = 0; i < 30000; i++) {
+            const burst = !skew && i % 5000 >= 1000 && i % 5000 < 1010;
+            if (!burst) ctx.currentTime += 0.02 * (1 + skew);
+            w.onmessage({data:{audio:block}});
+            w.onmessage({data:{want:true, paced:true}});
+            assert.equal(Atomics.load(ctl, 0), i + 1);
+            const source = played.pop();
+            if (!source) continue;
+            assert.equal(source.playbackRate.value, 1);
+            const rate = w.host.window.relift.audioRatio ?? 1;
+            sent += source.buffer.data[0].length * rate;
+            low = Math.min(low, rate);
+            high = Math.max(high, rate);
+            if (end !== undefined && Math.abs(source.t - end) > 1e-8) gaps++;
+            end = source.t + source.buffer.duration;
+            peak = Math.max(peak, end - ctx.currentTime);
+            assert.ok(Math.abs(rate - previous) < 0.001);
+            if (!skew && i < 1000) assert.equal(rate, 1);
+            previous = rate;
+        }
+        assert.ok(Math.abs(sent - 600 * 8000) < 1, `source frames covered: ${sent}`);
+        assert.ok(Math.abs(sent - 600 * 8000 - w.host.window.relift.audioPhase) < 1e-4);
+        assert.equal(gaps, 0);
+        assert.ok(low >= 0.995 && high <= (skew ? 1.005 : 1.01) && peak < 0.3);
+        assert.ok(end - ctx.currentTime < 0.125);
+    });
+}
+test('one 300 ms stall recovers smoothly with less than 150 ms left at 23 seconds', async () => {
+    played.length = 0;
+    const ctx = new Audio();
+    const w = await page(class { constructor() { return ctx; } })();
+    let peak = 1, previous = 1, falling = false, end;
+    for (let i = 0; i < 2000; i++) {
+        if (i === 1) ctx.currentTime += 0.3;
+        if (i > 15) ctx.currentTime += 0.02;
+        w.onmessage({data:{audio:block}});
+        const source = played.pop();
+        assert.equal(source.t, i < 2 ? ctx.currentTime + 0.04 : end);
+        end = source.until;
+        const ratio = w.host.window.relift.audioRatio;
+        if (ratio < previous) falling = true;
+        if (falling) assert.ok(ratio <= previous);
+        assert.ok(Math.abs(ratio - previous) < 0.001);
+        if (i > 1165) assert.ok(end - ctx.currentTime < 0.15);
+        peak = Math.max(peak, ratio);
+        previous = ratio;
+    }
+    assert.equal(peak, 1.01);
+    assert.equal(w.host.window.relift.audioDropped, 0);
+});
+test('interpolation carries the previous stereo pair across packet boundaries', async () => {
+    played.length = 0;
+    const ctx = new Audio();
+    const w = await page(class { constructor() { return ctx; } })();
+    const audio = block.slice(0), samples = new Int16Array(audio, 8);
+    let cursor = 0;
+    for (let i = 0; i < 160; i++) {
+        if (i >= 8) ctx.currentTime += 0.02;
+        for (let j = 0; j < samples.length; j += 2) {
+            samples[j] = 160 * i + j / 2;
+            samples[j + 1] = -samples[j];
+        }
+        w.onmessage({data:{audio}});
+        const source = played.pop();
+        assert.equal(source.until, source.t + source.buffer.duration);
+        const [l,r] = source.buffer.data;
+        for (let j = 0; j < l.length; j++) {
+            assert.ok(Math.abs(l[j] * 32768 - cursor) < 0.002);
+            assert.equal(r[j], -l[j] || 0);
+            cursor += w.host.window.relift.audioRatio ?? 1;
+        }
+    }
+    assert.ok(w.host.window.relift.audioRatio > 1);
+});
+test('a 200 ms page stall re-primes once and sends the entire catch-up burst', async () => {
+    played.length = 0;
+    const ctx = new Audio();
+    const w = await page(class { constructor() { return ctx; } })();
+    w.onmessage({data:{audio:block}});
+    ctx.currentTime += 0.2;
+    for (let i = 0; i < 10; i++) w.onmessage({data:{audio:block}});
+    assert.equal(played.length, 11);
+    assert.equal(played[1].t, ctx.currentTime + 0.04);
+    for (let i = 1; i < 10; i++) {
+        const source = played[i];
+        assert.equal(played[i + 1].t, source.t + source.buffer.duration / source.playbackRate.value);
+    }
+});
+test('tab and context suspension cancel queued sources and resume at fresh lead', async () => {
+    played.length = 0;
+    const ctx = new Audio();
+    const w = await page(class { constructor() { return ctx; } })();
+    for (const hidden of [true, false]) {
+        const change = off => {
+            if (hidden) {
+                w.host.document.hidden = off;
+                w.host.document.dispatchEvent(new Event('visibilitychange'));
+            } else {
+                ctx.state = off ? 'suspended' : 'running';
+                ctx.onstatechange?.();
+            }
+        };
+        w.onmessage({data:{audio:block}});
+        const last = played.at(-1);
+        change(true);
+        w.onmessage({data:{audio:block}});
+        assert.equal(played.at(-1), last);
+        assert.ok(last.stopped);
+        assert.equal(last.until, undefined);
+        change(false);
+        w.onmessage({data:{audio:block}});
+        assert.equal(played.at(-1).t, ctx.currentTime + 0.04);
+    }
+});
 test('queue bounded under burst and resyncs after pause; replacement closes device', async () => {
     played.length = 0;
     let ctx, closed = false;
@@ -121,7 +307,9 @@ test('queue bounded under burst and resyncs after pause; replacement closes devi
     })();
     const audio = new ArrayBuffer(8+4*1024); new Uint8Array(audio).set(new Uint8Array(packet()));
     for (let i=0; i<60; i++) w.onmessage({data:{audio}});
-    assert.ok(played.length>1 && played.at(-1).t < 1.25);
+    assert.ok(played.length > 1 && played.at(-1).t < 1.4);
+    assert.equal(w.host.window.relift.audioDropped, (60 - played.length) * 1024);
+    assert.equal(w.host.window.relift.audioSent, played.length * 1024);
     ctx.currentTime = 7;
     w.onmessage({data:{audio}});
     assert.ok(played.at(-1).t >= 7 && played.at(-1).t < 7.1);

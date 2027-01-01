@@ -511,6 +511,7 @@ function listNotices() {
 function openGameMenu() {
     if (gameMenu.open) return;
     resetInput(); // Releases in the menu do not go to the game.
+    clearAudio();
     gameMenu.showModal();
     noticePage('settings');
 }
@@ -697,7 +698,9 @@ onmessage = ({data: {bytes, args, sab, saved = new Map(), assets = new Map()}}) 
             Atomics.wait(ctl, 0, seen, 50);
         }
         seen = Atomics.load(ctl, 0);
-        if (Atomics.load(ctl, 3)) {
+        const command = Atomics.load(ctl, 3);
+        if (command === 2) due = undefined;
+        if (command === 1) {
             inbuf = Uint8Array.of(70, 0, 0, 0, 0, 0, 0, 0);
             return true;
         }
@@ -1172,8 +1175,28 @@ function padRumble(getPad) {
 }
 
 let activeData, activeWrite = Promise.resolve(), lifecycleFlush, stopRumble;
-document.addEventListener('visibilitychange', () => { if (document.hidden) { resetInput(); lifecycleFlush?.(); } });
-window.addEventListener('pagehide', () => { lifecycleFlush?.(); stopRumble?.(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearAudio(); resetInput(); lifecycleFlush?.(); } });
+window.addEventListener('pagehide', () => { clearAudio(); lifecycleFlush?.(); stopRumble?.(); });
+const audioSources = new Set();
+const audioLead = 0.04, audioLimit = 0.4, driftSmooth = 2, driftSteer = 5;
+const recoveryBound = 0.005, recoveryMax = 0.01, recoveryStart = 0.15, recoveryFull = 0.2;
+let audio, audioNext = 0, audioLevel = audioLead, audioDropped = 0, audioSent = 0;
+let audioRate, audioPhase = 0, audioRatio = 1, audioOpening, audioBeforeStart = 0;
+const audioOpenMs = 100;
+const audioLast = [0, 0];
+function clearAudio() {
+    if (audioOpening) {
+        clearTimeout(audioOpening.timer);
+        audioBeforeStart += audioOpening.frames;
+    }
+    audioOpening = undefined;
+    for (const source of audioSources) source.stop();
+    audioSources.clear();
+    audioNext = 0;
+    audioLevel = audioLead;
+    audioPhase = 0;
+    audioRatio = 1;
+}
 async function stream(bytes, name, extra, exports = []) {
     if (!crossOriginIsolated) {
         statusLine.textContent = 'This game needs to be served over HTTP from the packaged folder. Run relift serve-web there and open the address it prints.';
@@ -1206,10 +1229,11 @@ async function stream(bytes, name, extra, exports = []) {
     const ctx = canvas.getContext('2d');
     let interval = 16, next = performance.now(), image, waiting = false;
     const canFlush = exports.some(e => e.kind === 'function' && e.name === 'relift_save_flush');
-    let flushedWhilePaused = false, lifecyclePending = false;
+    let flushedWhilePaused = false, lifecyclePending = false, restartClock = false;
     const release = (flush = false) => {
         waiting = false;
-        Atomics.store(ctl, 3, Number(flush));
+        Atomics.store(ctl, 3, flush ? 1 : restartClock ? 2 : 0);
+        if (!flush) restartClock = false;
         if (!flush) sampleDevices(ctl);
         Atomics.add(ctl, 0, 1);
         Atomics.notify(ctl, 0);
@@ -1246,6 +1270,7 @@ async function stream(bytes, name, extra, exports = []) {
             statusLine.textContent = [data.legend, ds && 'Tap the lower screen'].filter(Boolean).join(' · ');
         } else if (sharedMenu && 'menu' in data) {
             inSettings = data.menu;
+            if (inSettings) clearAudio();
             settingsButton.textContent = inSettings ? 'Back to game' : 'Settings';
             if (!inSettings && !gameMenu.open) canvas.focus({preventScroll: true});
         } else if (sharedMenu && data.overlay) {
@@ -1266,13 +1291,16 @@ async function stream(bytes, name, extra, exports = []) {
             const [player, low, high] = data.rumble;
             if (motors[player]?.set(low, high) === 'no device') console.debug('relift rumble: no device', player);
         } else if (data.audio) {
-            playAudio(data.audio);
+            if (!document.hidden && !gameMenu.open && !inSettings) {
+                if (audio === undefined) restartClock = true;
+                playAudio(data.audio);
+            }
         } else if (data.hz) {
             interval = 1000 / data.hz;
         } else if (data.want) {
             waiting = true;
             if (lifecyclePending) { lifecyclePending = false; release(true); }
-            else if (data.paced && !gameMenu.open && !document.hidden) release();
+            else if (data.paced && !audioOpening && !gameMenu.open && !document.hidden) release();
         } else if (data.saved) {
             return activeWrite = Promise.resolve().then(() => {
                 if (!storage) throw new Error('Program data unavailable');
@@ -1286,7 +1314,14 @@ async function stream(bytes, name, extra, exports = []) {
         else if (data.error) { stopRumble?.(); lifecycleFlush = null; resumeControls.hidden = true; statusLine.textContent = data.error; }
     };
     let frames = 0;
-    window.relift = {get frames() { return frames; }};
+    window.relift = {
+        get frames() { return frames; },
+        get audioDropped() { return audioDropped; },
+        get audioBeforeStart() { return audioBeforeStart; },
+        get audioSent() { return audioSent; },
+        get audioPhase() { return audioPhase; },
+        get audioRatio() { return audioRatio; },
+    };
     function tick(t) {
         if (gameMenu.open) {
             if (waiting && canFlush && !flushedWhilePaused) {
@@ -1295,7 +1330,16 @@ async function stream(bytes, name, extra, exports = []) {
             }
         } else {
             flushedWhilePaused = false;
-            if (waiting && t >= next) { next = Math.max(t, next + interval); release(); }
+            if (audioOpening) {
+                if (performance.now() >= audioOpening.until) clearAudio();
+                else if (audio.state === 'running') {
+                    const {bytes, timer} = audioOpening;
+                    clearTimeout(timer);
+                    audioOpening = undefined;
+                    playAudio(bytes);
+                }
+            }
+            if (waiting && !audioOpening && t >= next) { next = Math.max(t, next + interval); release(); }
         }
         animation = requestAnimationFrame(tick);
     }
@@ -1328,9 +1372,10 @@ async function run(file) {
     canvas.style.touchAction = '';
     log.textContent = '';
     statusLine.textContent = 'Loading';
+    clearAudio();
     audio?.close().catch(() => {});
     audio = undefined;
-    audioNext = 0;
+    audioBeforeStart = audioDropped = audioSent = 0;
     const args = [file.name, ...document.querySelector('#args').value.split(/\s+/).filter(Boolean)]
         .map(s => new TextEncoder().encode(s+'\0'));
     const wasmBytes = await file.arrayBuffer();
@@ -1396,13 +1441,23 @@ async function readNoticeFile(file) {
     }
     if (gameMenu.open && noticeState !== 'settings') listNotices();
 }
-// Same interleaved s16 channel as launcher/web/audio.js. The standalone page has no
-// external modules or worklet scripts; AudioBuffer resamples at the guest rate.
-let audio, audioNext = 0;
 function wakeAudio() {
     if (audio?.state === 'suspended') audio.resume().catch(() => {});
 }
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, wakeAudio, {capture: true});
+function convertAudio(d, channels, frames, buffer, count, phase, step, last) {
+    for (let c = 0; c < 2; c++) {
+        const offset = 8 + (channels > 1 ? 2 * c : 0);
+        const sample = i => i < 0 ? last[c] : d.getInt16(offset + i * channels * 2, true) / 32768;
+        const out = buffer?.getChannelData(c);
+        for (let i = 0; i < count; i++) {
+            const at = Math.min(frames - 1, phase + i * step);
+            const j = Math.floor(at), v = sample(j);
+            out[i] = j === at ? v : v + (sample(j + 1) - v) * (at - j);
+        }
+        last[c] = sample(frames - 1);
+    }
+}
 function playAudio(bytes) {
     if (bytes.byteLength <= 8 || audio === null) return;
     const d = new DataView(bytes);
@@ -1411,23 +1466,56 @@ function playAudio(bytes) {
     const frames = (bytes.byteLength - 8) / (2 * channels);
     if (!Number.isInteger(frames) || frames > rate / 5) return;
     if (!audio) {
+        const until = performance.now() + audioOpenMs;
         try { audio = new AudioContext({latencyHint: 'interactive'}); }
-        catch { audio = null; return; } // Keep playing without a device.
+        catch { audio = null; }
+        if (!audio) return;
+        audio.onstatechange = () => { if (audio?.state !== 'running') clearAudio(); };
+        const remaining = until - performance.now();
+        if (audio.state === 'suspended' && remaining > 0) {
+            audioOpening = {bytes, frames, until, timer: setTimeout(clearAudio, remaining)};
+            return;
+        }
     }
-    // Do not accumulate old sound behind autoplay restrictions or a slow device.
-    if (audio.state !== 'running' || audioNext > audio.currentTime + 0.15) return;
-    const buffer = audio.createBuffer(2, frames, rate);
-    const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
-    for (let i = 0, p = 8; i < frames; i++, p += 2 * channels) {
-        left[i] = d.getInt16(p, true) / 32768;
-        right[i] = channels > 1 ? d.getInt16(p + 2, true) / 32768 : left[i];
+    if (audioOpening) clearAudio();
+    if (audio.state !== 'running') {
+        if (!audioSent) audioBeforeStart += frames;
+        return;
     }
+    const now = audio.currentTime;
+    if (audioNext <= now) {
+        audioNext = now + audioLead;
+        audioLevel = audioLead;
+    }
+    const duration = frames / rate;
+    audioLevel += (audioNext - now - audioLevel) * duration / driftSmooth;
+    const error = audioLevel - Math.max(0.035, Math.min(0.08, audioLevel));
+    const ramp = Math.max(0, Math.min(1, (audioLevel - recoveryStart) / (recoveryFull - recoveryStart)));
+    const bound = recoveryBound + ramp * (recoveryMax - recoveryBound);
+    audioRatio = 1 + Math.max(-recoveryBound, Math.min(bound, error / driftSteer));
+    const phase = rate === audioRate ? audioPhase : 0;
+    const outputRate = audio.sampleRate ?? rate;
+    const step = rate / outputRate * audioRatio;
+    const count = Math.max(0, Math.floor((frames - 1 - phase) / step) + 1);
+    if (audioNext - now + count / outputRate > audioLimit) {
+        audioDropped += frames;
+        audioPhase = 0;
+        return;
+    }
+    const buffer = count ? audio.createBuffer(2, count, outputRate) : null;
+    convertAudio(d, channels, frames, buffer, count, phase, step, audioLast);
+    audioRate = rate;
+    audioPhase = phase + count * step - frames;
+    audioSent += frames;
+    if (!buffer) return;
     const source = audio.createBufferSource();
     source.buffer = buffer;
     source.connect(audio.destination);
-    if (audioNext <= audio.currentTime) audioNext = audio.currentTime + 0.04;
+    audioSources.add(source);
+    source.onended = () => audioSources.delete(source);
     source.start(audioNext);
     audioNext += buffer.duration;
+    source.stop(audioNext);
 }
 
 noticePicker.onchange = () => readNoticeFile(noticePicker.files[0]).catch(e => { noticeError = String(e); });
