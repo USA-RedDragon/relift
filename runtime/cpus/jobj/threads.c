@@ -473,7 +473,8 @@ uint64_t rl_j_run_posted(rl_j_env *e)
 
 bool jobj_held(rl_j_env *e)
 {
-    return __atomic_load_n(&jobj_g.suspend_depth, __ATOMIC_SEQ_CST) && e != jobj_g.suspender && !jobj_stopping(e);
+    return __atomic_load_n(&jobj_g.suspend_depth, __ATOMIC_SEQ_CST) &&
+           e != __atomic_load_n(&jobj_g.suspender, __ATOMIC_SEQ_CST) && !jobj_stopping(e);
 }
 
 /** @brief Waits until no other environment is in Java code (they stop at safepoints or before re-entering). */
@@ -512,8 +513,10 @@ void rl_j_suspend_all(void)
 {
     rl_j_env *self = rl_j_current();
     jobj_lock_take(&jobj_g.env_lock);
-    if (__atomic_fetch_add(&jobj_g.suspend_depth, 1u, __ATOMIC_SEQ_CST) == 0)
-        jobj_g.suspender = self;
+    uint32_t depth = __atomic_load_n(&jobj_g.suspend_depth, __ATOMIC_RELAXED);
+    if (!depth)
+        __atomic_store_n(&jobj_g.suspender, self, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&jobj_g.suspend_depth, depth + 1u, __ATOMIC_SEQ_CST);
     jobj_lock_give(&jobj_g.env_lock);
     bool in_java = self && __atomic_load_n(&self->priv->state, __ATOMIC_SEQ_CST) == JOBJ_IN_JAVA;
     if (in_java)
@@ -527,8 +530,9 @@ void rl_j_resume_all(void)
 {
     bool last = false;
     jobj_lock_take(&jobj_g.env_lock);
-    if (jobj_g.suspend_depth && __atomic_sub_fetch(&jobj_g.suspend_depth, 1u, __ATOMIC_SEQ_CST) == 0) {
-        jobj_g.suspender = NULL;
+    if (__atomic_load_n(&jobj_g.suspend_depth, __ATOMIC_RELAXED) &&
+        __atomic_sub_fetch(&jobj_g.suspend_depth, 1u, __ATOMIC_SEQ_CST) == 0) {
+        __atomic_store_n(&jobj_g.suspender, NULL, __ATOMIC_SEQ_CST);
         last = true;
     }
     jobj_lock_give(&jobj_g.env_lock);
