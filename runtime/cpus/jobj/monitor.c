@@ -219,7 +219,7 @@ static void monitor_acquire(rl_j_env *e, jobj_monitor *m, uint32_t count, jobj_w
         if (!m->owner) {
             if (queued)
                 list_remove(&m->entrants, w);
-            m->owner = e;
+            __atomic_store_n(&m->owner, e, __ATOMIC_RELAXED);
             m->count = count;
             jobj_lock_give(&m->lock);
             return;
@@ -242,7 +242,7 @@ static void monitor_acquire(rl_j_env *e, jobj_monitor *m, uint32_t count, jobj_w
 /** @brief Releases m held by e entirely; m->lock is held. Wakes the first thread entering. */
 static void monitor_release_locked(jobj_monitor *m)
 {
-    m->owner = NULL;
+    __atomic_store_n(&m->owner, NULL, __ATOMIC_RELAXED);
     m->count = 0;
     if (m->entrants)
         jobj_unpark(m->entrants->env);
@@ -490,7 +490,7 @@ void jobj_release_monitors(rl_j_env *e)
         if (!jobj_g.mon_chunks[i / JOBJ_MON_CHUNK])
             break;
         jobj_monitor *m = jobj_monitor_at(i);
-        if (m->owner != e)
+        if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != e)
             continue;
         jobj_lock_take(&m->lock);
         if (m->owner == e)
