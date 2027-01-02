@@ -42,7 +42,7 @@ required-features = ["interpreter"]
 
 [dependencies]
 rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "c93293606cc44ca434e615b304bbe7ed81e84f89", default-features = false }
-flate2 = "=1.1.11"
+flate2 = "=1.2.0"
 
 [profile.release]
 opt-level = 3

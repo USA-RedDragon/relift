@@ -7,11 +7,11 @@ objc2-foundation = { path = "../vendor/objc2-foundation" }
 
 [workspace.dependencies]
 base64 = "=0.23.1"
-flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+flate2 = { version = "=1.2.0", default-features = false, features = ["zlib-rs"] }
 image-webp = "=0.2.5"
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 jni = "=0.22.5"
-serde_json = "=1.0.157"
+serde_json = "=1.0.158"
 sha2 = "=0.11.3"
 tar = { version = "=0.4.47", default-features = false }
 toml = "=1.2.3"
@@ -82,11 +82,11 @@ pollster = "=0.4.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wgpu = { version = "=30.0.2", features = ["webgl"] }
-wasm-bindgen = "=0.2.131"
-wasm-bindgen-futures = "=0.4.81"
+wasm-bindgen = "=0.2.132"
+wasm-bindgen-futures = "=0.4.82"
 console_error_panic_hook = "=0.1.7"
-web-sys = { version = "=0.3.108", features = ["Window", "Document", "HtmlInputElement", "HtmlElement", "FileList", "File", "Blob", "Event", "EventTarget", "Url", "HtmlAnchorElement", "Navigator", "StorageManager"] }
-js-sys = "=0.3.108"
+web-sys = { version = "=0.3.109", features = ["Window", "Document", "HtmlInputElement", "HtmlElement", "FileList", "File", "Blob", "Event", "EventTarget", "Url", "HtmlAnchorElement", "Navigator", "StorageManager"] }
+js-sys = "=0.3.109"
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "=0.30.13", default-features = false, features = ["android-native-activity"] }
